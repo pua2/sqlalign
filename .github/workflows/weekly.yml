@@ -1,0 +1,23 @@
+name: Weekly
+
+# The CI workflow, on a schedule. It runs nothing of its own.
+#
+# CI otherwise runs only on push and pull request, so a quiet month hides drift:
+# the runner's Python moves on, and so does the newest sqlglot the version range
+# allows. Both happened between releases once, and every PR of the next release
+# went red. Weekly, the same drift shows up within days of arriving.
+#
+# GitHub disables a schedule after 60 days without repository activity; re-enable
+# it from the Actions tab, or run it by hand below.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
