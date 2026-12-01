@@ -272,7 +272,7 @@ WHERE ord.total &gt; 0
 <a class="anchor" href="#align_targets" aria-label="Link to this setting">#</a></h3>
 <p class="summary">Which columns are aligned, when <code>align</code> is on.</p>
 <dl class="meta">
-  <div><dt>Type</dt><dd><code>frozenset</code></dd></div>
+  <div><dt>Type</dt><dd><code>set of str</code></dd></div>
   <div><dt>Default</dt><dd><code>the default set</code></dd></div>
 </dl>
 <div class="detail"><p>A set of names. <code>aliases</code> is shorthand for <code>column_aliases</code> plus <code>table_aliases</code>. Anything not listed simply takes one space, so you can keep the join-condition column and drop the rest.</p>
