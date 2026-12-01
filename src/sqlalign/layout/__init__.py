@@ -82,19 +82,30 @@ def _source_lines(node, dialect: str, anchor: int):
     `SET x TO y` is the case this exists for: sqlglot records the assignment but
     not which spelling made it, so its generator always prints `=`, and under
     T-SQL it drops `LOCAL` and `SESSION` outright. There is no layout to
-    compute either -- SET is one line -- so the whole statement is the source
+    compute either -- SET is one line -- so the statement is its own source
     with its keywords cased.
+
+    Its own source is the statement without the comments around it: the
+    caller keeps those and puts them back, so including them here printed
+    them twice. A SET inside a procedure body has no source of its own (sqlglot
+    records no span for it), so it is printed by the generator, which for the
+    T-SQL forms a body holds (`SET NOCOUNT ON`, `SET @x = ...`) is what was
+    written; the safety checks decline any case where it is not.
 
     Declines when the source is unavailable (nothing set it) or when the node is
     one `sourcecase` cannot separate grammar from content in.
     """
     from sqlalign import sourcecase
     from sqlalign.casing import source_sql
+    from sqlalign.formatter import _split_prefix, _split_trailing_comment
 
+    if node.parent is not None:
+        return [Line(anchor, [Seg(render_expr(node, dialect))])]
     source = source_sql()
     if source is None or not sourcecase.renders_from_source(node):
         raise Unsupported(construct_name(node, dialect))
-    cased = sourcecase.recase(source.strip().rstrip(";").strip(), node, dialect,
+    own = _split_trailing_comment(_split_prefix(source)[1])[0]
+    cased = sourcecase.recase(own.strip().rstrip(";").strip(), node, dialect,
                               active_style().keyword_case)
     return [Line(anchor, [Seg(cased)])]
 

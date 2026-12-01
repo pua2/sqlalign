@@ -54,6 +54,11 @@ sqlalign: error: argument --stdout: not allowed with argument --check
 A file with lone `\r` (classic-Mac) line endings is not a shape sqlalign models;
 it is passed through untouched with a warning.
 
+Files, stdin and stdout are UTF-8 whatever the system locale, and stdout writes
+exactly the line endings chosen above (no `\r\n` added on Windows). A UTF-8
+byte-order mark, as SSMS saves, is kept. A file that is not UTF-8 is reported
+and left unchanged.
+
 ## File selection
 
 | Flag | Default | What it does |

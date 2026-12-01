@@ -453,6 +453,8 @@ crlf.sql: ASCII text, with CRLF line terminators
 reports clean rather than showing a spurious diff on every line.</p>
 <p>Override the choice with <code>--line-ending {auto,lf,crlf}</code>. <code>auto</code> is the default and
 preserves each file's own.</p>
+<p>Encoding does not follow the Windows code page: files and stdout are UTF-8, and a
+file saved by SSMS with a byte-order mark keeps it.</p>
 <p>Lone <code>CR</code> endings (classic Mac) are not a line ending sqlalign models. Those files
 pass through untouched with a warning rather than being silently rewritten:</p>
 <pre><code class="language-console">sqlalign: old.sql: lone CR line endings — passed through untouched

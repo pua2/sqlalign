@@ -1,5 +1,6 @@
 import re
 from collections import namedtuple
+from functools import cache
 
 import sqlglot
 from sqlglot import exp
@@ -12,12 +13,13 @@ from sqlalign.casing import parse_dialect, render_style, reset_source, set_sourc
 from sqlalign.commas import apply_comma_position
 from sqlalign.layout import Unsupported, layout_statement
 from sqlalign.layout import comments as _comments
-from sqlalign.splitter import split_statements
+from sqlalign.splitter import go_lines, split_statements
 from sqlalign.style import HOUSE, SUPPORTED_DIALECTS, Style
 
 # `statements` is every top-level statement seen; `declines` is one Decline per
 # statement passed through unformatted. Both carry defaults so the two-field
 # construction used throughout still works.
+BOM = "﻿"
 Decline = namedtuple("Decline", "kind reason")
 FormatResult = namedtuple("FormatResult", "text warnings statements declines",
                           defaults=(0, ()))
@@ -74,18 +76,16 @@ _TSQL_LOSSY_TYPES = re.compile(r"\b(REAL|NTEXT)\b", re.IGNORECASE)
 # A lone T-SQL batch separator, once the splitter has isolated it.
 _GO_ONLY = re.compile(r"GO(?:\s+\d+)?", re.IGNORECASE)
 
-# A GO line in context, used to split a file into batches for the safety check.
-_GO_LINE_RE = re.compile(r"^[ \t]*GO(?:[ \t]+\d+)?[ \t]*$", re.IGNORECASE | re.MULTILINE)
-
-
 def _split_go_batches(text: str) -> tuple[list[str], list[str]]:
     """`(batches, separators)` for a T-SQL file. Separators are normalised so a
-    reformatted `go` still matches a source `GO`, while a MISSING one does not."""
+    reformatted `go` still matches a source `GO`, while a MISSING one does not.
+    Cut where the splitter cuts (`go_lines`), so a `GO` inside a string literal
+    is content on both sides of the comparison."""
     batches, separators, pos = [], [], 0
-    for match in _GO_LINE_RE.finditer(text):
-        batches.append(text[pos:match.start()])
-        separators.append(match.group(0).strip().upper())
-        pos = match.end()
+    for start, end in go_lines(text):
+        batches.append(text[pos:start])
+        separators.append(text[start:end].strip().upper())
+        pos = end
     batches.append(text[pos:])
     return batches, separators
 
@@ -323,6 +323,80 @@ def _maybe_comment(text: str) -> bool:
     return "--" in text or "/*" in text
 
 
+# String literal tokens, by every prefix sqlglot knows (`N'`, `E'`, `B'`, `X'`,
+# `U&'`).
+_LITERAL_TOKENS = frozenset({
+    TokenType.STRING, TokenType.NATIONAL_STRING, TokenType.RAW_STRING,
+    TokenType.BYTE_STRING, TokenType.HEX_STRING, TokenType.BIT_STRING,
+    TokenType.UNICODE_STRING})
+
+
+@cache
+def _guard_tokenizer(dialect: str):
+    """The dialect's tokenizer with no COMMANDS.
+
+    After a command keyword (`EXEC`, `CALL`, `GO`, `VACUUM`...) sqlglot hands
+    the rest of the statement over as one quoteless STRING token, so the
+    literals and comments inside it are not tokens at all. That is where a
+    T-SQL job step's `N'...'` lives. Without commands, those words are ordinary
+    tokens and everything after them is tokenized like any other SQL.
+    """
+    base = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class
+    return type(f"Guard{base.__name__}", (base,), {"COMMANDS": set()})
+
+
+def opaque_text(sql: str, dialect: str) -> tuple[list[str], list[str]]:
+    """Every string literal and every comment in `sql`, in order, exactly as
+    written. Only a literal's prefix letter is case-folded, because keyword
+    casing may legitimately turn `n'x'` into `N'x'`.
+
+    A `$$` body is laid out by the formatter, so it is not compared whole: its
+    own literals and comments are, by tokenizing the body in turn. A body that
+    does not tokenize (another language) counts as one opaque item, equal on
+    both sides when both fail.
+    """
+    literals: list[str] = []
+    comments: list[str] = []
+    for token in _guard_tokenizer(dialect)().tokenize(sql):
+        comments += [c.strip() for c in (token.comments or [])]
+        if token.token_type is TokenType.HEREDOC_STRING and len(token.text) < len(sql):
+            try:
+                inner = opaque_text(token.text, dialect)
+            except TokenError:
+                inner = (["<untokenizable body>"], [])
+            literals += inner[0]
+            comments += inner[1]
+        elif token.token_type in _LITERAL_TOKENS:
+            raw = sql[token.start:token.end + 1]
+            quote = raw.find("'")
+            literals.append(raw[:quote].upper() + raw[quote:])
+    return literals, comments
+
+
+def file_opaque_equal(a: str, b: str, dialect: str) -> bool:
+    """Whether `b` carries the same string literals and comments as `a`, the
+    whole file at once.
+
+    Every other check runs per statement, on the pieces the splitter cut. A
+    wrong cut is invisible to all of them: both sides are cut at the same wrong
+    place, and whatever the joiner then puts between the pieces is compared by
+    nobody. That is how a `GO` inside a string literal shipped with blank lines
+    added inside the literal. This one tokenizes the files whole, with sqlglot
+    rather than with the splitter, so it does not share the splitter's mistakes.
+
+    Input sqlglot cannot tokenize as a whole cannot be checked this way and is
+    reported equal: the per-statement checks still apply to it.
+    """
+    try:
+        before = opaque_text(a, dialect)
+    except TokenError:
+        return True
+    try:
+        return before == opaque_text(b, dialect)
+    except TokenError:
+        return False
+
+
 def comments_equal(a: str, b: str, dialect: str) -> bool:
     """Whether `b` carries the same comments as `a`, in the same order.
 
@@ -440,8 +514,8 @@ def _plpgsql_spelling_equal(parts_a, parts_b, dialect: str) -> bool:
     if (spelling.token_census(head_a + tail_a, dialect)
             != spelling.token_census(head_b + tail_b, dialect)):
         return False
-    clauses_a = plpgsql.body_clauses(body_a)
-    clauses_b = plpgsql.body_clauses(body_b)
+    clauses_a = plpgsql.body_clauses(body_a, dialect)
+    clauses_b = plpgsql.body_clauses(body_b, dialect)
     if len(clauses_a) != len(clauses_b):
         return False
     return all(spelling.token_census(x, dialect) == spelling.token_census(y, dialect)
@@ -454,7 +528,7 @@ def ast_equal(a: str, b: str, dialect: str) -> bool:
     sides are dollar-quoted function/procedure bodies, compare structurally
     instead: header+tail as AST, each embedded SQL statement as AST,
     and skeleton statements whitespace/case-insensitively."""
-    if dialect == "tsql" and (_GO_LINE_RE.search(a) or _GO_LINE_RE.search(b)):
+    if dialect == "tsql" and (go_lines(a) or go_lines(b)):
         # `GO` is a batch separator, not SQL, and sqlglot swallows the FOLLOWING
         # statement into it as a string literal, so a whole-file parse compares
         # nonsense. Compare batch by batch instead, and compare the separators
@@ -480,8 +554,8 @@ def _plpgsql_ast_equal(parts_a, parts_b, dialect: str) -> bool:
     # RETURNS and LANGUAGE while ignoring the (reformatted) body.
     if not _raw_ast_equal(head_a + tail_a, head_b + tail_b, dialect):
         return False
-    clauses_a = plpgsql.body_clauses(body_a)
-    clauses_b = plpgsql.body_clauses(body_b)
+    clauses_a = plpgsql.body_clauses(body_a, dialect)
+    clauses_b = plpgsql.body_clauses(body_b, dialect)
     if len(clauses_a) != len(clauses_b):
         return False
     for x, y in zip(clauses_a, clauses_b, strict=False):
@@ -672,6 +746,12 @@ def format_sql(text: str, dialect: str = "postgres", style: Style = HOUSE,
         raise ValueError(
             f"unsupported dialect {dialect!r}; sqlalign supports "
             f"{', '.join(sorted(SUPPORTED_DIALECTS))}")
+    if text.startswith(BOM):
+        # SSMS saves UTF-8 with a byte-order mark. Left in, it reaches the parser
+        # as part of the first statement, which then fails to parse in every such
+        # file. It is not SQL, so it is set aside and put back exactly as found.
+        result = format_sql(text[len(BOM):], dialect, style, lines)
+        return result._replace(text=BOM + result.text)
     with render_style(style):
         if not style.protect_templating or not templating.has_templating(text):
             return _format_all(text, dialect, style, lines)
@@ -842,5 +922,11 @@ def _format_all(text: str, dialect: str, style: Style,
             if literals is not None:
                 reset_source(literals)
             pos += len(stmt)
-    return FormatResult(_join_statements(out, style.blank_lines_between_statements),
-                        warnings, statements, tuple(declines))
+    joined = _join_statements(out, style.blank_lines_between_statements)
+    if joined != text and not file_opaque_equal(text, joined, dialect):
+        reason = "output would change a string literal or comment"
+        warnings.append("formatting would change a string literal or comment, file "
+                        "passed through unformatted (please report)")
+        return FormatResult(text, warnings, statements,
+                            (Decline("safety", reason),) * statements)
+    return FormatResult(joined, warnings, statements, tuple(declines))

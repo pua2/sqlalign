@@ -145,3 +145,40 @@ def test_unmodeled_body_passes_through():
     result = format_sql(inp, "postgres")
     assert result.text == inp
     assert result.warnings  # a warning was emitted
+
+
+# ---- a body statement the engine does not lay out keeps its lines (#121) ----
+
+LAYOUT_BODY = """CREATE OR REPLACE PROCEDURE p() AS $$
+BEGIN
+  create temp table t as (
+    select a,
+           b
+    from src
+    where a > 1
+  );
+  create table u (
+    id int,
+    name varchar(10)
+  );
+  raise info 'done';
+END;
+$$ LANGUAGE plpgsql;
+"""
+
+
+@pytest.mark.parametrize("dialect", ["postgres", "redshift"])
+def test_a_body_statement_the_engine_does_not_lay_out_keeps_its_line_breaks(dialect):
+    result = format_sql(LAYOUT_BODY, dialect)
+    assert result.declines == ()
+    assert ("CREATE TEMP TABLE t AS (\n    SELECT a,\n           b\n    FROM src\n"
+            "    WHERE a > 1\n  );") in result.text
+    assert "CREATE TABLE u (\n    id int,\n    name varchar(10)\n  );" in result.text
+    assert format_sql(result.text, dialect).text == result.text
+
+
+def test_an_if_condition_is_still_joined_onto_its_line():
+    """The IF layout owns its condition's line; only statements keep theirs."""
+    src = ("CREATE FUNCTION f() RETURNS void AS $$\nBEGIN\n  if a >\n     1 then\n"
+           "    raise info 'x';\n  end if;\nEND;\n$$ LANGUAGE plpgsql;\n")
+    assert "IF a > 1" in format_sql(src).text

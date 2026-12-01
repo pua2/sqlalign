@@ -89,14 +89,14 @@ def is_dollar_create(node, dialect: str) -> bool:
             and isinstance(node.args.get("expression"), exp.Heredoc))
 
 
-def body_clauses(body: str) -> list[str]:
+def body_clauses(body: str, dialect: str) -> list[str]:
     """Split a plpgsql body into `;`-terminated clauses (string/comment/dollar
     aware, via the shared splitter), stripped and with the `;` removed; empty
     clauses dropped. `BEGIN`/`IF … THEN` keywords stay glued to the statement
     that follows them, so the input body and the formatted body split into the
     same clause sequence — which the safety net relies on."""
     out = []
-    for part in split_statements(body):
+    for part in split_statements(body, dialect):
         c = part.strip()
         if c.endswith(";"):
             c = c[:-1].strip()
@@ -160,17 +160,20 @@ def _keywords(dialect: str) -> frozenset[str]:
     return frozenset(k for k in Tokenizer(dialect=dialect).KEYWORDS if " " not in k) | _PLPGSQL_KW
 
 
-def _tokenize_ws(text: str) -> list[str]:
-    """Whitespace-split `text`, treating a quoted span as opaque (never split
-    inside it), so string literals survive keyword casing intact."""
-    tokens, cur, i, n = [], [], 0, len(text)
+def _ws_pieces(text: str) -> list[str]:
+    """`text` cut into whitespace runs and the tokens between them, treating a
+    quoted span as opaque (never split inside it). Joined, they are `text`."""
+    pieces, cur, i, n = [], [], 0, len(text)
     while i < n:
         ch = text[i]
         if ch.isspace():
             if cur:
-                tokens.append("".join(cur))
+                pieces.append("".join(cur))
                 cur = []
-            i += 1
+            start = i
+            while i < n and text[i].isspace():
+                i += 1
+            pieces.append(text[start:i])
         elif ch in ("'", '"'):
             cur.append(ch)
             i += 1
@@ -188,8 +191,14 @@ def _tokenize_ws(text: str) -> list[str]:
             cur.append(ch)
             i += 1
     if cur:
-        tokens.append("".join(cur))
-    return tokens
+        pieces.append("".join(cur))
+    return pieces
+
+
+def _tokenize_ws(text: str) -> list[str]:
+    """Whitespace-split `text`, treating a quoted span as opaque (never split
+    inside it), so string literals survive keyword casing intact."""
+    return [p for p in _ws_pieces(text) if not p.isspace()]
 
 
 def _upper_kw(text: str, dialect: str) -> str:
@@ -197,6 +206,14 @@ def _upper_kw(text: str, dialect: str) -> str:
     normalizing runs of whitespace to single spaces."""
     kw = _keywords(dialect)
     return " ".join(t.upper() if t.upper() in kw else t for t in _tokenize_ws(text))
+
+
+def _upper_kw_in_place(text: str, dialect: str) -> str:
+    """`_upper_kw`'s casing with the author's whitespace kept: line breaks,
+    indentation and all. A body statement the engine does not lay out is the
+    author's layout, so it is cased and never re-flowed."""
+    kw = _keywords(dialect)
+    return "".join(p.upper() if p.upper() in kw else p for p in _ws_pieces(text))
 
 
 def _own_line_comments(text: str) -> tuple[list[str], str]:
@@ -266,7 +283,10 @@ def _split_comment(text: str) -> tuple[str, str | None]:
     return text, None
 
 
-def _render_plain(text: str, dialect: str) -> str:
+def _render_plain(text: str, dialect: str, *, keep_layout: bool = False) -> str:
+    """A clause the engine does not lay out, keyword-cased. Joined onto one line
+    where the caller lays it out (an IF condition, a branch); with `keep_layout`,
+    a statement of its own, it keeps the author's line breaks."""
     leading, text = _own_line_comments(text.strip())
     if not text:
         # The clause is nothing but comments -- verbatim, and no terminator:
@@ -276,7 +296,7 @@ def _render_plain(text: str, dialect: str) -> str:
     if text.lower().startswith("get diagnostics"):
         rendered = _render_get_diagnostics(text)
     else:
-        rendered = _upper_kw(text, dialect)
+        rendered = (_upper_kw_in_place if keep_layout else _upper_kw)(text, dialect)
     if leading:
         rendered = "\n".join([*leading, rendered]) if rendered else "\n".join(leading)
     if comment is None:
@@ -405,7 +425,7 @@ def _render_stmt(raw: str, dialect: str, style) -> str:
     # the final backstop). No fixture exercises those constructs.
     if _is_sql(raw, dialect):
         return _render_sql_stmt(raw, dialect, style)
-    return _terminate(_render_plain(raw, dialect))
+    return _terminate(_render_plain(raw, dialect, keep_layout=True))
 
 
 def _terminate(rendered: str) -> str:
@@ -545,7 +565,7 @@ def _above(comments: list[str], element: str) -> str:
 
 
 def _parse_body_elements(body: str, dialect: str, style, language="plpgsql") -> list[str]:
-    cls = body_clauses(body)
+    cls = body_clauses(body, dialect)
     if language == "sql":
         # A `LANGUAGE sql` body is a statement list and nothing else: no
         # DECLARE, no BEGIN, no END. Each statement goes through the same

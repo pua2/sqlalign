@@ -1,4 +1,5 @@
 import argparse
+import contextlib
 import difflib
 import errno
 import os
@@ -51,7 +52,7 @@ def _write_atomically(path: Path, text: str) -> None:
         raise OSError(e.errno, e.strerror, str(target)) from e
     temp = Path(name)
     try:
-        with os.fdopen(handle, "w", newline="") as f:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as f:
             f.write(text)
         shutil.copymode(target, temp)
         os.replace(temp, target)
@@ -422,7 +423,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"sqlalign: {e}", file=sys.stderr)
             return 2
         try:
-            target.write_text(starter)
+            target.write_text(starter, encoding="utf-8")
         except OSError as e:
             print(f"sqlalign: {e}", file=sys.stderr)
             return 2
@@ -513,11 +514,11 @@ def main(argv: list[str] | None = None) -> int:
                 # Read the raw buffer rather than sys.stdin, whose universal
                 # newline translation would rewrite CRLF before the code below
                 # gets to notice it.
-                original = sys.stdin.buffer.read().decode()
+                original = sys.stdin.buffer.read().decode("utf-8")
             else:
                 # newline="" disables universal-newline translation so CRLF/CR bytes
                 # survive into `original` and can be detected below (v1 is LF-only).
-                with path.open(newline="") as f:
+                with path.open(encoding="utf-8", newline="") as f:
                     original = f.read()
         except OSError as e:
             print(f"sqlalign: {e}", file=sys.stderr)
@@ -617,6 +618,24 @@ def main(argv: list[str] | None = None) -> int:
     return rc
 
 
+def _utf8_streams() -> None:
+    """Write stdout as UTF-8 with no newline translation, the way files are read.
+
+    Otherwise stdout uses the locale's encoding and, on Windows, turns every
+    `\\n` into `\\r\\n`. `sqlalign -` then reads UTF-8 and writes cp1252 (any
+    character cp1252 lacks raises), and an LF file comes back CRLF, so an
+    editor filter rewrites every line ending. stderr keeps its line endings
+    but is UTF-8 too, so a file name or message cp1252 cannot spell is escaped
+    rather than raising.
+    """
+    # A replaced stream (an embedder's, a test's) may not be a TextIOWrapper,
+    # and a closed or detached one refuses: either way it is left as it is.
+    for stream, options in ((sys.stdout, {"newline": ""}),
+                            (sys.stderr, {"errors": "backslashreplace"})):
+        with contextlib.suppress(AttributeError, ValueError):
+            stream.reconfigure(encoding="utf-8", **options)
+
+
 def console() -> int:
     """The installed command. `main` stays exception-transparent for callers
     that embed it; this wrapper owns the one failure that belongs to being a
@@ -630,6 +649,7 @@ def console() -> int:
     """
     import os
 
+    _utf8_streams()
     try:
         return main()
     except BrokenPipeError:

@@ -437,7 +437,13 @@ GO
 
 The safety check is batch-aware too: it compares each batch's AST separately and
 compares the separators themselves, so a dropped or added `GO` is still caught.
-`GO 5` (with a repeat count) is recognised.
+`GO 5` (with a repeat count) is recognised. A `GO` line inside a string literal
+or a block comment (an SQL Agent job step, dynamic SQL) is part of that literal,
+not a separator.
+
+A `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` runs to the end of its batch, as
+SQL Server reads it: everything up to the next `GO` is the routine, whatever
+`;`, `END` or `END TRY` comes first.
 
 ### `REAL` and `NTEXT` decline on sight
 

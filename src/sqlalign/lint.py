@@ -16,6 +16,7 @@ the wrong kind of helpful. The generated config is the fallback for when there
 is nothing to respect, and it says so on stderr the first time.
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -58,11 +59,23 @@ def discovered_config(path: Path) -> Path | None:
             if name == ".sqlfluff" or name == ".sqlfluffignore":
                 return candidate
             try:
-                if "sqlfluff" in candidate.read_text():
+                if "sqlfluff" in candidate.read_text(encoding="utf-8", errors="replace"):
                     return candidate
             except OSError:
                 continue
     return None
+
+
+def _sqlfluff(*args: str) -> subprocess.CompletedProcess:
+    """Run sqlfluff in UTF-8 mode and read its output as UTF-8.
+
+    The scratch files are written as UTF-8. Without UTF-8 mode a Windows child
+    reads them, and prints its findings, in the locale's code page, so a
+    non-ASCII name in a finding would come back garbled or not at all.
+    """
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    return subprocess.run([sys.executable, "-m", "sqlfluff", *args], capture_output=True,
+                          encoding="utf-8", errors="replace", env=env)
 
 
 def lint(path: Path, text: str, style, dialect: str,
@@ -87,19 +100,19 @@ def lint(path: Path, text: str, style, dialect: str,
         # Nothing to respect: fall back to the config that keeps the two tools
         # from contradicting each other.
         generated = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed below
-            "w", suffix=".sqlfluff", delete=False)
+            "w", encoding="utf-8", suffix=".sqlfluff", delete=False)
         generated.write(sqlfluff_config(style, dialect))
         generated.close()
         args += ["--config", generated.name]
 
     tmp = None
     try:
-        with tempfile.NamedTemporaryFile("w", dir=path.parent, suffix=".sql",
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="",
+                                         dir=path.parent, suffix=".sql",
                                          prefix=f".{path.stem}.sqlalign-", delete=False) as f:
             f.write(text)
             tmp = Path(f.name)
-        result = subprocess.run([sys.executable, "-m", "sqlfluff", *args, str(tmp)],
-                                capture_output=True, text=True)
+        result = _sqlfluff(*args, str(tmp))
         code, out, err = result.returncode, result.stdout, result.stderr
 
         # sqlfluff cannot see inside a `$$` body: to its parser the whole
@@ -141,14 +154,13 @@ def _lint_bodies(text: str, args: list[str], path: Path, dialect: str) -> str:
     view = bodylint.lint_view(text, dialect)
     tmp = None
     try:
-        with tempfile.NamedTemporaryFile("w", dir=path.parent, suffix=".sql",
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="",
+                                         dir=path.parent, suffix=".sql",
                                          prefix=f".{path.stem}.sqlalign-body-",
                                          delete=False) as f:
             f.write(view)
             tmp = Path(f.name)
-        result = subprocess.run(
-            [sys.executable, "-m", "sqlfluff", *args, "--format", "json", str(tmp)],
-            capture_output=True, text=True)
+        result = _sqlfluff(*args, "--format", "json", str(tmp))
         try:
             payload = json.loads(result.stdout or "[]")
         except json.JSONDecodeError:            # sqlfluff failed before linting
