@@ -6,6 +6,9 @@ engine declines is emitted from its part verbatim, so a part that lost
 a character would corrupt the passthrough.
 """
 import re
+from functools import cache
+
+import sqlglot
 
 # Dollar-quote tag: bare `$$`, or `$tag$` where tag starts with a letter/underscore
 # and may contain digits thereafter (e.g. `$fn1$`): matches Postgres's identifier
@@ -44,194 +47,203 @@ def split_statements(text: str, dialect: str = "postgres") -> list[str]:
     Under T-SQL a standalone `GO` line additionally ends a batch, and is returned
     as its own part so the caller can pass it through verbatim.
     """
-    if dialect == "tsql":
-        text_parts = _split_tsql_blocks(text)
-        if text_parts is not None:
-            return text_parts
-        if _GO_LINE.search(text):
-            parts: list[str] = []
-            pos = 0
-            for match in _GO_LINE.finditer(text):
-                before = text[pos:match.start()]
-                if before:
-                    parts.extend(split_statements(before))
-                parts.append(text[match.start():match.end()])   # the GO line itself
-                pos = match.end()
-            if pos < len(text):
-                parts.extend(split_statements(text[pos:]))
-            return parts
-    return _split_on_semicolons(text)
-
-
-# The routine-defining statements whose body is a BEGIN...END block. Only these
-# get block tracking, deliberately: a general "count BEGIN and END" scan is unsafe
-# because `CASE ... END` shares the END keyword, and `BEGIN TRANSACTION` opens a
-# block that never has a matching END at all. Confining the scan to a routine body
-# keeps both hazards out of ordinary statements.
-_ROUTINE_START = re.compile(
-    r"\bCREATE\s+(?:OR\s+ALTER\s+)?(?:PROCEDURE|PROC|FUNCTION|TRIGGER)\b", re.IGNORECASE)
-_WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-
-
-def _split_tsql_blocks(text: str) -> list[str] | None:
-    """Split `text` keeping each `CREATE PROCEDURE ... BEGIN ... END` whole.
-
-    Returns None when there is no routine definition, so the ordinary scanner
-    handles the text unchanged. A routine's body contains semicolons that must NOT
-    end the statement, which is exactly what the plain scanner would do.
-
-    `END` is ambiguous: it also closes `CASE` — so a small stack records what each
-    opener was and only a `BEGIN` popped off it ends the block.
-    """
-    if not _ROUTINE_START.search(text):
-        return None
+    if dialect != "tsql":
+        return _split_on_semicolons(text, backslash=backslash_escapes(dialect),
+                                    brackets=False)
+    # `GO` ends a batch before anything else is decided: a routine never spans
+    # one, and the SSMS header (`SET ANSI_NULLS ON` / `GO` / ...) is its own
+    # batches, not the start of the procedure below it.
     parts: list[str] = []
     pos = 0
-    while True:
-        match = _ROUTINE_START.search(text, pos)
-        if match is None:
-            if pos < len(text):
-                parts.extend(_split_on_semicolons(text[pos:]))
-            return parts
-        if match.start() > pos:
-            parts.extend(_split_on_semicolons(text[pos:match.start()]))
-        end = _routine_end(text, match.start())
-        parts.append(text[match.start():end])
+    for start, end in go_lines(text):
+        parts.extend(_split_tsql_batch(text[pos:start]))
+        parts.append(text[start:end])   # the GO line itself
         pos = end
+    parts.extend(_split_tsql_batch(text[pos:]))
+    return parts
 
 
-def _routine_end(text: str, start: int) -> int:
-    """Index just past the routine beginning at `start`: the `END` that closes its
-    outermost `BEGIN`, plus a trailing `;` if present. Falls back to end-of-text
-    for an unterminated routine, which then simply fails to parse and passes
-    through."""
-    stack: list[str] = []
-    i, n = start, len(text)
+@cache
+def backslash_escapes(dialect: str) -> bool:
+    """Whether a backslash escapes a quote inside an ordinary `'...'` string.
+
+    Redshift says yes and Postgres says no (standard_conforming_strings), so
+    `'it\\'s'` is one string in the first and a closed string plus a stray
+    quote in the second. Asked of sqlglot's tokenizer rather than listed here, so
+    the splitter and the parser cannot disagree about where a string ends.
+    """
+    return "\\" in sqlglot.Dialect.get_or_raise(dialect).tokenizer_class.STRING_ESCAPES
+
+
+def go_lines(text: str) -> list[tuple[int, int]]:
+    """`(start, end)` of every T-SQL `GO` line that is not inside a string,
+    quoted identifier or comment.
+
+    SQL Agent job steps and dynamic SQL carry whole multi-batch scripts in
+    `N'...'` literals, `GO` lines included. A line-anchored regex over the raw
+    text cut the file there, and the blank-line rule between the fragments then
+    added newlines inside the literal: changed data. The splitter and the
+    safety check both ask this function, so neither can see a `GO` the other
+    does not.
+    """
+    spans: list[tuple[int, int]] = []
+    i, n = 0, len(text)
     while i < n:
-        ch = text[i]
-        if ch in ("'", '"', "[") or text.startswith("--", i) or text.startswith("/*", i):
-            i = _skip_opaque(text, i)          # never read keywords out of these
+        end = _region_end(text, i, backslash=False, brackets=True)
+        if end is not None:
+            i = end
             continue
-        word_match = _WORD_RE.match(text, i)
-        if word_match is None:
-            i += 1
+        if (i == 0 or text[i - 1] == "\n") and (match := _GO_LINE.match(text, i)):
+            spans.append(match.span())
+            i = match.end()
             continue
-        word = word_match.group(0).upper()
-        i = word_match.end()
-        if word == "CASE":
-            stack.append("CASE")
-        elif word == "BEGIN":
-            # BEGIN TRANSACTION/TRAN opens no block that an END will close.
-            following = _WORD_RE.match(text, _skip_spaces(text, i))
-            if following and following.group(0).upper() in ("TRANSACTION", "TRAN"):
-                continue
-            stack.append("BEGIN")
-        elif word == "END" and stack:
-            closed = stack.pop()
-            # Only the OUTERMOST BEGIN ends the routine; an END that closed a
-            # CASE, or one that leaves the stack non-empty, is interior.
-            if closed == "BEGIN" and not stack:
-                tail = _skip_spaces(text, i)
-                return tail + 1 if tail < n and text[tail] == ";" else i
-    return n
-
-
-def _skip_spaces(text: str, i: int) -> int:
-    while i < len(text) and text[i] in " \t\r\n":
         i += 1
-    return i
+    return spans
 
 
-def _skip_opaque(text: str, i: int) -> int:
-    """Advance past a string, quoted/bracketed identifier, or comment, so a
-    keyword-looking word inside one is never mistaken for a BEGIN/END/CASE."""
+# The statements that must start a T-SQL batch and run to its end: everything
+# after `CREATE PROCEDURE` up to the next `GO` is the procedure, `;` or not.
+# CREATE VIEW has the same rule but no `;` inside, so the plain scan already
+# keeps it whole.
+_ROUTINE_START = re.compile(
+    r"CREATE\s+(?:OR\s+ALTER\s+)?(?:PROCEDURE|PROC|FUNCTION|TRIGGER)\b", re.IGNORECASE)
+
+
+def _split_tsql_batch(batch: str) -> list[str]:
+    """Split one T-SQL batch. A routine is the rest of its batch.
+
+    That is how SQL Server reads it, and it is the only reading that does not
+    need to know where the body ends: an `END` that empties a BEGIN stack is
+    not it (`AS BEGIN TRY ... END TRY BEGIN CATCH ... END CATCH` has no outer
+    BEGIN), and neither is any `;`. The comments above the routine stay with
+    it, as they do with any statement, so `-- sqlalign: skip` covers it.
+    """
+    start = _routine_start(batch)
+    if start is None:
+        return _split_on_semicolons(batch, backslash=False, brackets=True)
+    before = _split_on_semicolons(batch[:start], backslash=False, brackets=True)
+    if before and not _has_semicolon(before[-1]):
+        start -= len(before.pop())   # only comments: they lead the routine
+    return [*before, batch[start:]]
+
+
+def _routine_start(batch: str) -> int | None:
+    """Where a statement opening with `CREATE PROCEDURE|FUNCTION|TRIGGER`
+    starts in the batch, or None.
+
+    Only at the start of a statement -- after the batch start or a `;`, with
+    nothing but whitespace and comments between -- so `GRANT CREATE PROCEDURE`
+    is not one, and neither is the phrase inside a comment or a string.
+    """
+    at_start = True
+    i, n = 0, len(batch)
+    while i < n:
+        end = _region_end(batch, i, backslash=False, brackets=True)
+        if end is not None:
+            if not batch.startswith(("--", "/*"), i):
+                at_start = False   # a string or quoted name is statement text
+            i = end
+            continue
+        ch = batch[i]
+        if ch == ";":
+            at_start = True
+        elif not ch.isspace():
+            if at_start and _ROUTINE_START.match(batch, i):
+                return i
+            at_start = False
+        i += 1
+    return None
+
+
+def _has_semicolon(text: str) -> bool:
+    """Whether `text` holds a `;` outside strings, quoted names and comments."""
+    i, n = 0, len(text)
+    while i < n:
+        end = _region_end(text, i, backslash=False, brackets=True)
+        if end is not None:
+            i = end
+        elif text[i] == ";":
+            return True
+        else:
+            i += 1
+    return False
+
+
+def _region_end(text: str, i: int, *, backslash: bool, brackets: bool) -> int | None:
+    """Index just past the string, quoted identifier, comment or dollar quote
+    that opens at `i`, or None when nothing opaque opens there. An unterminated
+    region runs to the end of the text.
+
+    The one definition of where these regions are, so splitting on `;`, finding
+    `GO` lines and finding a routine's `END` all agree. `backslash` says whether
+    `\\'` escapes a quote in an ordinary string (see `backslash_escapes`); an
+    `E'...'` string honours it in every dialect. `brackets` says whether `[`
+    opens a quoted identifier, which is T-SQL only: elsewhere it is an array
+    subscript or constructor, and `a[b[1]]` would read `]]` as an escape.
+    """
     n = len(text)
     ch = text[i]
-    if ch == "'":
+    if ch == "'":                          # standard or E-prefixed string
+        # Only treat a preceding e/E as the E-prefix if it isn't itself the
+        # tail of a longer identifier (e.g. `CASE'x'` is CASE, not E'x').
+        prev2 = text[i - 2] if i > 1 else ""
+        escapes = backslash or (i > 0 and text[i - 1] in "eE"
+                                and not _IDENT_CHARS.match(prev2))
         i += 1
         while i < n:
+            if escapes and text[i] == "\\" and i + 1 < n:
+                i += 2
+                continue
             if text[i] == "'" and not (i + 1 < n and text[i + 1] == "'"):
                 return i + 1
             i += 2 if text[i] == "'" else 1
         return n
-    if ch == '"':
-        j = text.find('"', i + 1)
-        return n if j == -1 else j + 1
-    if ch == "[":
+    if ch == '"':                          # quoted identifier
+        close = text.find('"', i + 1)
+        return n if close == -1 else close + 1
+    if ch == "[" and brackets:
+        # T-SQL bracket-quoted identifier: [my col], and `]]` escapes a literal
+        # `]` inside one. Without this a bracketed name containing a semicolon
+        # (`[my;col]`) splits mid-identifier: lossless, so the file survives,
+        # but every fragment then fails to parse and the file goes unformatted.
         i += 1
         while i < n:
             if text[i] == "]":
-                if i + 1 < n and text[i + 1] == "]":
+                if i + 1 < n and text[i + 1] == "]":   # ]] -> escaped
                     i += 2
                     continue
                 return i + 1
             i += 1
         return n
     if text.startswith("--", i):
-        j = text.find("\n", i)
-        return n if j == -1 else j
+        nl = text.find("\n", i)
+        return n if nl == -1 else nl
     if text.startswith("/*", i):
-        j = text.find("*/", i)
-        return n if j == -1 else j + 2
-    return i + 1
+        depth, i = 1, i + 2
+        while i < n and depth:
+            if text.startswith("/*", i):
+                depth, i = depth + 1, i + 2
+            elif text.startswith("*/", i):
+                depth, i = depth - 1, i + 2
+            else:
+                i += 1
+        return i
+    if ch == "$" and (m := DOLLAR_TAG.match(text, i)):
+        tag = m.group(0)
+        end = text.find(tag, m.end())
+        return n if end == -1 else end + len(tag)
+    return None
 
 
-def _split_on_semicolons(text: str) -> list[str]:
+def _split_on_semicolons(text: str, *, backslash: bool, brackets: bool) -> list[str]:
     parts: list[str] = []
     start = i = 0
     n = len(text)
     while i < n:
         ch = text[i]
-        if ch == "'":                      # standard or E-prefixed string
-            # An E-string (`E'...'` / `e'...'`) additionally honors backslash
-            # escapes (`\'`, `\\`); a bare string only understands `''` doubling.
-            # Only treat a preceding e/E as the E-prefix if it isn't itself the
-            # tail of a longer identifier (e.g. `CASE'x'` is CASE, not E'x').
-            prev = text[i - 1] if i > 0 else ""
-            prev2 = text[i - 2] if i > 1 else ""
-            is_estring = prev in "eE" and not _IDENT_CHARS.match(prev2)
-            i += 1
-            while i < n:
-                if is_estring and text[i] == "\\" and i + 1 < n:
-                    i += 2
-                    continue
-                if text[i] == "'" and not (i + 1 < n and text[i + 1] == "'"):
-                    break
-                i += 2 if text[i] == "'" else 1
-            i += 1
-        elif ch == '"':                    # quoted identifier
-            close = text.find('"', i + 1)
-            i = n if close == -1 else close + 1
-        elif ch == "[":
-            # T-SQL bracket-quoted identifier: [my col], and `]]` escapes a literal
-            # `]` inside one. Without this a bracketed name containing a semicolon
-            # (`[my;col]`) splits mid-identifier: lossless, so the file survives,
-            # but every fragment then fails to parse and the file goes unformatted.
-            i += 1
-            while i < n:
-                if text[i] == "]":
-                    if i + 1 < n and text[i + 1] == "]":   # ]] -> escaped
-                        i += 2
-                        continue
-                    i += 1
-                    break
-                i += 1
-        elif text.startswith("--", i):
-            nl = text.find("\n", i)
-            i = n if nl == -1 else nl + 1
-        elif text.startswith("/*", i):
-            depth, i = 1, i + 2
-            while i < n and depth:
-                if text.startswith("/*", i):
-                    depth, i = depth + 1, i + 2
-                elif text.startswith("*/", i):
-                    depth, i = depth - 1, i + 2
-                else:
-                    i += 1
-        elif ch == "$" and (m := DOLLAR_TAG.match(text, i)):
-            tag = m.group(0)
-            end = text.find(tag, m.end())
-            i = n if end == -1 else end + len(tag)
+        opaque_end = _region_end(text, i, backslash=backslash, brackets=brackets)
+        if opaque_end is not None:
+            i = opaque_end
         elif ch == ";":
             i += 1
             while i < n and text[i] in " \t":   # keep same-line trailer with the statement

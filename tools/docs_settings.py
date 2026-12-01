@@ -12,6 +12,7 @@ sample is the part that cannot be derived, so it is the part written down here.
 from __future__ import annotations
 
 import dataclasses
+import typing
 
 from sqlalign.config import Width
 from sqlalign.style import ALL_ALIGN_TARGETS, HOUSE, SETTING_SUMMARIES, Style
@@ -255,7 +256,16 @@ def label(setting: Setting, value) -> str:
 def field_type(name: str) -> str:
     for f in dataclasses.fields(Style):
         if f.name == name:
-            t = f.type if isinstance(f.type, str) else getattr(f.type, "__name__", str(f.type))
+            # A plain class by its name; a generic or a union (`frozenset[str]`,
+            # `int | None`) by its spelling. Python 3.14 gave `int | None` the
+            # `__name__` "Union" and lets `frozenset[str]` pass for a type, so
+            # neither `__name__` nor `isinstance(..., type)` can tell them apart.
+            if isinstance(f.type, str):
+                t = f.type
+            elif typing.get_origin(f.type) is None and isinstance(f.type, type):
+                t = f.type.__name__
+            else:
+                t = str(f.type)
             return {"bool": "bool", "int": "int", "str": "str",
                     "frozenset[str]": "set of str",
                     "int | None": "int or unset"}.get(t, t)

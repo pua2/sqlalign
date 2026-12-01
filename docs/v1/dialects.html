@@ -585,7 +585,12 @@ GO
 </code></pre>
 <p>The safety check is batch-aware too: it compares each batch's AST separately and
 compares the separators themselves, so a dropped or added <code>GO</code> is still caught.
-<code>GO 5</code> (with a repeat count) is recognised.</p>
+<code>GO 5</code> (with a repeat count) is recognised. A <code>GO</code> line inside a string literal
+or a block comment (an SQL Agent job step, dynamic SQL) is part of that literal,
+not a separator.</p>
+<p>A <code>CREATE PROCEDURE</code>, <code>FUNCTION</code> or <code>TRIGGER</code> runs to the end of its batch, as
+SQL Server reads it: everything up to the next <code>GO</code> is the routine, whatever
+<code>;</code>, <code>END</code> or <code>END TRY</code> comes first.</p>
 <h3 id="real-and-ntext-decline-on-sight"><code>REAL</code> and <code>NTEXT</code> decline on sight<a class="anchor" href="#real-and-ntext-decline-on-sight" aria-label="Link to this section">#</a></h3>
 <p>These two are the reason T-SQL needs a guard the other dialects do not.</p>
 <pre><code class="language-console">$ sqlalign --stdout --dialect tsql types.sql

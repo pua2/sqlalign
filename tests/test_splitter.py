@@ -66,3 +66,57 @@ def test_escape_string_backslash_quote():
 def test_identifier_ending_in_e_not_escape_prefix():
     text = "SELECT CASE'x' WHEN'x' THEN 1 END;\n"  # pathological; just must stay lossless
     assert "".join(split_statements(text)) == text
+
+
+# A `GO` line inside a string literal or a comment is content, not a batch
+# separator. SQL Agent job steps carry whole multi-batch scripts in `N'...'`.
+GO_IN_STRING = ("EXEC dbo.p @name=N'x',\n  @command=N'SET NOCOUNT ON\nGO\nSELECT a\n"
+                "FROM t\nGO\n',\n  @db=N'y'\nGO\n")
+
+
+def test_go_inside_a_string_literal_does_not_split_the_batch():
+    parts = split_statements(GO_IN_STRING, "tsql")
+    assert "".join(parts) == GO_IN_STRING
+    assert [p.strip() for p in parts if p.strip()] == [
+        GO_IN_STRING[:GO_IN_STRING.rindex("GO")].strip(), "GO"]
+
+
+def test_go_inside_a_block_comment_does_not_split_the_batch():
+    text = "SELECT 1 /* first\nGO\nsecond */ AS a\nGO\nSELECT 2\n"
+    parts = split_statements(text, "tsql")
+    assert "".join(parts) == text
+    assert [p.strip() for p in parts if p.strip()] == [
+        "SELECT 1 /* first\nGO\nsecond */ AS a", "GO", "SELECT 2"]
+
+
+def test_go_inside_a_string_in_a_routine_file_does_not_split_the_batch():
+    text = ("CREATE PROCEDURE p AS\nBEGIN\n  EXEC sp_x N'SELECT 1\nGO\n'\nEND\nGO\n"
+            "SELECT 2\n")
+    assert "".join(split_statements(text, "tsql")) == text
+    assert not any(p.lstrip().startswith("'") for p in split_statements(text, "tsql"))
+
+
+def test_backslash_escapes_a_quote_in_a_redshift_string():
+    text = "COMMENT ON COLUMN a.b IS 'it\\'s';\nSELECT 1;\nSELECT 2;\n"
+    assert len(split_statements(text, "redshift")) == 3
+
+
+def test_backslash_is_an_ordinary_character_in_a_postgres_string():
+    # standard_conforming_strings: `'a\'` is a complete string holding `a\`.
+    text = "SELECT 'a\\';\nSELECT 1;\n"
+    assert len(split_statements(text, "postgres")) == 2
+    assert len(split_statements(text, "tsql")) == 2
+
+
+def test_nested_array_subscripts_are_not_brackets_outside_tsql():
+    """`[` quotes an identifier only in T-SQL; elsewhere `a[b[1]]` is two
+    subscripts, and reading `]]` as an escape ran the region to the end."""
+    src = "SELECT a[b[1]] FROM t;\nSELECT 2;\n"
+    parts = [p for p in split_statements(src, "postgres") if p.strip()]
+    assert len(parts) == 2
+
+
+def test_a_string_at_the_start_of_the_text_is_not_an_e_string():
+    """Nothing precedes it, so there is no `E` prefix: `\\'` ends nothing."""
+    parts = [p for p in split_statements("'C:\\'; SELECT 1;\nSELECT 2;\n", "postgres") if p.strip()]
+    assert len(parts) == 3

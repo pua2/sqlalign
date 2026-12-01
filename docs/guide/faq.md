@@ -261,6 +261,9 @@ reports clean rather than showing a spurious diff on every line.
 Override the choice with `--line-ending {auto,lf,crlf}`. `auto` is the default and
 preserves each file's own.
 
+Encoding does not follow the Windows code page: files and stdout are UTF-8, and a
+file saved by SSMS with a byte-order mark keeps it.
+
 Lone `CR` endings (classic Mac) are not a line ending sqlalign models. Those files
 pass through untouched with a warning rather than being silently rewritten:
 

@@ -393,6 +393,10 @@ not cover.
   variants, cursors/`FOR` loops in plpgsql bodies, comments buried inside an
   expression) pass through byte-identical with a warning rather than being
   reformatted. This is by design: correctness over coverage.
+- **T-SQL procedures are partial.** A procedure with `IF` or `WHILE` in its
+  body, a `TRY`/`CATCH` block, or header options such as `WITH EXECUTE AS`
+  passes through unformatted with a warning. Procedures holding plain DML,
+  `SELECT`, `SET` and `DECLARE` format.
 
 ## Adding a new golden sample
 

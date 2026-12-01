@@ -51,11 +51,18 @@ def test_group_by_rollup_and_cube_together():
     assert "ROLLUP (a, b)" in out and "CUBE (c)" in out
 
 
-def test_arg_order_alone_is_not_a_semantic_difference():
-    """The general form of the bug above, pinned directly at `ast_equal`."""
-    a = "select a from t group by rollup(a, b), cube(c)"
-    b = "select a from t group by cube(c), rollup(a, b)"
-    assert ast_equal(a, b, "postgres"), "arg insertion order is not meaning"
+@pytest.mark.parametrize("sql", [
+    "select a from t group by rollup(a, b), cube(c);",
+    "select a from t group by cube(c), rollup(a, b);",
+])
+def test_rollup_and_cube_format_in_either_order(sql):
+    """The general form of the bug above, in both orders.
+
+    sqlglot before 30.36 kept ROLLUP and CUBE in separate args and lost their
+    order, so `ast_equal` had to ignore it. Newer releases keep source order,
+    and the output keeps it too. Either way, neither order may be declined."""
+    out = fmt(sql)
+    assert ast_equal(sql, out, "postgres")
 
 
 def test_the_guard_is_still_strict_about_real_differences():
@@ -193,18 +200,29 @@ def test_values_in_from_keeps_its_parens_beside_a_join():
 
 # ---- what remains, and why it is not sqlalign's ---------------------------
 
-@pytest.mark.parametrize("sql", [
-    "create materialized view mv as select a from t with no data;",
-    "alter table t add column c int, drop column d;",
-])
-def test_the_last_two_are_sqlglot_command_fallbacks(sql):
+def test_the_last_one_is_a_sqlglot_command_fallback():
     """`exp.Command` is sqlglot's "I could not parse this" node. There is no
     tree to lay out, and the inner text is a raw string — formatting it would
     mean putting a string comparison back inside the safety net."""
     import sqlglot
 
+    sql = "create materialized view mv as select a from t with no data;"
     assert isinstance(sqlglot.parse_one(sql, read="postgres"), sqlglot.exp.Command)
     assert format_sql(sql, "postgres").warnings
+
+
+def test_a_multi_action_alter_is_a_command_or_formats_safely():
+    """sqlglot 30.36 parses `ADD ..., DROP ...`, which older releases in the
+    supported range left as a Command. A Command passes through; the parsed
+    form lays out and must pass the safety net, never decline."""
+    import sqlglot
+
+    sql = "alter table t add column c int, drop column d;"
+    if isinstance(sqlglot.parse_one(sql, read="postgres"), sqlglot.exp.Command):
+        result = format_sql(sql, "postgres")
+        assert result.text == sql and result.warnings
+    else:
+        assert fmt(sql) == "ALTER TABLE t\n    ADD COLUMN c INT\n  , DROP COLUMN d;"
 
 
 def test_a_same_kind_multi_action_alter_does_parse():

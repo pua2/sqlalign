@@ -270,6 +270,10 @@ argument error, not a silent precedence rule:</p>
 </code></pre>
 <p>A file with lone <code>\r</code> (classic-Mac) line endings is not a shape sqlalign models;
 it is passed through untouched with a warning.</p>
+<p>Files, stdin and stdout are UTF-8 whatever the system locale, and stdout writes
+exactly the line endings chosen above (no <code>\r\n</code> added on Windows). A UTF-8
+byte-order mark, as SSMS saves, is kept. A file that is not UTF-8 is reported
+and left unchanged.</p>
 <h2 id="file-selection">File selection<a class="anchor" href="#file-selection" aria-label="Link to this section">#</a></h2>
 <table>
 <thead>

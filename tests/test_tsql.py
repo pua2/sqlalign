@@ -106,14 +106,14 @@ def test_postgres_double_colon_still_preserved():
 
 def test_bracketed_identifier_containing_a_semicolon_does_not_split():
     src = "SELECT [my;col] FROM t; SELECT 2;"
-    parts = split_statements(src)
+    parts = split_statements(src, "tsql")
     assert len(parts) == 2
     assert "".join(parts) == src            # still lossless
 
 
 def test_bracketed_identifier_with_escaped_bracket():
     src = "SELECT [odd]]name] FROM t; SELECT 2;"
-    parts = split_statements(src)
+    parts = split_statements(src, "tsql")
     assert len(parts) == 2
     assert "".join(parts) == src
 
@@ -272,3 +272,60 @@ def test_a_plain_create_view_gains_nothing():
     result = format_sql("CREATE VIEW v AS SELECT a FROM t;", "tsql")
     assert not result.declines
     assert "OR ALTER" not in result.text and "OR REPLACE" not in result.text
+
+
+# ---- GO first; a routine is the rest of its batch (#119) ---------------------
+
+SSMS_HEADER = ("SET ANSI_NULLS ON\nGO\nSET QUOTED_IDENTIFIER ON\nGO\n"
+               "CREATE PROCEDURE dbo.p AS\nBEGIN\n  SET NOCOUNT ON;\n  select a from t;\nEND\nGO\n")
+
+
+def test_the_ssms_header_splits_on_go_before_the_routine():
+    parts = split_statements(SSMS_HEADER, "tsql")
+    assert "".join(parts) == SSMS_HEADER
+    assert parts[:4] == ["SET ANSI_NULLS ON\n", "GO", "\nSET QUOTED_IDENTIFIER ON\n", "GO"]
+    assert not any(d == ("unsupported", "SET") for d in format_sql(SSMS_HEADER, "tsql").declines)
+
+
+def test_try_catch_with_no_outer_begin_is_one_routine():
+    """The first END TRY empties a BEGIN stack, which is not the routine's end."""
+    src = ("CREATE PROC dbo.p AS\nBEGIN TRY\n  select 1;\nEND TRY\n"
+           "BEGIN CATCH\n  select 2;\nEND CATCH\nGO\n")
+    parts = split_statements(src, "tsql")
+    assert parts[0] == src[:src.index("GO")]
+    assert not any(d.kind == "parse" for d in format_sql(src, "tsql").declines)
+
+
+def test_a_routine_with_no_go_runs_to_the_end_of_the_file():
+    src = "select 1;\nCREATE PROCEDURE dbo.p AS\nBEGIN\n  select 2;\nEND;\n"
+    parts = split_statements(src, "tsql")
+    assert parts == ["select 1;\n", "CREATE PROCEDURE dbo.p AS\nBEGIN\n  select 2;\nEND;\n"]
+
+
+@pytest.mark.parametrize("src", [
+    "-- CREATE PROCEDURE x\nselect 1;\nselect 2;\n",
+    "/* CREATE PROC x */ select 1;\nselect 2;\n",
+    "EXEC('CREATE PROCEDURE p AS SELECT 1');\nselect 2;\n",
+    # A `;` inside the string must not make the next word a statement start.
+    "EXEC('SET NOCOUNT ON; CREATE PROCEDURE p AS SELECT 1');\nselect 2;\n",
+])
+def test_a_routine_keyword_in_a_comment_or_string_starts_no_routine(src):
+    parts = [p for p in split_statements(src, "tsql") if p.strip()]
+    # Each part is one of the two statements, never a fragment cut at the
+    # quoted `CREATE`.
+    assert [("select 1" in p or "SELECT 1" in p, "select 2" in p) for p in parts] == [
+        (True, False), (False, True)]
+
+
+def test_a_permission_named_create_procedure_starts_no_routine():
+    src = "GRANT CREATE PROCEDURE, CREATE FUNCTION TO role;\nCREATE TABLE t (a int);\nGO\n"
+    parts = [p for p in split_statements(src, "tsql") if p.strip()]
+    assert parts[:2] == ["GRANT CREATE PROCEDURE, CREATE FUNCTION TO role;",
+                         "\nCREATE TABLE t (a int);\n"]
+
+
+def test_a_skip_comment_above_a_routine_covers_the_routine():
+    src = "-- sqlalign: skip\nCREATE PROCEDURE p AS\nselect   a ,b from t\nGO\n"
+    result = format_sql(src, "tsql")
+    assert result.text == src
+    assert [d.kind for d in result.declines] == ["skipped"]

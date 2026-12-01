@@ -717,7 +717,7 @@ def build(root, dialect: str = "postgres") -> dict:
         if not path:
             return
         try:
-            pathlib.Path(path).write_text(output.get("1.0", "end-1c"))
+            pathlib.Path(path).write_text(output.get("1.0", "end-1c"), encoding="utf-8")
         except OSError as e:
             report("save there", e)
             return
@@ -729,7 +729,7 @@ def build(root, dialect: str = "postgres") -> dict:
         if not path:
             return
         try:
-            pathlib.Path(path).write_text(as_toml(values, dialect=dialect))
+            pathlib.Path(path).write_text(as_toml(values, dialect=dialect), encoding="utf-8")
         except OSError as e:
             report("save there", e)
 

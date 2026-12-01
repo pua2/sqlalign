@@ -72,7 +72,7 @@ def _body_identifiers(body: str, dialect: str) -> set[str]:
     from sqlalign.plpgsql import body_clauses, strip_struct
 
     names: set[str] = set()
-    for clause in body_clauses(body):
+    for clause in body_clauses(body, dialect):
         try:
             parsed = sqlglot.parse(strip_struct(clause), read=dialect)
         except (sqlglot.errors.ParseError, sqlglot.errors.TokenError):

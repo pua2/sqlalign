@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.3.1
+
+**If you format T-SQL, upgrade.** In every earlier release with T-SQL support,
+a `GO` line inside a string literal or a block comment split the batch, and
+sqlalign wrote blank lines into the literal. SQL Agent job steps and dynamic
+SQL carry exactly this. The safety check cut both sides at the same false `GO`,
+so it reported nothing. 1.3.0 stays on PyPI: yanking it would install 1.2.0,
+which has the same bug.
+
+The rest of this release fixes files that failed on first contact: SSMS files,
+Windows encodings, Redshift escapes, and procedure bodies.
+
+### A new check covers the whole file
+
+Every check before 1.3.1 ran per statement, on the pieces the splitter cut, so
+a wrong cut was invisible to all of them. sqlalign now compares every string
+literal and every comment in the output against the input, across the whole
+file, including those inside `$$` bodies and after `EXEC` or `CALL`. If any
+differ, the file comes back unformatted with a warning.
+
+### Fixed
+
+- **`GO` inside a string (T-SQL).** sqlalign finds `GO` lines the way the
+  tokenizer does, skipping strings and comments.
+- **`\'` in a Redshift string.** sqlalign read `'it\'s'` as ending at the
+  backslash, so every statement after it declined. In a Redshift procedure body
+  the same misreading wrote blank lines into the literal. Backslash escapes now
+  follow the dialect: Redshift has them, Postgres only in `E'...'`, T-SQL never.
+- **SSMS headers (T-SQL).** `SET ANSI_NULLS ON` / `GO` / `SET QUOTED_IDENTIFIER
+  ON` / `GO` above a procedure declined as unsupported `SET`, because sqlalign
+  looked for procedures before splitting on `GO`. It now splits on `GO` first.
+- **`TRY`/`CATCH` procedures (T-SQL).** A procedure written `AS BEGIN TRY ...
+  END TRY BEGIN CATCH ... END CATCH` was cut after `END TRY`. A `CREATE
+  PROCEDURE`, `FUNCTION` or `TRIGGER` now runs to the end of its batch, as SQL
+  Server reads it. A `-- sqlalign: skip` above a procedure now covers the
+  procedure, and `GRANT CREATE PROCEDURE` no longer counts as one.
+- **UTF-8 on Windows.** Files, stdin, stdout and `--lint` use UTF-8 whatever
+  the code page. Valid UTF-8 had failed as "not valid UTF-8", and `--stdout`
+  wrote CRLF for LF input.
+- **Byte-order mark.** The first statement of an SSMS-saved file failed to
+  parse because the BOM reached the parser. sqlalign sets the BOM aside and
+  writes it back.
+- **`SET` with a comment beside it** declined in every dialect. It formats.
+- **`SET NOCOUNT ON` in a T-SQL procedure body** printed the whole procedure in
+  its place, and the statement declined. It formats.
+- **Procedure body line breaks.** A body statement the layout engine does not
+  handle (a CTAS, `CREATE TABLE`, `RAISE`) was joined onto one line, thousands
+  of characters long in real files. sqlalign now cases its keywords and keeps
+  its lines.
+- **Array subscripts (Postgres, Redshift).** `a[b[1]]` swallowed the statement
+  after it.
+
+### Known limits: T-SQL procedures
+
+Procedure support is partial. A procedure with `IF` or `WHILE` in its body, a
+`TRY`/`CATCH` block, or header options such as `WITH EXECUTE AS` passes through
+unformatted with a warning. 1.4 works on these.
+
 ## 1.3.0
 
 The release is in two halves. The first is what sqlalign now does that it did
