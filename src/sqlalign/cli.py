@@ -100,7 +100,12 @@ def _expand(names, cli_excludes: list[str], isolated: bool,
     return out
 
 
-def _report(seen: int, declined: int, causes: dict[tuple[str, str], int]) -> str:
+# The `--report` names of the outcomes other than "formatted", in report order.
+_OUTCOME_LABELS = {"cased": "cased only", "unchanged": "unchanged", "verbatim": "verbatim"}
+
+
+def _report(seen: int, declined: int, causes: dict[tuple[str, str], int],
+            outcomes: dict[str, int]) -> str:
     """The coverage summary.
 
     A passthrough is safe but INVISIBLE: it warns on stderr and exits 0, so a CI
@@ -108,11 +113,18 @@ def _report(seen: int, declined: int, causes: dict[tuple[str, str], int]) -> str
     is what turns "sqlalign formatted your SQL" into a number, and turns the
     remaining gaps into a ranked list of what to implement next: measured on
     the team's own SQL rather than guessed at.
+
+    Only statements the layout ran on count as formatted. A statement that only
+    changed case, came out as it went in, or is left as written on purpose is
+    named for what it is, each shown only when there is one.
     """
-    formatted = seen - declined
+    formatted = outcomes.get("formatted", 0)
     pct = f"{formatted / seen * 100:.1f}%" if seen else "n/a"
-    lines = [f"  {seen:,} statements   {formatted:,} formatted ({pct})   "
-             f"{declined:,} declined"]
+    parts = [f"{seen:,} statements", f"{formatted:,} formatted ({pct})"]
+    parts += [f"{outcomes[key]:,} {label}" for key, label in _OUTCOME_LABELS.items()
+              if outcomes.get(key)]
+    parts.append(f"{declined:,} declined")
+    lines = ["  " + "   ".join(parts)]
     if causes:
         lines += ["", "  declined by cause"]
         width = max(len(kind) for kind, _ in causes)
@@ -300,8 +312,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="spelling for the not-equal operator (default: !=)")
     p.add_argument("--table-alias-style", choices=["bare", "as"],
                    help="print a table alias as `t a` (bare) or `t AS a`")
-    p.add_argument("--decimal-style", choices=["NUMERIC", "DECIMAL"],
-                   help="spelling for the NUMERIC/DECIMAL type (default: NUMERIC)")
+    p.add_argument("--decimal-style", choices=["preserve", "NUMERIC", "DECIMAL"],
+                   help="spelling for the NUMERIC/DECIMAL type (default: preserve, "
+                        "as written)")
     return p
 
 
@@ -505,6 +518,10 @@ def main(argv: list[str] | None = None) -> int:
 
     seen = declined = 0
     causes: dict[tuple[str, str], int] = {}
+    outcomes: dict[str, int] = {}
+    # The last character written to stdout, so the report never starts on the
+    # end of a file's last line when that file has no final newline.
+    last_out = "\n"
 
     rc = 0
     for path in targets:
@@ -552,6 +569,7 @@ def main(argv: list[str] | None = None) -> int:
             # must mean echoing the input, never emitting nothing.
             if args.stdout or name == "-":
                 sys.stdout.write(original)
+                last_out = original[-1:] or last_out
             continue
         try:
             result = format_sql(normalized, dialect_for(path), style, line_ranges)
@@ -563,6 +581,8 @@ def main(argv: list[str] | None = None) -> int:
         declined += len(result.declines)
         for d in result.declines:
             causes[(d.kind, d.reason)] = causes.get((d.kind, d.reason), 0) + 1
+        for outcome in result.outcomes:
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
         for w in result.warnings:
             print(f"sqlalign: {name}: {w}", file=sys.stderr)
         # Restore line endings before comparing or writing, so a CRLF file that is
@@ -578,17 +598,21 @@ def main(argv: list[str] | None = None) -> int:
             # what the reader passed.
             if formatted != original:
                 if args.diff:
-                    sys.stdout.writelines(difflib.unified_diff(
+                    diff = "".join(difflib.unified_diff(
                         original.splitlines(keepends=True),
                         formatted.splitlines(keepends=True),
                         fromfile=name, tofile=f"{name} (formatted)"))
+                    sys.stdout.write(diff)
+                    last_out = diff[-1:] or last_out
                 else:
                     print(f"would reformat {name}")
+                    last_out = "\n"
                 rc = max(rc, 1)
         # `-` has no file to rewrite, so the formatted text IS the output. Ordered
         # after --check/--diff so those still report on stdin rather than writing.
         elif args.stdout or name == "-":
             sys.stdout.write(formatted)
+            last_out = formatted[-1:] or last_out
         elif formatted != original:
             try:
                 _write_atomically(path, formatted)
@@ -605,12 +629,15 @@ def main(argv: list[str] | None = None) -> int:
             code, out, err = lint(path, formatted, style, dialect_for(path),
                                   args.sqlfluff_config)
             sys.stdout.write(out)
+            last_out = out[-1:] or last_out
             sys.stderr.write(err)
             if code:
                 rc = max(rc, 1)
 
     if args.report or args.max_declines is not None:
-        print(_report(seen, declined, causes))
+        if last_out != "\n":
+            print()
+        print(_report(seen, declined, causes, outcomes))
     if args.max_declines is not None and declined > args.max_declines:
         print(f"sqlalign: {declined} declined, over the --max-declines limit of "
               f"{args.max_declines}", file=sys.stderr)

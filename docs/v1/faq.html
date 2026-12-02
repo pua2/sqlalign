@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.3 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.4 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -223,9 +223,9 @@ expected decline from a bug:</p>
 <td>Nothing to do. File an issue if it is common in your codebase</td>
 </tr>
 <tr>
-<td><code>formatting would change semantics, passed through unformatted: …</code></td>
-<td>The output would not AST-compare equal to the input. The safety net caught it</td>
-<td>Nothing to do. This is the guarantee working</td>
+<td><code>formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …</code></td>
+<td>The output would not AST-compare equal to the input. The safety net caught a sqlalign bug before it reached your file</td>
+<td>Your file is intact. Please report it</td>
 </tr>
 <tr>
 <td><code>templating not maskable, passed through: …</code></td>
@@ -556,9 +556,9 @@ comment is reproduced verbatim, and a comment position it does not model
 declines as <code>comment inside a procedural clause</code> rather than guessing.</li>
 <li><strong>Some distinctions are destroyed before the comparison exists.</strong> Where
 sqlglot collapses two spellings into one node, both sides collapse identically.
-Where the two are true synonyms this is harmless; where they are not, a
-separate raw-source guard is needed — see T-SQL <code>REAL</code>/<code>NTEXT</code> in
-<a href="dialects.html#real-and-ntext-decline-on-sight">Dialects</a>.</li>
+Where the two are true synonyms this is harmless; where they are not, the
+source has to answer: type names are printed as written, see
+<a href="dialects.html#type-names-keep-your-spelling">Dialects</a>.</li>
 </ol>
 <p>Formatting is idempotent: running sqlalign on its own output is a no-op, and the
 test suite asserts that byte-for-byte for all 29 golden fixtures.</p>

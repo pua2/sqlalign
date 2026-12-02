@@ -7,11 +7,13 @@ measured by here. If the output would differ, or would carry different comments,
 or if the engine doesn't fully model the construct, the statement is passed
 through **byte-identical** with a warning instead.
 
-It reformats presentation and nothing else: identifiers, string literals, cast
-form (`::` vs `CAST`), `GROUP BY` references, comments, and alias choices all
-survive exactly as written. Two spellings do collapse at parse time and are
-therefore sqlalign's to pick rather than yours — `!=` against `<>`, and
-`decimal` against `numeric` — so both are settings rather than accidents.
+It reformats presentation and nothing else: identifiers, string literals, type
+names, cast form (`::` vs `CAST`), `GROUP BY` references, comments, and alias
+choices all survive exactly as written. A few spellings collapse at parse time,
+so sqlalign has to print one of them, and each is a setting rather than an
+accident: `!=` against `<>` (`neq_style`) and `AS` before a table alias
+(`table_alias_style`). `decimal_style` can make `decimal` and `numeric` uniform
+if you want that; by default they stay as you wrote them.
 
 It formats *inside* dollar-quoted (`$$`) plpgsql procedure and function bodies,
 and **`--lint` reads inside them too, which sqlfluff cannot**: to its parser a
@@ -261,7 +263,7 @@ exclude                   = ["vendor/*", "*.gen.sql"]
 # blank_lines_between_statements = 1   # unset = one blank line only between
 #                                      # two multi-line statements
 neq_style                 = "!="           # or "<>"
-decimal_style             = "NUMERIC"      # or "DECIMAL"
+decimal_style             = "preserve"     # or "NUMERIC" / "DECIMAL"
 keyword_case              = "upper"        # or "lower"
 table_alias_style         = "bare"         # or "as" -> FROM orders AS o
 select_placement          = "inline"       # or "own_line"
@@ -326,7 +328,7 @@ would otherwise mean a team believes it has a setting it doesn't have.
 | `--no-format-bodies` | off | leave dollar-quoted (`$$`) procedure/function bodies untouched |
 | `--no-protect-templating` | off | don't mask Jinja/dbt template expressions |
 | `--neq-style {!=,<>}` | `!=` | spelling for the not-equal operator |
-| `--decimal-style {NUMERIC,DECIMAL}` | `NUMERIC` | spelling for the NUMERIC/DECIMAL type |
+| `--decimal-style {preserve,NUMERIC,DECIMAL}` | `preserve` | spelling for the NUMERIC/DECIMAL type: as written, or always one |
 | `--table-alias-style {bare,as}` | `bare` | print a table alias as `t a` or `t AS a` |
 | `--select-placement {inline,own_line}` | `inline` | whether the first select item rides the `SELECT` line |
 | `--select-indent N` | `2` | columns the select list indents when it starts below `SELECT` |
@@ -348,10 +350,10 @@ would otherwise mean a team believes it has a setting it doesn't have.
 | `--init` | — | write a starter `.sqlalign.toml` beside the file and exit |
 | `--no-strict-config` | off | warn on unknown config keys instead of failing |
 
-`--neq-style` and `--decimal-style` exist because sqlglot's parser collapses each
-of those pairs to a single node, so a spelling has to be chosen when printing.
-They are the *only* two places sqlalign picks for you — everything the parser
-preserves is passed through as written.
+`--neq-style` and `--table-alias-style` exist because sqlglot's parser collapses
+each of those pairs to a single node, so a spelling has to be chosen when
+printing. Type names collapse too, but sqlalign prints the one you wrote;
+`--decimal-style` only makes `decimal`/`numeric` uniform when you ask for it.
 
 `--check` and `--stdout` are mutually exclusive. Exit codes: `0` success (or
 `--check` clean); `1` a `--check` file differs; `2` an unreadable file or a
@@ -394,9 +396,9 @@ not cover.
   expression) pass through byte-identical with a warning rather than being
   reformatted. This is by design: correctness over coverage.
 - **T-SQL procedures are partial.** A procedure with `IF` or `WHILE` in its
-  body, a `TRY`/`CATCH` block, or header options such as `WITH EXECUTE AS`
-  passes through unformatted with a warning. Procedures holding plain DML,
-  `SELECT`, `SET` and `DECLARE` format.
+  body, or a `TRY`/`CATCH` block, passes through unformatted with a warning.
+  Procedures holding plain DML, `SELECT`, `SET` and `DECLARE` format, header
+  options such as `WITH EXECUTE AS` included.
 
 ## Adding a new golden sample
 

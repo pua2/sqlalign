@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.3 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.4 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -698,10 +698,11 @@ kept. Identifiers, string literals, cast form (<code>::</code> versus <code>CAST
 reference form, comments and the alias names you chose all survive exactly as
 written. (The <code>AS</code> keyword itself is layout, not content, so it is normalized:
 present in select lists, absent for table aliases.)</p>
-<p>Two spellings collapse before that comparison exists, and are therefore
-sqlalign's to pick rather than yours: <code>!=</code> against <code>&lt;&gt;</code>, and <code>decimal</code> against
-<code>numeric</code>. Both are settings — <code>neq_style</code> and <code>decimal_style</code> — rather than
-accidents, precisely because the guarantee cannot reach them.</p>
+<p>Some spellings collapse before that comparison exists, and are therefore
+sqlalign's to pick rather than yours: <code>!=</code> against <code>&lt;&gt;</code>, and <code>AS</code> before a table
+alias. Both are settings, <code>neq_style</code> and <code>table_alias_style</code>, rather than
+accidents, precisely because the guarantee cannot reach them. Type names
+collapse too (<code>int</code> and <code>integer</code>), but sqlalign prints the one you wrote.</p>
 <p><strong>It does not lint.</strong> sqlalign will not unify your cast styles, insert missing
 aliases, turn <code>JOIN</code> into <code>INNER JOIN</code>, or make <code>GROUP BY</code> references consistent.
 That is sqlfluff's job, and the two are designed to run together.</p>
@@ -1080,14 +1081,16 @@ where ord.order_date &gt;= '2026-07-01'
 </code></pre>
 <p>Precedence runs built-in defaults, then preset, then config file, then
 command-line flags — so a flag always wins.</p>
-<h3 id="two-settings-sqlalign-has-to-choose-for-you">Two settings sqlalign has to choose for you<a class="anchor" href="#two-settings-sqlalign-has-to-choose-for-you" aria-label="Link to this section">#</a></h3>
-<p><code>--neq-style {!=,&lt;&gt;}</code> and <code>--decimal-style {NUMERIC,DECIMAL}</code> exist because
+<h3 id="settings-sqlalign-has-to-choose-for-you">Settings sqlalign has to choose for you<a class="anchor" href="#settings-sqlalign-has-to-choose-for-you" aria-label="Link to this section">#</a></h3>
+<p><code>--neq-style {!=,&lt;&gt;}</code> and <code>--table-alias-style {bare,as}</code> exist because
 sqlglot's parser collapses each of those pairs to a single node, erasing which
-spelling you wrote. A spelling has to be picked when printing. These are the only
-two places sqlalign decides for you; everything the parser preserves is passed
-through as written.</p>
+spelling you wrote. A spelling has to be picked when printing.</p>
+<p>Type names collapse the same way (<code>int</code> and <code>integer</code>, <code>decimal</code> and <code>numeric</code>),
+but sqlalign puts back the spelling the statement used.
+<code>--decimal-style {preserve,NUMERIC,DECIMAL}</code> is there to make <code>decimal</code>/<code>numeric</code>
+uniform if you want it; the default keeps yours.</p>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#two-rules-generate-most-of-the-layout">Two rules generate most of the layout</a><a class="lvl2" href="#the-select-list">The select list</a><a class="lvl3" href="#group-by-order-by-limit">GROUP BY, ORDER BY, LIMIT</a><a class="lvl3" href="#set-operations">Set operations</a><a class="lvl2" href="#the-from-block">The FROM block</a><a class="lvl2" href="#the-on-and-condition-column">The ON/AND condition column</a><a class="lvl2" href="#where-and-having">WHERE and HAVING</a><a class="lvl2" href="#case">CASE</a><a class="lvl2" href="#window-functions">Window functions</a><a class="lvl2" href="#ctes">CTEs</a><a class="lvl3" href="#subqueries">Subqueries</a><a class="lvl2" href="#insert-update-delete">INSERT, UPDATE, DELETE</a><a class="lvl2" href="#merge">MERGE</a><a class="lvl2" href="#create-table">CREATE TABLE</a><a class="lvl2" href="#plpgsql-bodies">plpgsql $$ bodies</a><a class="lvl2" href="#stability">Stability</a><a class="lvl2" href="#what-the-style-deliberately-does-not-do">What the style deliberately does not do</a><a class="lvl2" href="#what-you-can-configure">What you can configure</a><a class="lvl3" href="#align-turn-the-padding-off">align — turn the padding off</a><a class="lvl3" href="#align-targets-keep-some-columns-drop-others">align_targets — keep some columns, drop others</a><a class="lvl3" href="#comma-position-trailing-commas">comma_position — trailing commas</a><a class="lvl3" href="#boolean-operator-position-trailing-and-or">boolean_operator_position — trailing AND/OR</a><a class="lvl3" href="#on-placement-drop-on-below-the-table">on_placement — drop ON below the table</a><a class="lvl3" href="#keyword-case-lowercase-keywords">keyword_case — lowercase keywords</a><a class="lvl3" href="#presets">Presets</a><a class="lvl3" href="#two-settings-sqlalign-has-to-choose-for-you">Two settings sqlalign has to choose for you</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#two-rules-generate-most-of-the-layout">Two rules generate most of the layout</a><a class="lvl2" href="#the-select-list">The select list</a><a class="lvl3" href="#group-by-order-by-limit">GROUP BY, ORDER BY, LIMIT</a><a class="lvl3" href="#set-operations">Set operations</a><a class="lvl2" href="#the-from-block">The FROM block</a><a class="lvl2" href="#the-on-and-condition-column">The ON/AND condition column</a><a class="lvl2" href="#where-and-having">WHERE and HAVING</a><a class="lvl2" href="#case">CASE</a><a class="lvl2" href="#window-functions">Window functions</a><a class="lvl2" href="#ctes">CTEs</a><a class="lvl3" href="#subqueries">Subqueries</a><a class="lvl2" href="#insert-update-delete">INSERT, UPDATE, DELETE</a><a class="lvl2" href="#merge">MERGE</a><a class="lvl2" href="#create-table">CREATE TABLE</a><a class="lvl2" href="#plpgsql-bodies">plpgsql $$ bodies</a><a class="lvl2" href="#stability">Stability</a><a class="lvl2" href="#what-the-style-deliberately-does-not-do">What the style deliberately does not do</a><a class="lvl2" href="#what-you-can-configure">What you can configure</a><a class="lvl3" href="#align-turn-the-padding-off">align — turn the padding off</a><a class="lvl3" href="#align-targets-keep-some-columns-drop-others">align_targets — keep some columns, drop others</a><a class="lvl3" href="#comma-position-trailing-commas">comma_position — trailing commas</a><a class="lvl3" href="#boolean-operator-position-trailing-and-or">boolean_operator_position — trailing AND/OR</a><a class="lvl3" href="#on-placement-drop-on-below-the-table">on_placement — drop ON below the table</a><a class="lvl3" href="#keyword-case-lowercase-keywords">keyword_case — lowercase keywords</a><a class="lvl3" href="#presets">Presets</a><a class="lvl3" href="#settings-sqlalign-has-to-choose-for-you">Settings sqlalign has to choose for you</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

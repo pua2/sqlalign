@@ -269,34 +269,31 @@ END;
 $$;
 ```
 
-### `TEXT` declines, and why
+### `TEXT` stays `TEXT`
 
-Redshift `TEXT` is an alias for `VARCHAR(256)`. sqlglot renders it as
-`VARCHAR(MAX)`, which is `VARCHAR(65535)` — a different column width. That is a
-change to your schema, not to its presentation, so the safety net rejects it and
-the statement is passed through untouched:
+Redshift `TEXT` is an alias for `VARCHAR(256)`. sqlglot's Redshift generator
+prints it as `VARCHAR(MAX)`, which is `VARCHAR(65535)`: a different column
+width. sqlalign prints type names as you wrote them, so the width stays yours:
 
 ```console
 $ sqlalign --stdout --dialect redshift table.sql
-sqlalign: table.sql: sqlglot cannot round-trip this statement, passed through unformatted: create table t (a text not null, b int);
-create table t (a text not null, b int);
+CREATE TABLE t (
+    a TEXT NOT NULL
+  , b INT
+);
 ```
 
-This one is caught rather than declined on sight because `TEXT` and
-`VARCHAR(MAX)` parse to *different* AST nodes — the rewrite is visible to the
-comparison, so the general guarantee handles it. (Contrast the T-SQL type
-collapses below, which are not visible and need a separate guard.)
-
-`CAST(x AS TEXT)` declines the same way. If you want those statements formatted,
-write the width you mean: `VARCHAR(256)`.
+Before 1.4 this statement passed through unformatted: the rewrite was caught,
+because `TEXT` and `VARCHAR(MAX)` parse to different nodes, but it could not be
+avoided.
 
 ### Other Redshift declines
 
 | Construct | What happens |
 |---|---|
-| `UNLOAD ('…') TO 's3://…'` | `unsupported construct, passed through` |
+| `UNLOAD ('…') TO 's3://…'` | left as written and counted as verbatim: sqlglot cannot parse it |
 | Python/Perl UDFs (`LANGUAGE plpythonu`) | `unsupported construct, passed through` — the body is not SQL |
-| `TEXT` in a type position | `formatting would change semantics, passed through unformatted` |
+| `TEXT` in a type position | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted` |
 
 ## SQL Server (T-SQL)
 
@@ -445,36 +442,38 @@ A `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` runs to the end of its batch, as
 SQL Server reads it: everything up to the next `GO` is the routine, whatever
 `;`, `END` or `END TRY` comes first.
 
-### `REAL` and `NTEXT` decline on sight
+### Type names keep your spelling
 
-These two are the reason T-SQL needs a guard the other dialects do not.
+sqlglot collapses several T-SQL types to one node **at parse time**, and its
+generator prints its own choice. Some of those pairs are not synonyms:
+
+| You wrote | sqlglot's own spelling | Difference |
+|---|---|---|
+| `REAL` | `FLOAT` | `REAL` is `FLOAT(24)`, `FLOAT` is `FLOAT(53)`: widened precision |
+| `NTEXT` | `VARCHAR(MAX)` | `NTEXT` is Unicode, the other is not |
+| `timestamp` | `ROWVERSION` | the same type under its newer name |
+| `int` | `INTEGER` | a synonym, but not what you wrote |
+
+The AST safety net cannot see any of these: the distinction is gone before the
+tree exists, so both sides of the comparison collapse the same way. sqlalign
+therefore prints every type name as the statement spelled it, cased like a
+keyword:
 
 ```console
 $ sqlalign --stdout --dialect tsql types.sql
-sqlalign: types.sql: unsupported construct (tsql: type whose spelling sqlglot cannot preserve), passed through: create table t (a real not null, b int);
-sqlalign: types.sql: unsupported construct (tsql: type whose spelling sqlglot cannot preserve), passed through: select cast(x as ntext) from t;
-create table t (a real not null, b int);
-select cast(x as ntext) from t;
+CREATE TABLE t (
+    a REAL NOT NULL
+  , b INT
+);
+
+SELECT CAST(x AS NTEXT)
+FROM t;
 ```
 
-sqlglot collapses `REAL`/`FLOAT` to one node, and `NTEXT`/`TEXT` to one node, **at
-parse time**. In T-SQL those pairs are not synonyms:
-
-| Pair | Difference |
-|---|---|
-| `REAL` vs `FLOAT` | `REAL` is `FLOAT(24)`, `FLOAT` is `FLOAT(53)` — rewriting one widens precision |
-| `NTEXT` vs `TEXT` | `NTEXT` is Unicode, `TEXT` is not |
-
-The AST safety net is useless here, and not because it is weak: the distinction is
-destroyed *before the AST exists*, so both sides of the comparison collapse the
-same way and `ast_equal` returns `True` on a rewrite that changed your schema.
-The only defence left is the raw source, so a statement whose text contains `REAL`
-or `NTEXT` under `--dialect tsql` is declined by a regex over the input before any
-layout runs.
-
-`INT`/`INTEGER`, `DECIMAL`/`NUMERIC` and `TIMESTAMP`/`ROWVERSION` also collapse,
-but those *are* synonyms, so canonicalising them is harmless and they still
-format.
+A statement that spells one type two ways (`real` and `float` together) cannot
+match each spelling to its node, so the token census sees the respelling and the
+statement is cased from its source instead of laid out. It never comes out with
+one spelling swapped for the other.
 
 ### Other T-SQL declines
 
@@ -482,7 +481,6 @@ format.
 |---|---|
 | `IF`/`WHILE` inside a procedure body | sqlglot does not parse it — part of the body comes back as raw text, and an `IF … ELSE` is indistinguishable from an `IF` without one, so laying out the tree would drop the ELSE |
 | `TRY`/`CATCH` blocks | `create procedure q as begin begin try … end try begin catch … end catch end` |
-| `REAL`, `NTEXT` in a type position | see above |
 
 All of these pass through byte-identical with a warning and exit code `0`.
 Procedure bodies containing only DML and `SELECT` format; a body containing

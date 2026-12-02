@@ -127,7 +127,7 @@ error (see [Unknown keys](#unknown-keys-are-an-error)).
 | `table_alias_style` | `"bare"` \| `"as"` | `"bare"` | `FROM orders o` or `FROM orders AS o`. sqlglot destroys the distinction at parse time, so sqlalign must pick one. |
 | `keyword_case` | `"upper"` \| `"lower"` | `"upper"` | Case for keywords, function names and type names. Your identifiers and string literals are never touched. |
 | `neq_style` | `"!="` \| `"<>"` | `"!="` | Spelling for the not-equal operator. |
-| `decimal_style` | `"NUMERIC"` \| `"DECIMAL"` | `"NUMERIC"` | Spelling for the `NUMERIC`/`DECIMAL` type. |
+| `decimal_style` | `"preserve"` \| `"NUMERIC"` \| `"DECIMAL"` | `"preserve"` | Spelling for the `NUMERIC`/`DECIMAL` type: as written, or always one of the two. |
 | `body_blank_lines` | integer | `1` | Blank lines between the elements of a dollar-quoted body (`DECLARE`, `BEGIN`, each statement, `END`). Separate from `blank_lines_between_statements`, which never reaches inside a body. `0` packs the body tight. |
 | `format_dollar_bodies` | boolean | `true` | Format inside dollar-quoted (`$$`) procedure and function bodies. `false` passes the whole `CREATE FUNCTION` through byte-identical. |
 | `protect_templating` | boolean | `true` | Mask Jinja/dbt template expressions (`{{ }}`, `{% %}`, `{# #}`) before formatting so a templated model can be formatted at all. |
@@ -135,9 +135,11 @@ error (see [Unknown keys](#unknown-keys-are-an-error)).
 | `dialect` | `"postgres"` \| `"redshift"` \| `"tsql"` | `postgres` | The engine the SQL will run on. Resolved per file from the config nearest it, so one command can span a Postgres tree and a Redshift one. `--dialect` overrides it. |
 | `exclude` | list of glob strings (a bare string is also accepted) | none | Skip matching files when a directory is expanded. Selects files, not style — see [Excluding files](#excluding-files). |
 
-`neq_style` and `decimal_style` exist because the parser collapses each of those
-pairs to a single node, so a spelling has to be chosen when printing. They are
-the only two places sqlalign picks for you.
+`neq_style` and `table_alias_style` exist because the parser collapses each of
+those pairs to a single node, so a spelling has to be chosen when printing.
+Type names are not among them: sqlglot collapses those too (`int` and `integer`,
+`decimal` and `numeric`), but the renderer puts back the spelling the statement
+used. `decimal_style` exists to make `decimal`/`numeric` uniform if you want it.
 
 ### Not config keys
 
@@ -359,7 +361,7 @@ clause_keyword_align = "left"
 river_gutter = 6
 format_dollar_bodies = true
 neq_style = "!="
-decimal_style = "NUMERIC"
+decimal_style = "preserve"
 table_alias_style = "bare"
 keyword_case = "upper"
 protect_templating = true
@@ -481,7 +483,7 @@ clause_keyword_align = "left"
 river_gutter = 6
 format_dollar_bodies = true
 neq_style = "!="
-decimal_style = "NUMERIC"
+decimal_style = "preserve"
 table_alias_style = "bare"
 keyword_case = "upper"
 protect_templating = true

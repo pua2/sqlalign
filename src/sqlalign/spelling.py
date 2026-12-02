@@ -48,43 +48,98 @@ _VERBATIM = frozenset({TokenType.STRING, TokenType.IDENTIFIER,
 # both the splitter and the per-statement tree comparison see that.
 _OPTIONAL = frozenset({"AS", ";"})
 
-# `!=` / `<>` is `Style.neq_style`; the two are one operator to every engine
-# sqlalign supports. Written here because it is an operator rather than a type,
-# so the type derivation below cannot reach it -- but it is still a knob, not a
-# guess: the pair is exactly the flag's own choices.
-_OPERATOR_CLASSES = (frozenset({"!=", "<>"}),)
-_OPERATOR_CANON = {spelling: sorted(group)[0]
-                   for group in _OPERATOR_CLASSES for spelling in group}
+# Spellings a setting chooses between: `!=` / `<>` is `Style.neq_style`, and
+# `NUMERIC` / `DECIMAL` is `Style.decimal_style` -- but only when that setting
+# asks for one of the two; under "preserve" a swap is a respelling like any
+# other. Every other type spelling is compared as written: the renderer prints
+# the author's (`casing.written_type`), so a respelling here is one to catch.
+_NEQ_CANON = {"!=": "!=", "<>": "!="}
+_DECIMAL_CANON = {"NUMERIC": "DECIMAL", "DECIMAL": "DECIMAL"}
+
+
+def _canon() -> dict[str, str]:
+    from sqlalign.casing import active_style
+    if active_style().decimal_style == "preserve":
+        return _NEQ_CANON
+    return {**_NEQ_CANON, **_DECIMAL_CANON}
+
+
+# The words SQL uses inside a multi-word type name the parser assembles
+# (`timestamp without time zone`, `time with local time zone`); `double
+# precision` and `character varying` are single tokens already. Only these may
+# extend a type: sqlglot's CAST reads `int default` and `date not null` as
+# types too, quietly dropping the clause, so "whatever still parses" over-reaches.
+_TYPE_CONTINUATION = frozenset({"WITH", "WITHOUT", "TIME", "ZONE", "LOCAL",
+                                "VARYING", "PRECISION"})
+_TYPE_WORDS_MAX = 4          # `timestamp without time zone`
 
 
 @functools.cache
-def type_synonyms(dialect: str) -> dict[str, str]:
-    """Every type spelling `dialect` accepts, mapped to one canonical name.
+def _cast_type(text: str, dialect: str) -> exp.DataType.Type | None:
+    """The type `text` names, when all of it is one type and nothing else.
 
-    Found by asking sqlglot twice: its tokenizer for the words it treats as
-    types, then its parser for which node each one produces. Two spellings that
-    parse to the same `DataType` are the same type, so a formatter printing one
-    where the author wrote the other has changed nothing that runs -- and
-    flagging it would be a false alarm on every `INT` the author spelled
-    `INTEGER`.
+    Parsed as a cast target rather than with `DataType.build`, which reads a
+    type off the front and ignores the rest: `integer from t` built as INT.
     """
-    resolved = sqlglot.Dialect.get_or_raise(dialect)
-    candidates = sorted(
-        word for word, token in resolved.tokenizer_class().KEYWORDS.items()
-        if isinstance(token, TokenType) and token.name in exp.DataType.Type.__members__)
+    try:
+        node = sqlglot.parse_one(f"CAST(x AS {text})", read=dialect)
+    except sqlglot.errors.SqlglotError:
+        return None
+    return node.to.this if isinstance(node, exp.Cast) else None
 
-    by_node: dict[str, set[str]] = {}
-    for spelling in candidates:
-        try:
-            node = sqlglot.parse_one(
-                f"CREATE TABLE t (c {spelling})", dialect=dialect).find(exp.DataType)
-        except Exception:                     # not a type in this position
+
+def type_spellings(sql: str, dialect: str) -> dict[exp.DataType.Type, str]:
+    """How `sql` spells each type it names, keyed by the type sqlglot parses.
+
+    sqlglot erases the spelling at parse time: `int`, `integer` and `int4` are
+    one node, which every dialect's generator prints its own way (Redshift
+    `INTEGER`, Postgres `INT`, T-SQL `timestamp` as `ROWVERSION`). The renderer
+    puts the author's spelling back from here.
+
+    A type starts at a type token and takes the longest run of the type-name
+    words after it (`_TYPE_CONTINUATION`) that sqlglot still reads as one type,
+    so `timestamp without time zone` is one spelling and `int not null` is
+    `int`. A `$$` body is one token here and is left out: each statement in it
+    is rendered with its own text as the source (`plpgsql._render_sql_stmt`),
+    so a body's `int` and a header's `integer` are not one type spelled two
+    ways. A type the statement spells two ways is left out: there is no
+    telling which node was which, so the generator's spelling stands and the
+    token census decides what happens to it.
+    """
+    from sqlglot.parser import Parser
+
+    try:
+        tokens = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class().tokenize(sql)
+    except sqlglot.errors.TokenError:
+        return {}
+    found: dict[exp.DataType.Type, str] = {}
+    ambiguous: set[exp.DataType.Type] = set()
+
+    def note(kind, text):
+        if kind in found and found[kind].casefold() != text.casefold():
+            ambiguous.add(kind)
+        found.setdefault(kind, text)
+
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token.token_type not in Parser.TYPE_TOKENS:
+            i += 1
             continue
-        if node is not None:
-            by_node.setdefault(node.this.name, set()).add(spelling)
-
-    return {spelling: sorted(group)[0]
-            for group in by_node.values() for spelling in group}
+        last = i
+        while (last + 1 < len(tokens) and last + 1 - i < _TYPE_WORDS_MAX
+               and sql[tokens[last].end + 1:tokens[last + 1].start].isspace()
+               and tokens[last + 1].text.upper() in _TYPE_CONTINUATION):
+            last += 1
+        for end in range(last, i - 1, -1):
+            text = " ".join(sql[token.start:tokens[end].end + 1].split())
+            kind = _cast_type(text, dialect)
+            if kind is not None:
+                note(kind, text)
+                i = end
+                break
+        i += 1
+    return {kind: text for kind, text in found.items() if kind not in ambiguous}
 
 
 def literal_spellings(sql: str, dialect: str) -> dict[str, str]:
@@ -150,13 +205,13 @@ def significant_tokens(sql: str, dialect: str) -> list[str]:
     """`sql` as the tokens that carry the author's intent.
 
     Case is normalized for syntax because `Style.keyword_case` chooses it,
-    optional `AS` is dropped, and a spelling with a synonym is replaced by its
-    canonical form. Content -- string literals, quoted identifiers, `$$` bodies
+    optional `AS` is dropped, and the two pairs a setting chooses between are
+    folded together. Content -- string literals, quoted identifiers, `$$` bodies
     -- is compared as written, since nothing sqlalign does may change a byte
     inside one. What survives is what sqlalign has no licence to change.
     """
     tokenizer = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class()
-    synonyms = type_synonyms(dialect)
+    canon = _canon()
     tokens = []
     previous = None
     for token in tokenizer.tokenize(sql):
@@ -179,5 +234,5 @@ def significant_tokens(sql: str, dialect: str) -> list[str]:
         word = token.text.strip().upper()
         if not word or word in _OPTIONAL:
             continue
-        tokens.append(synonyms.get(word, _OPERATOR_CANON.get(word, word)))
+        tokens.append(canon.get(word, word))
     return tokens

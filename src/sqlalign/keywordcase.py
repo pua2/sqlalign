@@ -27,7 +27,8 @@ import re
 import sqlglot
 from sqlglot import exp
 
-from sqlalign.splitter import DOLLAR_TAG
+from sqlalign.sourcecase import misparsed_table_names
+from sqlalign.splitter import DOLLAR_TAG, _region_end, backslash_escapes
 
 # A bare word: identifier-shaped, and UNICODE-aware on purpose. `apply` enters
 # this pattern on any `ch.isalpha()`, which is true of `é`: an ASCII-only
@@ -61,6 +62,7 @@ def identifier_names(statement: str, dialect: str) -> set[str]:
             # `SELECT a AS "FROM"` left the real FROM upper in a lowercase file.
             if not ident.args.get("quoted"):
                 names.add(ident.this)
+        names |= misparsed_table_names(tree)                # `ANALYZE t (a, b)`
         for heredoc in tree.find_all(exp.Heredoc):        # plpgsql body
             body = heredoc.this
             if isinstance(body, str):
@@ -90,42 +92,24 @@ def _body_identifiers(body: str, dialect: str) -> set[str]:
     return names
 
 
-def apply(text: str, names: set[str], case: str) -> str:
+def apply(text: str, names: set[str], case: str, dialect: str) -> str:
     """Case every bare word outside strings, quoted identifiers, comments and
-    dollar-quote delimiters, leaving anything in `names` exactly as written."""
+    dollar-quote delimiters, leaving anything in `names` exactly as written.
+
+    The regions are the splitter's (`splitter._region_end`), so this pass and
+    the statement splitter agree on where a string or comment ends: backslash
+    escapes per dialect (Redshift's `'it\\'s'`), `[...]` only in T-SQL, nested
+    `/* */`. With its own scanner it closed `'it\\'s OK'` at the backslash
+    and lowered `OK` inside the literal.
+    """
     if case == "upper":
         return text                       # what the handlers already emit
+    backslash, brackets = backslash_escapes(dialect), dialect == "tsql"
     out: list[str] = []
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
-        if ch in ("'", '"'):              # string literal / quoted identifier
-            end = text.find(ch, i + 1)
-            end = n if end == -1 else end + 1
-            out.append(text[i:end])
-            i = end
-        elif ch == "[":
-            # T-SQL bracket-quoted identifier. Its inner words are not separate
-            # identifiers in the parse tree (`[Order Id]` is one Identifier named
-            # "Order Id"), so without this they would be cased individually --
-            # changing a quoted identifier, which the safety net then rejects,
-            # leaving the whole statement unformatted.
-            end = text.find("]", i + 1)
-            end = n if end == -1 else end + 1
-            out.append(text[i:end])
-            i = end
-        elif text.startswith("--", i):
-            end = text.find("\n", i)      # the newline itself is cased normally
-            if end == -1:
-                end = n
-            out.append(text[i:end])
-            i = end
-        elif text.startswith("/*", i):
-            end = text.find("*/", i)
-            end = n if end == -1 else end + 2
-            out.append(text[i:end])
-            i = end
-        elif ch == "$" and (m := DOLLAR_TAG.match(text, i)):
+        if ch == "$" and (m := DOLLAR_TAG.match(text, i)):
             # A dollar-quote delimiter is not a keyword. Its case is part of the
             # delimiter -- Postgres matches `$BODY$` against `$BODY$` and not
             # against `$body$` -- so lowering it respells the author's text, and
@@ -135,9 +119,16 @@ def apply(text: str, names: set[str], case: str) -> str:
             # under `keyword_case = "lower"`, which the `dbt` preset sets.
             #
             # Only the delimiter is skipped, not the region: a `$$` body's own
-            # statements are SQL and are cased like any other.
+            # statements are SQL and are cased like any other. That is why this
+            # is checked before `_region_end`, which would skip the whole body.
             out.append(m.group(0))
             i = m.end()
+        elif (end := _region_end(text, i, backslash=backslash, brackets=brackets)) is not None:
+            # A string, quoted identifier (`"..."`, T-SQL `[...]`) or comment:
+            # copied as written. A T-SQL `[Order Id]` is one Identifier, so its
+            # inner words must not be cased one by one either.
+            out.append(text[i:end])
+            i = end
         elif ch.isalpha() or ch == "_":
             word = _WORD.match(text, i).group(0)
             out.append(word if word in names else word.lower())

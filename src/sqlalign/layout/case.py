@@ -87,7 +87,12 @@ from sqlglot import exp
 from sqlalign.casing import render_expr
 from sqlalign.ir import Line, Seg
 from sqlalign.layout import Unsupported, select_item_col
-from sqlalign.layout.conditions import joiner_head, predicate_segs, split_conjunction
+from sqlalign.layout.conditions import (
+    _render_condition,
+    joiner_head,
+    predicate_segs,
+    split_conjunction,
+)
 
 _WHEN_OFFSET = len("CASE ")     # 5: WHEN sits one space after CASE, both forms
 
@@ -116,7 +121,7 @@ def case_lines(case_node: exp.Case, anchor: int, dialect: str, width) -> list[Li
         return _short_form(case_node, ifs, default, anchor, item_col, when_col, dialect,
                            head)
     return long_form_case_lines(case_node, ifs, default, anchor, when_col, dialect,
-                                head=head, end_indent=item_col)
+                                head=head, end_indent=item_col, width=width)
 
 
 def _fits_short_form(ifs, when_col, item_col, dialect, width) -> bool:
@@ -130,7 +135,8 @@ def _fits_short_form(ifs, when_col, item_col, dialect, width) -> bool:
     keeps "short form: fits in width" a real constraint for a merely-long
     simple condition rather than a dead letter).
     """
-    if any(isinstance(iff.this, (exp.And, exp.Or)) for iff in ifs):
+    if any(isinstance(iff.this, (exp.And, exp.Or)) or _is_subquery_predicate(iff.this)
+           for iff in ifs):
         return False
     limit = width.limit(item_col)
     for iff in ifs:
@@ -163,7 +169,7 @@ def _short_form(case_node, ifs, default, anchor, item_col, when_col, dialect,
 
 
 def long_form_case_lines(case_node, ifs, default, anchor, when_col, dialect, *,
-                         head, end_indent, end_suffix="") -> list[Line]:
+                         head, end_indent, end_suffix="", width=None) -> list[Line]:
     """Long-form CASE geometry, shared by this module (a root select-item CASE)
     and expr.py (a CASE broken inside a wrapping call chain, sample 21). The
     WHEN/AND/THEN math is identical either way: the first WHEN rides line 0, each
@@ -187,7 +193,7 @@ def long_form_case_lines(case_node, ifs, default, anchor, when_col, dialect, *,
     scope = f"case@{id(case_node)}"
     lines = []
     for i, iff in enumerate(ifs):
-        cond_lines = _when_condition_lines(iff.this, scope, when_col, dialect)
+        cond_lines = _when_condition_lines(iff.this, scope, when_col, dialect, width)
         if i == 0:
             cond_lines[0] = Line(anchor, [Seg(head), *cond_lines[0].segs])
         val_text = render_expr(iff.args["true"], dialect)
@@ -199,7 +205,16 @@ def long_form_case_lines(case_node, ifs, default, anchor, when_col, dialect, *,
     return lines
 
 
-def _when_condition_lines(cond, scope, when_col, dialect) -> list[Line]:
+def _is_subquery_predicate(cond) -> bool:
+    """`EXISTS (SELECT ...)` or `x IN (SELECT ...)`, negated or not: the
+    predicates whose body is a query, laid out over lines as in WHERE."""
+    if isinstance(cond, exp.Not):
+        cond = cond.this
+    return isinstance(cond, exp.Exists) or (
+        isinstance(cond, exp.In) and cond.args.get("query") is not None)
+
+
+def _when_condition_lines(cond, scope, when_col, dialect, width=None) -> list[Line]:
     """`WHEN <cond>` (long form): `condition_block`'s own boolean-alignment
     geometry (max keyword width, right-justified so AND/OR end where WHEN
     ends; joiner placement shared verbatim via `joiner_head`). Only the LOOP
@@ -213,10 +228,24 @@ def _when_condition_lines(cond, scope, when_col, dialect) -> list[Line]:
     max_kw = max(len(k) for k in keywords)
     lines = []
     for i, (kw, c) in enumerate(zip(keywords, conditions, strict=False)):
-        try:
-            segs = predicate_segs(c, scope, dialect)
-        except Unsupported:
-            segs = [Seg(render_expr(c, dialect))]
+        extra = []
+        if width is not None and _is_subquery_predicate(c):
+            # A subquery is laid out as WHERE lays it out: the SELECT layout
+            # inside its own parentheses, one column past the `(`. Printed by
+            # the generator it was one long line, however long the query. A
+            # subquery the layout declines keeps that one line, as before,
+            # rather than declining the whole statement.
+            try:
+                segs, extra = _render_condition(c, scope, when_col + max_kw + 1, [0],
+                                                dialect, width)
+            except Unsupported:
+                segs = [Seg(render_expr(c, dialect))]
+        else:
+            try:
+                segs = predicate_segs(c, scope, dialect)
+            except Unsupported:
+                segs = [Seg(render_expr(c, dialect))]
         head = Seg(kw.rjust(max_kw)) if i == 0 else joiner_head(kw, max_kw, lines[-1].segs)
         lines.append(Line(when_col, [head, *segs]))
+        lines.extend(extra)
     return lines

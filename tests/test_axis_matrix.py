@@ -169,7 +169,6 @@ def test_each_dialect_against_each_preset(dialect, preset):
 
 @pytest.mark.parametrize("dialect,sql,note", [
     ("redshift", "select a from t for update;", "Redshift has no locking reads"),
-    ("redshift", "alter table t add column b text;", "TEXT becomes VARCHAR(MAX)"),
     ("tsql", "select coalesce(case when x then 1 end, 0) as v from t;",
      "T-SQL has no boolean, so sqlglot inserts `<> 0`"),
 ])

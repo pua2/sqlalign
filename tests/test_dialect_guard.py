@@ -80,24 +80,17 @@ def test_cli_offers_only_verified_dialects():
     assert seen["choices"] == set(SUPPORTED_DIALECTS)
 
 
-def test_redshift_text_rewrite_is_caught_not_shipped():
-    """sqlglot renders redshift TEXT as VARCHAR(MAX), which changes the width
-    (TEXT = VARCHAR(256), VARCHAR(MAX) = VARCHAR(65535)). Unlike the T-SQL type
-    collapses, these parse to DIFFERENT nodes, so ast_equal rejects the rewrite
-    and the statement passes through byte-identical. Pinned because the failure
-    mode if this ever stopped being caught is silent data-definition corruption."""
+def test_redshift_text_keeps_its_spelling():
+    """sqlglot's Redshift generator prints TEXT as VARCHAR(MAX), which changes
+    the width (TEXT is VARCHAR(256), VARCHAR(MAX) is VARCHAR(65535)). That used
+    to be caught and declined; the type now prints as written, so the statement
+    formats and the width is the author's. Pinned because the failure mode if
+    this ever regressed is silent data-definition corruption."""
     for sql in ("create table t (a text not null, b int);",
                 "select cast(x as text) from t;"):
         result = format_sql(sql, "redshift")
-        assert result.text == sql, "rewrite escaped the safety net"
-        # Reported as an UPSTREAM decline rather than a semantic one: the
-        # rewrite is sqlglot's, so sqlglot cannot round-trip the statement
-        # through its own generator either and no formatter built on it could.
-        # The distinction is load-bearing -- "would change semantics" is the
-        # wording that means sqlalign's renderer is at fault, and the suite
-        # sweeps for it (tests/test_no_silent_declines.py).
-        assert result.declines[0].kind == "upstream"
-        assert any("cannot round-trip" in w for w in result.warnings)
+        assert result.declines == ()
+        assert "TEXT" in result.text and "VARCHAR" not in result.text
 
 
 def test_postgres_float_types_are_not_collapsed():

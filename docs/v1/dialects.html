@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.3 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.4 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -418,21 +418,19 @@ GROUP BY order_date;
 END;
 $$;
 </code></pre>
-<h3 id="text-declines-and-why"><code>TEXT</code> declines, and why<a class="anchor" href="#text-declines-and-why" aria-label="Link to this section">#</a></h3>
-<p>Redshift <code>TEXT</code> is an alias for <code>VARCHAR(256)</code>. sqlglot renders it as
-<code>VARCHAR(MAX)</code>, which is <code>VARCHAR(65535)</code> — a different column width. That is a
-change to your schema, not to its presentation, so the safety net rejects it and
-the statement is passed through untouched:</p>
+<h3 id="text-stays-text"><code>TEXT</code> stays <code>TEXT</code><a class="anchor" href="#text-stays-text" aria-label="Link to this section">#</a></h3>
+<p>Redshift <code>TEXT</code> is an alias for <code>VARCHAR(256)</code>. sqlglot's Redshift generator
+prints it as <code>VARCHAR(MAX)</code>, which is <code>VARCHAR(65535)</code>: a different column
+width. sqlalign prints type names as you wrote them, so the width stays yours:</p>
 <pre><code class="language-console">$ sqlalign --stdout --dialect redshift table.sql
-sqlalign: table.sql: sqlglot cannot round-trip this statement, passed through unformatted: create table t (a text not null, b int);
-create table t (a text not null, b int);
+CREATE TABLE t (
+    a TEXT NOT NULL
+  , b INT
+);
 </code></pre>
-<p>This one is caught rather than declined on sight because <code>TEXT</code> and
-<code>VARCHAR(MAX)</code> parse to <em>different</em> AST nodes — the rewrite is visible to the
-comparison, so the general guarantee handles it. (Contrast the T-SQL type
-collapses below, which are not visible and need a separate guard.)</p>
-<p><code>CAST(x AS TEXT)</code> declines the same way. If you want those statements formatted,
-write the width you mean: <code>VARCHAR(256)</code>.</p>
+<p>Before 1.4 this statement passed through unformatted: the rewrite was caught,
+because <code>TEXT</code> and <code>VARCHAR(MAX)</code> parse to different nodes, but it could not be
+avoided.</p>
 <h3 id="other-redshift-declines">Other Redshift declines<a class="anchor" href="#other-redshift-declines" aria-label="Link to this section">#</a></h3>
 <table>
 <thead>
@@ -444,7 +442,7 @@ write the width you mean: <code>VARCHAR(256)</code>.</p>
 <tbody>
 <tr>
 <td><code>UNLOAD ('…') TO 's3://…'</code></td>
-<td><code>unsupported construct, passed through</code></td>
+<td>left as written and counted as verbatim: sqlglot cannot parse it</td>
 </tr>
 <tr>
 <td>Python/Perl UDFs (<code>LANGUAGE plpythonu</code>)</td>
@@ -452,7 +450,7 @@ write the width you mean: <code>VARCHAR(256)</code>.</p>
 </tr>
 <tr>
 <td><code>TEXT</code> in a type position</td>
-<td><code>formatting would change semantics, passed through unformatted</code></td>
+<td><code>formatting would change semantics (a sqlalign bug, please report), passed through unformatted</code></td>
 </tr>
 </tbody>
 </table>
@@ -591,43 +589,57 @@ not a separator.</p>
 <p>A <code>CREATE PROCEDURE</code>, <code>FUNCTION</code> or <code>TRIGGER</code> runs to the end of its batch, as
 SQL Server reads it: everything up to the next <code>GO</code> is the routine, whatever
 <code>;</code>, <code>END</code> or <code>END TRY</code> comes first.</p>
-<h3 id="real-and-ntext-decline-on-sight"><code>REAL</code> and <code>NTEXT</code> decline on sight<a class="anchor" href="#real-and-ntext-decline-on-sight" aria-label="Link to this section">#</a></h3>
-<p>These two are the reason T-SQL needs a guard the other dialects do not.</p>
-<pre><code class="language-console">$ sqlalign --stdout --dialect tsql types.sql
-sqlalign: types.sql: unsupported construct (tsql: type whose spelling sqlglot cannot preserve), passed through: create table t (a real not null, b int);
-sqlalign: types.sql: unsupported construct (tsql: type whose spelling sqlglot cannot preserve), passed through: select cast(x as ntext) from t;
-create table t (a real not null, b int);
-select cast(x as ntext) from t;
-</code></pre>
-<p>sqlglot collapses <code>REAL</code>/<code>FLOAT</code> to one node, and <code>NTEXT</code>/<code>TEXT</code> to one node, <strong>at
-parse time</strong>. In T-SQL those pairs are not synonyms:</p>
+<h3 id="type-names-keep-your-spelling">Type names keep your spelling<a class="anchor" href="#type-names-keep-your-spelling" aria-label="Link to this section">#</a></h3>
+<p>sqlglot collapses several T-SQL types to one node <strong>at parse time</strong>, and its
+generator prints its own choice. Some of those pairs are not synonyms:</p>
 <table>
 <thead>
 <tr>
-<th>Pair</th>
+<th>You wrote</th>
+<th>sqlglot's own spelling</th>
 <th>Difference</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>REAL</code> vs <code>FLOAT</code></td>
-<td><code>REAL</code> is <code>FLOAT(24)</code>, <code>FLOAT</code> is <code>FLOAT(53)</code> — rewriting one widens precision</td>
+<td><code>REAL</code></td>
+<td><code>FLOAT</code></td>
+<td><code>REAL</code> is <code>FLOAT(24)</code>, <code>FLOAT</code> is <code>FLOAT(53)</code>: widened precision</td>
 </tr>
 <tr>
-<td><code>NTEXT</code> vs <code>TEXT</code></td>
-<td><code>NTEXT</code> is Unicode, <code>TEXT</code> is not</td>
+<td><code>NTEXT</code></td>
+<td><code>VARCHAR(MAX)</code></td>
+<td><code>NTEXT</code> is Unicode, the other is not</td>
+</tr>
+<tr>
+<td><code>timestamp</code></td>
+<td><code>ROWVERSION</code></td>
+<td>the same type under its newer name</td>
+</tr>
+<tr>
+<td><code>int</code></td>
+<td><code>INTEGER</code></td>
+<td>a synonym, but not what you wrote</td>
 </tr>
 </tbody>
 </table>
-<p>The AST safety net is useless here, and not because it is weak: the distinction is
-destroyed <em>before the AST exists</em>, so both sides of the comparison collapse the
-same way and <code>ast_equal</code> returns <code>True</code> on a rewrite that changed your schema.
-The only defence left is the raw source, so a statement whose text contains <code>REAL</code>
-or <code>NTEXT</code> under <code>--dialect tsql</code> is declined by a regex over the input before any
-layout runs.</p>
-<p><code>INT</code>/<code>INTEGER</code>, <code>DECIMAL</code>/<code>NUMERIC</code> and <code>TIMESTAMP</code>/<code>ROWVERSION</code> also collapse,
-but those <em>are</em> synonyms, so canonicalising them is harmless and they still
-format.</p>
+<p>The AST safety net cannot see any of these: the distinction is gone before the
+tree exists, so both sides of the comparison collapse the same way. sqlalign
+therefore prints every type name as the statement spelled it, cased like a
+keyword:</p>
+<pre><code class="language-console">$ sqlalign --stdout --dialect tsql types.sql
+CREATE TABLE t (
+    a REAL NOT NULL
+  , b INT
+);
+
+SELECT CAST(x AS NTEXT)
+FROM t;
+</code></pre>
+<p>A statement that spells one type two ways (<code>real</code> and <code>float</code> together) cannot
+match each spelling to its node, so the token census sees the respelling and the
+statement is cased from its source instead of laid out. It never comes out with
+one spelling swapped for the other.</p>
 <h3 id="other-t-sql-declines">Other T-SQL declines<a class="anchor" href="#other-t-sql-declines" aria-label="Link to this section">#</a></h3>
 <table>
 <thead>
@@ -644,10 +656,6 @@ format.</p>
 <tr>
 <td><code>TRY</code>/<code>CATCH</code> blocks</td>
 <td><code>create procedure q as begin begin try … end try begin catch … end catch end</code></td>
-</tr>
-<tr>
-<td><code>REAL</code>, <code>NTEXT</code> in a type position</td>
-<td>see above</td>
 </tr>
 </tbody>
 </table>
@@ -692,7 +700,7 @@ golden fixtures pinning the result. Registering the parser is the easy part.</p>
 <li><a href="faq.html">FAQ</a> — why a statement did not get formatted, and what to do about it</li>
 </ul>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#postgres">Postgres</a><a class="lvl3" href="#dollar-quoted-bodies">Dollar-quoted bodies</a><a class="lvl3" href="#what-postgres-declines">What Postgres declines</a><a class="lvl2" href="#redshift">Redshift</a><a class="lvl3" href="#text-declines-and-why">TEXT declines, and why</a><a class="lvl3" href="#other-redshift-declines">Other Redshift declines</a><a class="lvl2" href="#sql-server-t-sql">SQL Server (T-SQL)</a><a class="lvl3" href="#top-and-bracketed-identifiers">TOP and bracketed identifiers</a><a class="lvl3" href="#create-table">CREATE TABLE</a><a class="lvl3" href="#begin-end-procedures">BEGIN/END procedures</a><a class="lvl3" href="#go-batches">GO batches</a><a class="lvl3" href="#real-and-ntext-decline-on-sight">REAL and NTEXT decline on sight</a><a class="lvl3" href="#other-t-sql-declines">Other T-SQL declines</a><a class="lvl2" href="#adding-a-dialect-is-more-than-registering-a-parser">Adding a dialect is more than registering a parser</a><a class="lvl2" href="#see-also">See also</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#postgres">Postgres</a><a class="lvl3" href="#dollar-quoted-bodies">Dollar-quoted bodies</a><a class="lvl3" href="#what-postgres-declines">What Postgres declines</a><a class="lvl2" href="#redshift">Redshift</a><a class="lvl3" href="#text-stays-text">TEXT stays TEXT</a><a class="lvl3" href="#other-redshift-declines">Other Redshift declines</a><a class="lvl2" href="#sql-server-t-sql">SQL Server (T-SQL)</a><a class="lvl3" href="#top-and-bracketed-identifiers">TOP and bracketed identifiers</a><a class="lvl3" href="#create-table">CREATE TABLE</a><a class="lvl3" href="#begin-end-procedures">BEGIN/END procedures</a><a class="lvl3" href="#go-batches">GO batches</a><a class="lvl3" href="#type-names-keep-your-spelling">Type names keep your spelling</a><a class="lvl3" href="#other-t-sql-declines">Other T-SQL declines</a><a class="lvl2" href="#adding-a-dialect-is-more-than-registering-a-parser">Adding a dialect is more than registering a parser</a><a class="lvl2" href="#see-also">See also</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

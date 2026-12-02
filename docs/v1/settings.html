@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.3 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.4 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -210,7 +210,7 @@ combine, and <a href="cli.html">CLI reference</a> for the flags.</p>
 <li><a href="#river_gutter"><code>river_gutter</code></a><span>How wide the river's gutter is.</span></li>
 <li><a href="#table_alias_style"><code>table_alias_style</code></a><span>Whether a table alias is written bare or with <code>AS</code>.</span></li>
 <li><a href="#neq_style"><code>neq_style</code></a><span>How the not-equal operator is spelled.</span></li>
-<li><a href="#decimal_style"><code>decimal_style</code></a><span>How the fixed-point type is spelled.</span></li>
+<li><a href="#decimal_style"><code>decimal_style</code></a><span>How the fixed-point type is spelled: as written, or always one way.</span></li>
 <li><a href="#width"><code>width</code></a><span>The column the formatter tries to stay inside.</span></li>
 <li><a href="#blank_lines_between_statements"><code>blank_lines_between_statements</code></a><span>How many blank lines separate two statements.</span></li>
 <li><a href="#body_blank_lines"><code>body_blank_lines</code></a><span>How many blank lines separate statements inside a <code>$$</code> body.</span></li>
@@ -535,7 +535,7 @@ WHERE status &lt;&gt; &#x27;draft&#x27;
 <section class="setting" id="decimal_style">
 <h3><code>decimal_style</code>
 <a class="anchor" href="#decimal_style" aria-label="Link to this setting">#</a></h3>
-<p class="summary">How the fixed-point type is spelled.</p>
+<p class="summary">How the fixed-point type is spelled: as written, or always one way.</p>
 <dl class="meta">
   <div><dt>Type</dt><dd><code>str</code></dd></div>
   <div><dt>Default</dt><dd><code>&#x27;NUMERIC&#x27;</code></dd></div>

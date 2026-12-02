@@ -11,18 +11,42 @@ from sqlalign import keywordcase, plpgsql, sourcecase, spelling, templating
 from sqlalign.align import apply_align_targets, render
 from sqlalign.casing import parse_dialect, render_style, reset_source, set_source
 from sqlalign.commas import apply_comma_position
-from sqlalign.layout import Unsupported, layout_statement
+from sqlalign.layout import Unsupported, Verbatim, layout_statement
 from sqlalign.layout import comments as _comments
 from sqlalign.splitter import go_lines, split_statements
 from sqlalign.style import HOUSE, SUPPORTED_DIALECTS, Style
 
 # `statements` is every top-level statement seen; `declines` is one Decline per
-# statement passed through unformatted. Both carry defaults so the two-field
-# construction used throughout still works.
+# statement passed through unformatted; `outcomes` is one of OUTCOMES for every
+# other statement. All three carry defaults so the two-field construction used
+# throughout still works.
 BOM = "﻿"
 Decline = namedtuple("Decline", "kind reason")
-FormatResult = namedtuple("FormatResult", "text warnings statements declines",
-                          defaults=(0, ()))
+FormatResult = namedtuple("FormatResult", "text warnings statements declines outcomes",
+                          defaults=(0, (), ()))
+
+# What happened to a statement that was not declined. Only "formatted" means
+# the layout ran: a statement that only changed case, or came out exactly as it
+# went in, is not one sqlalign formatted, and counting it as one made `--report`
+# claim more coverage than the tool has. "verbatim" is a statement sqlalign
+# leaves as written on purpose: a command sqlglot cannot parse (`VACUUM`,
+# `SET ROLE`), or a body the style opts out of.
+OUTCOMES = ("formatted", "cased", "unchanged", "verbatim")
+
+
+def _outcome(stmt: str, formatted: str) -> str:
+    """How `formatted` differs from `stmt`: not at all, in case only, or more."""
+    if formatted == stmt:
+        return "unchanged"
+    if formatted.lower() == stmt.lower():
+        return "cased"
+    return "formatted"
+
+
+def _name(stmt: str) -> str:
+    """A statement as a warning names it: its first 40 characters on one line,
+    so one warning is one line of stderr whatever the statement's layout."""
+    return " ".join(stmt.split())[:40]
 
 # `-- sqlalign: skip` passes the whole statement through byte-identical, with no
 # parse and no warning. Recognised both in a statement's leading comment block
@@ -60,18 +84,6 @@ class CommentLoss(SafetyError):
     an expression are both renderer bugs, but they are not the same bug.
     """
 
-
-# Types whose distinction sqlglot destroys at parse time for T-SQL, where the two
-# spellings are not synonyms:
-#   REAL  is FLOAT(24), FLOAT is FLOAT(53) , rewriting one widens precision
-#   NTEXT is Unicode,   TEXT  is not
-# Both collapse to a single node before any generator runs, so `ast_equal` compares
-# the two spellings EQUAL and cannot catch the change. The AST is useless here; the
-# only defence is to spot the type in the RAW SOURCE and decline the statement.
-# (INT/INTEGER, DECIMAL/NUMERIC and TIMESTAMP/ROWVERSION also collapse but are true
-# synonyms, so their canonicalisation is harmless: the same call the house style
-# already makes for DECIMAL->NUMERIC.)
-_TSQL_LOSSY_TYPES = re.compile(r"\b(REAL|NTEXT)\b", re.IGNORECASE)
 
 # A lone T-SQL batch separator, once the splitter has isolated it.
 _GO_ONLY = re.compile(r"GO(?:\s+\d+)?", re.IGNORECASE)
@@ -777,12 +789,13 @@ def format_sql(text: str, dialect: str = "postgres", style: Style = HOUSE,
         # Dropping them blinded --report and --max-declines for every templated
         # file, which is most of a dbt project.
         return FormatResult(templating.unmask(result.text, replacements),
-                            result.warnings, result.statements, result.declines)
+                            result.warnings, result.statements, result.declines,
+                            result.outcomes)
 
 
 def _format_all(text: str, dialect: str, style: Style,
                 lines: tuple[tuple[int, int], ...] | None = None) -> FormatResult:
-    warnings, out, declines = [], [], []
+    warnings, out, declines, outcomes = [], [], [], []
     statements = 0
     pos = 0
 
@@ -816,7 +829,7 @@ def _format_all(text: str, dialect: str, style: Style,
                 emit(stmt, True)
                 continue
             statements += 1
-            snippet = stmt.strip()[:40]            # how a statement is named in a warning
+            snippet = _name(stmt)
             try:
                 parsed = sqlglot.parse(stmt, read=dialect)
             except (sqlglot.errors.ParseError, sqlglot.errors.TokenError):
@@ -828,6 +841,7 @@ def _format_all(text: str, dialect: str, style: Style,
                 continue
             else:
                 if _first_expression(parsed) is None:
+                    outcomes.append("unchanged")
                     emit(stmt, False)  # comment-only / trivia: silent passthrough
                     continue
             # Defense-in-depth (FIX 1): NOTHING a single statement does may abort
@@ -842,14 +856,13 @@ def _format_all(text: str, dialect: str, style: Style,
                 # Scoped to the statement: a spelling may only be restored from
                 # the statement it was written in.
                 literals = set_source(stmt, dialect)
-                if dialect == "tsql" and _TSQL_LOSSY_TYPES.search(stmt):
-                    raise Unsupported("tsql: type whose spelling sqlglot cannot preserve")
                 node0 = _first_expression(parsed)
                 is_dollar = (plpgsql.is_dollar_create(node0, dialect)
                              and plpgsql.split_body(stmt) is not None)
                 if is_dollar and not style.format_dollar_bodies:
                     # Opted out (--no-format-bodies): leave the whole procedure
                     # byte-identical. Not a decline, so no warning is emitted.
+                    outcomes.append("verbatim")
                     emit(stmt, True)
                     continue
                 if is_dollar:
@@ -860,7 +873,7 @@ def _format_all(text: str, dialect: str, style: Style,
                     formatted = keywordcase.apply(
                         formatted,
                         keywordcase.identifier_names(stmt, dialect),
-                        style.keyword_case)
+                        style.keyword_case, dialect)
                 if not ast_equal(stmt, formatted, dialect):
                     raise SafetyError(f"formatting changed semantics near: {snippet}")
                 # Comments are not in the AST, so the check above passes whether
@@ -876,6 +889,13 @@ def _format_all(text: str, dialect: str, style: Style,
                 # stream -- see `_plpgsql_spelling_equal`.
                 if not spelling_equal(stmt, formatted, dialect):
                     formatted = _cased_from_source(stmt, node0, dialect, style, snippet)
+            except Verbatim:
+                # A command left as written by decision (`VACUUM`, `SET ROLE`,
+                # `CALL`): not a gap to warn about, count against --max-declines
+                # or ask an issue for.
+                outcomes.append("verbatim")
+                emit(stmt, True)
+                continue
             except Unsupported as exc:
                 # The reason rides in the message so `--report` can name the
                 # construct, not just count the declines.
@@ -905,8 +925,8 @@ def _format_all(text: str, dialect: str, style: Style,
                                     f"unformatted: {snippet}")
                     declines.append(Decline("safety", "output would change a comment"))
                 else:
-                    warnings.append("formatting would change semantics, passed through "
-                                    f"unformatted: {snippet}")
+                    warnings.append("formatting would change semantics (a sqlalign bug, "
+                                    f"please report), passed through unformatted: {snippet}")
                     declines.append(Decline("safety", "output would differ semantically"))
                 emit(stmt, True)
                 continue
@@ -917,6 +937,7 @@ def _format_all(text: str, dialect: str, style: Style,
                 declines.append(Decline("error", type(exc).__name__))
                 emit(stmt, True)
                 continue
+            outcomes.append(_outcome(stmt, formatted))
             emit(formatted, True)
         finally:
             if literals is not None:
@@ -929,4 +950,4 @@ def _format_all(text: str, dialect: str, style: Style,
                         "passed through unformatted (please report)")
         return FormatResult(text, warnings, statements,
                             (Decline("safety", reason),) * statements)
-    return FormatResult(joined, warnings, statements, tuple(declines))
+    return FormatResult(joined, warnings, statements, tuple(declines), tuple(outcomes))

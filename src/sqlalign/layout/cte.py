@@ -7,13 +7,10 @@ line follows every CTE's `)` -- both the ones before the next `, name AS (` and
 the one before the final query, which is itself a full statement laid out via
 `layout_statement` at `anchor=0` on a `with_`-stripped copy of `node`.
 
-`layout_with` only ever runs at the top of a statement (anchor 0): a `with_` arg
-can appear on the outermost Select/SetOperation, and layout/__init__.py's
-dispatch checks for it before anything else, so this module never needs an
-`anchor` parameter of its own: nested CTEs (a CTE body that is itself a
-`WITH ...` statement) would recurse through `layout_statement` -> `layout_with`
-again and restart at column 0/2, which is untested and out of scope here (no
-sample nests a WITH inside a CTE).
+`layout_with` lays out from column 0 and takes no anchor of its own:
+`layout_statement` moves its lines to the caller's anchor. So a WITH nested
+anywhere -- inside a subquery's parentheses, a derived table, or another CTE's
+body -- lands at the column the enclosing layout gives it.
 """
 from sqlglot import exp
 

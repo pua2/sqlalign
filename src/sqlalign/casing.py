@@ -37,6 +37,7 @@ class Source(NamedTuple):
     sql: str
     dialect: str
     literals: dict[str, str]        # uppercase form -> spelling, see `as_written`
+    types: dict                     # DataType.Type -> spelling, see `written_type`
 
 
 # What sqlglot normalised away is still in the source, and this is how the
@@ -58,8 +59,9 @@ def set_source(sql: str, dialect: str):
     advances its position, and threading a `with` through that block would
     reindent it without making anything clearer.
     """
-    from sqlalign.spelling import literal_spellings
-    return _SOURCE.set(Source(sql, dialect, literal_spellings(sql, dialect)))
+    from sqlalign.spelling import literal_spellings, type_spellings
+    return _SOURCE.set(Source(sql, dialect, literal_spellings(sql, dialect),
+                              type_spellings(sql, dialect)))
 
 
 def reset_source(token) -> None:
@@ -70,6 +72,12 @@ def source_sql() -> str | None:
     """The source of the statement being rendered, when one is set."""
     source = _SOURCE.get()
     return source.sql if source is not None else None
+
+
+def written_type(kind: exp.DataType.Type) -> str | None:
+    """How the statement being rendered spells the type `kind`, if it says."""
+    source = _SOURCE.get()
+    return None if source is None else source.types.get(kind)
 
 
 def as_written(literal: str) -> str:
@@ -109,13 +117,37 @@ class _HouseCastMixin:
         return f"{self.sql(expression, 'this')}::{self.sql(expression, 'to')}"
 
     def datatype_sql(self, expression: exp.DataType) -> str:
+        """The type as the author spelt it, its parameters as the generator does.
+
+        sqlglot parses every spelling of a type to one node, and each dialect's
+        generator prints its own choice: `int` came back `INTEGER` in Redshift,
+        `character varying` as `VARCHAR`, T-SQL `timestamp` as `ROWVERSION`. The
+        name is swapped for the source's; parameters and nesting are the
+        generator's, so `varchar(max)` and `int[]` still print through it.
+        """
+        # Read before `super()`: Redshift's generator rewrites the node in place
+        # (TEXT becomes VARCHAR(MAX)), so afterwards it names a type that was
+        # never written.
+        kind = expression.this
         sql = super().datatype_sql(expression)
-        # DECIMAL and NUMERIC are exact synonyms in postgres/redshift; sqlglot
-        # parses both to one node, erasing the source spelling, so one of them
-        # has to be printed: Style.decimal_style picks which (house: NUMERIC).
+        written = written_type(kind)
+        if written is not None:
+            bare = super().datatype_sql(exp.DataType(this=kind))
+            # A parameter goes after the name (`character varying(10)`), except
+            # in the time-zone phrases, where SQL puts the precision after the
+            # first word: `timestamp(3) with time zone` would come out
+            # `TIMESTAMP WITH TIME ZONE(3)`. Those keep the generator's form,
+            # and the census decides.
+            if sql.startswith(bare) and (
+                    sql == bare or not written.upper().endswith("TIME ZONE")):
+                sql = written.upper() + sql[len(bare):]
+        # DECIMAL and NUMERIC are exact synonyms in postgres/redshift. "preserve"
+        # (the default) keeps the author's; NUMERIC or DECIMAL makes it uniform.
         target = active_style().decimal_style
-        if sql == "DECIMAL" or sql.startswith("DECIMAL("):
-            return target + sql[len("DECIMAL"):]
+        if target != "preserve":
+            for name in ("DECIMAL", "NUMERIC"):
+                if sql == name or sql.startswith(name + "("):
+                    return target + sql[len(name):]
         return sql
 
     def interval_sql(self, expression: exp.Interval) -> str:
@@ -140,13 +172,65 @@ class _HouseCastMixin:
         # laid-out path reads the same knob, so both stay consistent.
         return self.binary(expression, active_style().neq_style)
 
+    # Each negatable predicate and the word NOT goes after, as the layout prints
+    # it in WHERE (`conditions.predicate_segs`).
+    _NEGATED = ((exp.Is, " IS ", " IS NOT "), (exp.In, " IN ", " NOT IN "),
+                (exp.Between, " BETWEEN ", " NOT BETWEEN "),
+                (exp.Like, " LIKE ", " NOT LIKE "), (exp.ILike, " ILIKE ", " NOT ILIKE "))
+
+    def not_sql(self, expression: exp.Not) -> str:
+        """`x IS NOT NULL` and `x NOT IN (...)`, not `NOT x IS NULL`.
+
+        sqlglot prints every negation as a NOT prefix, and Redshift and T-SQL
+        parse `x IS NOT NULL` to that same tree, so a CASE condition or an index
+        predicate the layout does not own came out `NOT x IS NULL`. This puts
+        NOT where the layout puts it in WHERE. One exception, also the layout's:
+        Postgres keeps `NOT x IS NULL` as its own tree, so there it is what the
+        author wrote and is left alone.
+        """
+        from sqlalign.layout.conditions import _keeps_negated_is_apart
+
+        inner = expression.this
+        if isinstance(inner, exp.Is) and (
+                inner.args.get("negate") or (isinstance(inner.expression, exp.Null)
+                                             and _keeps_negated_is_apart(self.DIALECT))):
+            return super().not_sql(expression)
+        for node_type, plain, negated in self._NEGATED:
+            if isinstance(inner, node_type):
+                lhs, full = self.sql(inner, "this"), self.sql(inner)
+                if full.startswith(lhs + plain):
+                    return lhs + negated + full[len(lhs) + len(plain):]
+        return super().not_sql(expression)
+
+    def exists_sql(self, expression: exp.Exists) -> str:
+        """`EXISTS (`, with the space the layout gives it in WHERE."""
+        return f"EXISTS {self.wrap(expression)}"
+
+    def table_sql(self, expression: exp.Table, sep: str = " AS ") -> str:
+        """A FROM or JOIN table's alias per `Style.table_alias_style`.
+
+        The layout prints those itself (`layout.table_alias`); this covers the
+        ones it does not own, inside a subquery in an expression. Only under
+        FROM or JOIN: Postgres requires the AS in `INSERT INTO t AS x`.
+        """
+        return super().table_sql(expression, sep=self._alias_sep(expression, sep))
+
+    def subquery_sql(self, expression: exp.Subquery, sep: str = " AS ") -> str:
+        return super().subquery_sql(expression, sep=self._alias_sep(expression, sep))
+
+    @staticmethod
+    def _alias_sep(expression: exp.Expression, sep: str) -> str:
+        if sep == " AS " and isinstance(expression.parent, (exp.From, exp.Join)):
+            return " AS " if active_style().table_alias_style == "as" else " "
+        return sep
+
 
 class _HousePostgresGenerator(_HouseCastMixin, Postgres.Generator):
-    pass
+    DIALECT = "postgres"
 
 
 class _HouseRedshiftGenerator(_HouseCastMixin, Redshift.Generator):
-    pass
+    DIALECT = "redshift"
 
 
 class _HouseTSQLGenerator(_HouseCastMixin, TSQL.Generator):
@@ -158,6 +242,8 @@ class _HouseTSQLGenerator(_HouseCastMixin, TSQL.Generator):
     `CAST(x AS T)`, the only form SQL Server accepts. There is correspondingly no
     "preserve the source cast form" behaviour here: T-SQL only has one form.
     """
+
+    DIALECT = "tsql"
 
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
         return TSQL.Generator.cast_sql(self, expression, safe_prefix=safe_prefix)

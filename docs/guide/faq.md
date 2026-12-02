@@ -26,7 +26,7 @@ expected decline from a bug:
 |---|---|---|
 | `passthrough (parse error line N): …` | sqlglot could not parse it. Usually a genuine syntax error, sometimes vendor syntax the parser does not know | Fix the SQL, or leave it — it is safe either way |
 | `unsupported construct, passed through: …` | It parsed, but no layout handler models it | Nothing to do. File an issue if it is common in your codebase |
-| `formatting would change semantics, passed through unformatted: …` | The output would not AST-compare equal to the input. The safety net caught it | Nothing to do. This is the guarantee working |
+| `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …` | The output would not AST-compare equal to the input. The safety net caught a sqlalign bug before it reached your file | Your file is intact. Please report it |
 | `templating not maskable, passed through: …` | A Jinja expression is too short to mask (see below) | Pad the expression, or accept the passthrough |
 | `internal formatter error, passed through (please report): …` | A bug in sqlalign. Your file is still intact | Please report it |
 
@@ -400,9 +400,9 @@ Three honest caveats on the guarantee:
    declines as `comment inside a procedural clause` rather than guessing.
 3. **Some distinctions are destroyed before the comparison exists.** Where
    sqlglot collapses two spellings into one node, both sides collapse identically.
-   Where the two are true synonyms this is harmless; where they are not, a
-   separate raw-source guard is needed — see T-SQL `REAL`/`NTEXT` in
-   [Dialects](dialects.md#real-and-ntext-decline-on-sight).
+   Where the two are true synonyms this is harmless; where they are not, the
+   source has to answer: type names are printed as written, see
+   [Dialects](dialects.md#type-names-keep-your-spelling).
 
 Formatting is idempotent: running sqlalign on its own output is a no-op, and the
 test suite asserts that byte-for-byte for all 29 golden fixtures.

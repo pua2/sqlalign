@@ -14,11 +14,12 @@ are utility one-liners (INDEX breaks its partial `WHERE` when over width;
 TRUNCATE drops its RESTART/CASCADE options to a second line).
 """
 import functools
+import re
 
 import sqlglot
 from sqlglot import exp
 
-from sqlalign.casing import render_expr
+from sqlalign.casing import render_expr, source_sql
 from sqlalign.commas import COMMA_KIND
 from sqlalign.ir import Line, Seg
 from sqlalign.layout import Unsupported, guard_args, layout_statement
@@ -71,7 +72,7 @@ def _create_lines(node, dialect, width, anchor):
     raise Unsupported(f"CREATE {kind}")
 
 
-_PROCEDURE_OK = {"this", "kind", "expression", "begin"}
+_PROCEDURE_OK = {"this", "kind", "expression", "begin", "replace", "properties"}
 
 
 def _create_procedure_lines(node, dialect, width, anchor):
@@ -96,8 +97,16 @@ def _create_procedure_lines(node, dialect, width, anchor):
     if any(isinstance(n, exp.Command) for n in block.walk()):
         raise Unsupported("CREATE PROCEDURE: sqlglot left part of the body unparsed")
 
-    lines = [
-        Line(anchor, [Seg(f"CREATE PROCEDURE {render_expr(node.this, dialect)}")]),
+    head = "CREATE " + (_replace_clause(dialect, "PROCEDURE") + " " if node.args.get("replace")
+                        else "") + f"PROCEDURE {render_expr(node.this, dialect)}"
+    lines = [Line(anchor, [Seg(head)])]
+    # `WITH EXECUTE AS OWNER`, `WITH RECOMPILE`: how it runs, on its own line
+    # before AS. Any other header property declines rather than being dropped.
+    for prop in _properties(node):
+        if not isinstance(prop, exp.WithProcedureOptions):
+            raise Unsupported(f"CREATE PROCEDURE property: {type(prop).__name__}")
+        lines.append(Line(anchor, [Seg(render_expr(prop, dialect))]))
+    lines += [
         Line(anchor, [Seg("AS")]),
         Line(anchor, [Seg("BEGIN")]),
         Line(anchor, []),
@@ -131,20 +140,56 @@ def _replace_clause(dialect: str, kind: str) -> str:
     return "OR ALTER" if "OR ALTER" in rendered.upper() else "OR REPLACE"
 
 
-def _create_as_lines(node, dialect, width, anchor):
-    """CTAS / CREATE [OR REPLACE] [MATERIALIZED] VIEW name AS <select>."""
-    kind = node.args.get("kind").upper()
+# `TEMP` or `TEMPORARY`: one TemporaryProperty either way, so the source says.
+# Matched at the statement's start, after its leading comments, so a comment or
+# a body mentioning the other spelling cannot answer for it.
+_TEMP_WORD = re.compile(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:LOCAL|GLOBAL)\s+)?"
+                        r"(TEMPORARY|TEMP)\b", re.IGNORECASE)
+
+
+def _create_head(node, kind, dialect):
+    """`CREATE [OR REPLACE] [TEMP] [MATERIALIZED] <kind> [IF NOT EXISTS]`."""
     parts = ["CREATE"]
     if node.args.get("replace"):
         parts.append(_replace_clause(dialect, kind))
+    if _has_property(node, exp.TemporaryProperty):
+        from sqlalign.formatter import _split_prefix  # lazy: breaks the import cycle
+
+        written = _TEMP_WORD.match(_split_prefix(source_sql() or "")[1])
+        parts.append(written.group(1).upper() if written else "TEMPORARY")
     if _has_property(node, exp.MaterializedProperty):
         parts.append("MATERIALIZED")
     parts.append(kind)
-    parts.append(render_expr(node.this, dialect))            # name (Schema/Table)
-    parts.append("AS")
-    header = Line(anchor, [Seg(" ".join(parts))])
+    if node.args.get("exists"):
+        parts.append("IF NOT EXISTS")
+    return " ".join(parts)
+
+
+def _create_as_lines(node, dialect, width, anchor):
+    """CTAS / CREATE [OR REPLACE] [MATERIALIZED] VIEW name AS <select>."""
+    kind = node.args.get("kind").upper()
+    guard_args(node, _CREATE_TABLE_OK | {"no_schema_binding"}, f"CREATE {kind} AS")
+    name = f"{_create_head(node, kind, dialect)} {render_expr(node.this, dialect)}"
+    # Redshift's table attributes sit between the name and AS on a CTAS.
+    attributes = _table_attributes(node, dialect, anchor, skip=_HEAD_PROPERTIES)
     body = node.args.get("expression")
-    lines = [header, *layout_statement(body, dialect, width, anchor)]
+    if isinstance(body, exp.Subquery):
+        # `AS ( SELECT ... ) ORDER BY ...` puts clauses outside the parens that
+        # this layout has nowhere to put.
+        guard_args(body, {"this"}, "CREATE ... AS ( query )")
+        # `AS ( SELECT ... )`: the parentheses are the author's and stay; the
+        # query is laid out inside them the way a CTE's is.
+        query = layout_statement(body.this, dialect, width, anchor + 2)
+        close = [Line(anchor, [Seg(")")])]
+        open_ = "AS ("
+    else:
+        query = layout_statement(body, dialect, width, anchor)
+        close, open_ = [], "AS"
+    if attributes:
+        lines = [Line(anchor, [Seg(name)]), *attributes, Line(anchor, [Seg(open_)])]
+    else:
+        lines = [Line(anchor, [Seg(f"{name} {open_}")])]
+    lines += [*query, *close]
 
     # `WITH DATA` / `WITH NO DATA` closes a CTAS, and `WITH NO DATA` creates an
     # empty table. Any other property declines rather than being dropped.
@@ -152,10 +197,13 @@ def _create_as_lines(node, dialect, width, anchor):
         if isinstance(prop, exp.WithDataProperty):
             lines.append(Line(anchor, [Seg("WITH NO DATA" if prop.args.get("no")
                                            else "WITH DATA")]))
-        elif not isinstance(prop, exp.MaterializedProperty):
-            # Anything else would go the same silent way, so say so instead.
-            raise Unsupported(f"CREATE ... AS property: {type(prop).__name__}")
+    if node.args.get("no_schema_binding"):
+        lines.append(Line(anchor, [Seg("WITH NO SCHEMA BINDING")]))     # Redshift late binding
     return lines
+
+
+# Properties the CREATE line spells (`_create_head`) or the CTAS closes with.
+_HEAD_PROPERTIES = (exp.TemporaryProperty, exp.MaterializedProperty, exp.WithDataProperty)
 
 
 def _properties(node):
@@ -184,7 +232,7 @@ def _create_table_lines(node, dialect, width, anchor):
     defs = schema.expressions
     encode_mode = any(_has_encode(d) for d in defs if isinstance(d, exp.ColumnDef))
 
-    lines = [Line(anchor, [Seg(f"CREATE TABLE {table} (")])]
+    lines = [Line(anchor, [Seg(f"{_create_head(node, 'TABLE', dialect)} {table} (")])]
     scope = f"ddlcol@{id(node)}"
     for i, d in enumerate(defs):
         # render() adds one separator space after `head`, so 3-char heads put
@@ -236,15 +284,21 @@ def _split_redshift_constraints(col, dialect):
     return nul, enc
 
 
-def _table_attributes(node, dialect, anchor):
-    """Redshift table attributes after the closing paren: DISTSTYLE + DISTKEY
-    share one line, SORTKEY takes the next."""
+def _table_attributes(node, dialect, anchor, skip=(exp.TemporaryProperty,)):
+    """Table attributes after the closing paren (before AS on a CTAS): Redshift
+    DISTSTYLE + DISTKEY share one line and SORTKEY takes the next; T-SQL's
+    `ON [PRIMARY]` filegroup takes its own. `skip` are the properties the CREATE
+    line spells itself; any other property declines rather than being dropped."""
     props = node.args.get("properties")
     if props is None:
         return []
-    diststyle = distkey = sortkey = None
+    diststyle = distkey = sortkey = filegroup = None
     for p in props.expressions:
-        if isinstance(p, exp.DistStyleProperty):
+        if isinstance(p, skip):
+            continue
+        if isinstance(p, exp.OnProperty):
+            filegroup = render_expr(p, dialect)
+        elif isinstance(p, exp.DistStyleProperty):
             diststyle = "DISTSTYLE " + str(p.this).upper()
         elif isinstance(p, exp.DistKeyProperty):
             distkey = _space_before_paren(render_expr(p, dialect))
@@ -257,6 +311,8 @@ def _table_attributes(node, dialect, anchor):
         lines.append(Line(anchor, [Seg(" ".join(x for x in (diststyle, distkey) if x))]))
     if sortkey:
         lines.append(Line(anchor, [Seg(sortkey)]))
+    if filegroup:
+        lines.append(Line(anchor, [Seg(filegroup)]))
     return lines
 
 

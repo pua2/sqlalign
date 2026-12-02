@@ -208,7 +208,7 @@ def test_the_last_one_is_a_sqlglot_command_fallback():
 
     sql = "create materialized view mv as select a from t with no data;"
     assert isinstance(sqlglot.parse_one(sql, read="postgres"), sqlglot.exp.Command)
-    assert format_sql(sql, "postgres").warnings
+    assert format_sql(sql, "postgres").warnings, "a Command that is a gap still warns"
 
 
 def test_a_multi_action_alter_is_a_command_or_formats_safely():

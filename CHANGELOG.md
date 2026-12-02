@@ -1,5 +1,68 @@
 # Changelog
 
+## 1.4.0
+
+1.4 changes output. Run over SQL that 1.3 already formatted, it changes type
+names and a few expressions the layout did not own before. Of the 29 golden
+samples, one moves: #27 keeps the `int` and `decimal` it was written with.
+
+### What moves in files 1.3 formatted
+
+- **Type names print as you wrote them.** `int` stays `INT` and `integer`
+  stays `INTEGER` in every dialect. `character varying`, `double precision`
+  and `timestamp with time zone` keep their words. T-SQL `timestamp` no
+  longer becomes `ROWVERSION`. 1.3 printed sqlglot's spelling for the dialect,
+  and its safety check excused any synonym. That check now compares type names
+  as written.
+- **`decimal` and `numeric` keep your spelling.** `decimal_style` gains
+  `"preserve"`, the new default. Set `decimal_style = "NUMERIC"` to keep 1.3's
+  output.
+- **NOT follows the operand** where sqlglot printed the expression (a CASE
+  condition, a select item, an index predicate) under Redshift and T-SQL:
+  `x IS NOT NULL` and `x NOT IN (...)`, as WHERE already printed them. An
+  explicit Postgres `NOT x IS NULL` stays.
+- **`EXISTS (`** takes a space everywhere.
+- **A table alias inside an expression-level subquery** follows
+  `table_alias_style`.
+- **A subquery in a CASE condition** is laid out over lines, as in WHERE.
+- **A WITH inside a subquery or a CTE body** is indented with it. It started
+  at column 0.
+
+### Newly formatted
+
+These passed through unformatted in 1.3.
+
+- `BEGIN`, `COMMIT`, `ROLLBACK`, `END` and `ANALYZE`, cased from their source.
+- `CREATE TABLE IF NOT EXISTS`, `TEMP` and `TEMPORARY` tables, Redshift CTAS
+  with `DISTSTYLE`/`DISTKEY`/`SORTKEY`, Redshift `WITH NO SCHEMA BINDING`, and
+  `CREATE VIEW v AS ( SELECT ... )`.
+- Redshift `TEXT`. sqlglot prints it as `VARCHAR(MAX)`, a wider column, so 1.3
+  had to decline it.
+- T-SQL `REAL` and `NTEXT`, which 1.3 declined on sight; `WITH (NOLOCK)` after
+  an alias; `ON [PRIMARY]`; `CREATE OR ALTER PROCEDURE`; `WITH EXECUTE AS` and
+  `WITH RECOMPILE`.
+- Functions marked `STABLE`, `IMMUTABLE`, `VOLATILE`, `SECURITY DEFINER` or
+  `SECURITY INVOKER`, and `$$` bodies with several `DECLARE` entries.
+- `keyword_case = "lower"` with a Redshift backslash-escaped string.
+
+### `--report`
+
+- Only statements the layout ran on count as formatted. The rest are named:
+  **cased only**, **unchanged** and **verbatim**, each shown when present.
+- Session and maintenance commands sqlglot cannot parse (`VACUUM`, `SET ROLE`,
+  `CALL`, `EXPLAIN`, `UNLOAD`, `ALTER ... OWNER TO`) count as verbatim. They
+  print no warning and never count against `--max-declines`. Any other
+  statement sqlglot cannot parse still declines with a warning.
+- A warning fits on one line, and the semantic-change warning asks for a bug
+  report, since that one means sqlalign got something wrong.
+- The Python API's `FormatResult` gains `outcomes`.
+
+### Fixed
+
+- The GUI's test suite hung under Tk 8.6 (Python 3.10 and 3.11 from
+  python.org). The GUI also stops its background timer however its window
+  closes.
+
 ## 1.3.1
 
 **If you format T-SQL, upgrade.** In every earlier release with T-SQL support,

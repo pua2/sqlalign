@@ -649,10 +649,11 @@ reference form, comments and the alias names you chose all survive exactly as
 written. (The `AS` keyword itself is layout, not content, so it is normalized:
 present in select lists, absent for table aliases.)
 
-Two spellings collapse before that comparison exists, and are therefore
-sqlalign's to pick rather than yours: `!=` against `<>`, and `decimal` against
-`numeric`. Both are settings — `neq_style` and `decimal_style` — rather than
-accidents, precisely because the guarantee cannot reach them.
+Some spellings collapse before that comparison exists, and are therefore
+sqlalign's to pick rather than yours: `!=` against `<>`, and `AS` before a table
+alias. Both are settings, `neq_style` and `table_alias_style`, rather than
+accidents, precisely because the guarantee cannot reach them. Type names
+collapse too (`int` and `integer`), but sqlalign prints the one you wrote.
 
 **It does not lint.** sqlalign will not unify your cast styles, insert missing
 aliases, turn `JOIN` into `INNER JOIN`, or make `GROUP BY` references consistent.
@@ -1006,10 +1007,13 @@ where ord.order_date >= '2026-07-01'
 Precedence runs built-in defaults, then preset, then config file, then
 command-line flags — so a flag always wins.
 
-### Two settings sqlalign has to choose for you
+### Settings sqlalign has to choose for you
 
-`--neq-style {!=,<>}` and `--decimal-style {NUMERIC,DECIMAL}` exist because
+`--neq-style {!=,<>}` and `--table-alias-style {bare,as}` exist because
 sqlglot's parser collapses each of those pairs to a single node, erasing which
-spelling you wrote. A spelling has to be picked when printing. These are the only
-two places sqlalign decides for you; everything the parser preserves is passed
-through as written.
+spelling you wrote. A spelling has to be picked when printing.
+
+Type names collapse the same way (`int` and `integer`, `decimal` and `numeric`),
+but sqlalign puts back the spelling the statement used.
+`--decimal-style {preserve,NUMERIC,DECIMAL}` is there to make `decimal`/`numeric`
+uniform if you want it; the default keeps yours.

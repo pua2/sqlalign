@@ -289,6 +289,12 @@ def _root(mapped=False):
         pytest.skip(f"no display: {e}")
     if mapped:
         root.geometry("400x300+0+0")
+    elif tk.TkVersion < 9:
+        # Tk 8.6 (python.org's 3.10/3.11) never finishes `update()` on a
+        # WITHDRAWN root that is not the process's first Tk interpreter once
+        # the interface is built in it (#134); a test run makes dozens. Off
+        # screen behaves and does not flash either. Tk 9 withdraws fine.
+        root.geometry("+-4000+0")
     else:
         root.withdraw()
     return root

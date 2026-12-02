@@ -295,13 +295,14 @@ enforceable rather than aspirational.
 **3. Some distinctions are destroyed before the comparison exists.** When
 sqlglot's parser collapses two spellings into one node, both sides of the
 comparison collapse identically and the difference is invisible. Where the two
-spellings are true synonyms this is harmless, and sqlalign simply picks one:
-`!=` / `<>` and `NUMERIC` / `DECIMAL` are the only two places it chooses for you,
-and both are configurable. Where they are *not* synonyms, the AST is useless and
-the only defence is the raw source: T-SQL `REAL` (FLOAT(24)) and `FLOAT`
-(FLOAT(53)) collapse to one node, as do `NTEXT` (Unicode) and `TEXT`, so a
-statement containing `REAL` or `NTEXT` under `--dialect tsql` is declined on sight
-by a regex over the input text.
+spellings are true synonyms this is harmless, and sqlalign picks one where it
+must: `!=` / `<>` and `AS` before a table alias, both configurable. Type names
+are the large class, and some are not synonyms at all: T-SQL `REAL` (FLOAT(24))
+and `FLOAT` (FLOAT(53)) are one node, as are `NTEXT` (Unicode) and `TEXT`. So the
+renderer prints each type as the source spelled it (`spelling.type_spellings`,
+`casing.written_type`), and the token census compares type names as written:
+any respelling that still gets through is caught, and the statement is cased
+from its source instead.
 
 Where the collapse *is* visible, the net does its job. Redshift `TEXT` renders as
 `VARCHAR(MAX)` through sqlglot, which widens the column from 256 to 65535 — but
@@ -327,7 +328,7 @@ warning, so an expected decline is distinguishable from a bug in stderr:
 | sqlglot cannot parse the statement | `passthrough (parse error line N): …` |
 | a layout handler raised `Unsupported` | `unsupported construct, passed through: …` |
 | the render would respell the statement, and casing it from source is not possible either | `formatting would respell this statement, passed through unformatted: …` — the first half is usually recoverable (see below); this is what is left |
-| the output would not AST-compare equal | `formatting would change semantics, passed through unformatted: …` — **a bug report**, not a decline: the renderer emitted something that means a different thing |
+| the output would not AST-compare equal | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …` — **a bug report**, not a decline: the renderer emitted something that means a different thing |
 | …and sqlglot cannot round-trip the input either | `sqlglot cannot round-trip this statement, passed through unformatted: …` — the fault is upstream, so no formatter built on sqlglot could satisfy the check |
 | any other exception | `internal formatter error, passed through (please report): …` |
 
@@ -341,21 +342,25 @@ respelt, and the same three checks are re-run against the result.
 
 Keywords are told from identifiers by the parse tree, not by the keyword table.
 What the author wrote as a name or value is a node; the grammar around it lives
-in the generator and is on no node. A statement sqlglot could only parse as
-`exp.Command` has no such tree and still passes through.
+in the generator and is on no node.
+
+A statement sqlglot could only parse as `exp.Command`, its catch-all for syntax
+its parser does not model, has no such tree. The session, maintenance and
+invocation commands among them (`SET ROLE`, `RESET`, `VACUUM`, `CALL`,
+`EXPLAIN`, `UNLOAD`, `ALTER ... OWNER TO` and a few more, listed in
+`layout._VERBATIM_COMMANDS`) are left exactly as written by decision: no
+warning, no decline, and `--report` counts them as **verbatim**. Any other
+Command (`CREATE EXTENSION`) is a gap, and declines with a warning like any
+unsupported construct.
 
 The construct in an `unsupported construct (…)` warning is the node type the
-layout engine declined to model. One node type needs translating: `exp.Command`
-is sqlglot's catch-all for syntax its parser does not model at all, so it is the
-same word for every unrelated statement that lands there. It is reported under
-the keyword sqlglot kept on the node instead — `unsupported construct (SET)`
-rather than `unsupported construct (Command)`.
+layout engine declined to model, named in SQL where the class name would not
+mean anything to the reader (`construct_name`).
 
 sqlglot logs its own fallback for those statements (`'SET ROLE reporting'
 contains unsupported syntax. Falling back to parsing as a 'Command'.`). The CLI
-raises that logger to `ERROR`, because sqlalign reports the same statement by
-name and with the text it passed through — the warning is a second, less
-informative copy on the same stream. The library does not touch the logger:
+raises that logger to `ERROR`: the fallback is expected, and `--report` already
+counts the statement. The library does not touch the logger:
 `sqlalign.format` runs inside someone else's program, where silencing a
 dependency is not a formatter's business.
 
