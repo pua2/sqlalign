@@ -213,9 +213,9 @@ WHERE ord.order_date >= '2026-07-01'
 
 ```yaml
 # .pre-commit-config.yaml                    # GitHub Actions
-repos:                                       - uses: pua2/sqlalign@v1.1.0
+repos:                                       - uses: pua2/sqlalign@v1.5.0
   - repo: https://github.com/pua2/sqlalign   #   defaults to --check: a gate,
-    rev: v1.1.0                              #   not a formatter
+    rev: v1.5.0                              #   not a formatter
     hooks:
       - id: sqlalign          # or sqlalign-check to report only
 ```

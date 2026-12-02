@@ -84,7 +84,7 @@ Precedence is **built-in defaults → preset → config file → command-line fl
 | `--isolated` | off | Ignore any config file and use the built-in defaults. |
 | `--show-config` | off | Print the effective settings as TOML and exit `0`. Formats nothing. The first line is the config file they came from, or `# built-in defaults (no config file found)`. |
 | `--no-strict-config` | off | Warn on unknown config keys instead of failing. By default an unknown key is a hard **error** (exit `2`) — a typo in a committed config would otherwise mean a team believes it has a setting it does not have. |
-| `--dialect {databricks,postgres,redshift,snowflake,tsql}` | `postgres` | Dialect to parse and emit. **CLI only** — there is no `dialect` config key. |
+| `--dialect {databricks,postgres,redshift,snowflake,tsql}` | `postgres` | Dialect to parse and emit. Overrides `dialect` in the config file. |
 
 `--show-config` resolves the config against the **first** path you give it, so
 in a repo with per-directory configs, ask about the directory you care about.

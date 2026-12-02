@@ -525,7 +525,7 @@ plugin rather than looking for a marketplace listing — Settings → Tools → 
 Watchers → `+` → `<custom>`:
 
 If your projects target different engines, put `dialect = "redshift"` (or
-`postgres`, `tsql`) in each one's `.sqlalign.toml` — the watcher then needs no
+`postgres`, `snowflake`, `databricks`, `tsql`) in each one's `.sqlalign.toml` — the watcher then needs no
 `--dialect` and is right in every project.
 
 | Field | Value |
@@ -547,7 +547,7 @@ the no-maintenance route:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.1.0
+    rev: v1.5.0
     hooks:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
@@ -561,7 +561,7 @@ For CI there is a published action, which defaults to `--check` because an
 action that silently reformats a checkout is not what a gate is for:
 
 ```yaml
-- uses: pua2/sqlalign@v1.1.0
+- uses: pua2/sqlalign@v1.5.0
   # with:
   #   args: --diff          # show the change, not just the file names
   #   paths: models/
