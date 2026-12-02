@@ -55,7 +55,7 @@ The declines you are most likely to meet in ordinary Postgres SQL:
 |---|---|
 | Cursors, `FOR` loops, `EXCEPTION` blocks in a `$$` body | declines per statement inside the body, so the rest of the procedure still formats |
 | T-SQL `IF`/`WHILE` inside a procedure body | sqlglot leaves part of the body unparsed, so there is no tree to lay out — see [Dialects](dialects.md) |
-| A comment buried inside an expression, or in a positional `GROUP BY 1, 2` | the whole statement passes through rather than the comment being moved or restyled. Every clause that gets one row per term — the select list, `FROM`, `WHERE`/`HAVING`/`QUALIFY`, `GROUP BY`, `ORDER BY` — is modelled |
+| A comment buried inside an expression, in a positional `GROUP BY 1, 2`, or between two CTEs | the whole statement passes through rather than the comment being moved or restyled. Every clause that gets one row per term — the select list, `FROM`, `WHERE`/`HAVING`/`QUALIFY`, `GROUP BY`, `ORDER BY` — is modelled, in the main query, in each CTE body, and in the query under an `INSERT` or a `CREATE TABLE ... AS` |
 | Single-line DDL with a spelling sqlglot does not keep — `ALTER COLUMN x TYPE t`, `DROP FUNCTION f()`, `COPY … WITH CSV HEADER` | reported as `would respell this statement`; see below |
 
 Per-dialect decline lists are on the [Dialects](dialects.md) page.

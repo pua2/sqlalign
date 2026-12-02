@@ -120,6 +120,11 @@ def process(node: exp.Expression, source: str, dialect: str) -> None:
     verbatim comment via `meta`, then strips every `node.comments`. Raises
     `Unsupported` for any comment position this engine does not model, so the
     caller passes the whole statement through byte-identical.
+
+    Every SELECT the layout owns is modelled on its own source span: the main
+    query, each CTE body, and the query under an `INSERT` or a
+    `CREATE TABLE ... AS` (`_query_spans`). A comment outside all of them (in a
+    CTE header, an INSERT column list) still declines.
     """
     attached = [c for n in node.walk() if n.comments for c in n.comments]
     if not attached:
@@ -134,10 +139,24 @@ def process(node: exp.Expression, source: str, dialect: str) -> None:
     if Counter(c.text for c in scanned) != Counter(attached):
         raise Unsupported("comment recovery mismatch")
 
-    if not isinstance(node, exp.Select):
+    spans = _query_spans(node, source, rules)
+    if spans is None:
         raise Unsupported("comments outside a plain SELECT")
+    for c in scanned:
+        if not any(lo <= c.start and c.end <= hi for _select, lo, hi in spans):
+            raise Unsupported("comment outside a modelled clause")
+    for select, lo, hi in spans:
+        _attach(select, source[lo:hi], rules)
+    for n in node.walk():
+        n.comments = None
 
-    groups = _comment_groups(node, source, rules)
+
+def _attach(select: exp.Select, source: str, rules: ScanRules) -> None:
+    """Annotate `select`'s rows with the comments in `source`, its own text."""
+    scanned = scan_comments(source, rules)
+    if not scanned:
+        return
+    groups = _comment_groups(select, source, rules)
 
     lead: dict[int, str] = {}
     trail: dict[int, str] = {}
@@ -170,8 +189,111 @@ def process(node: exp.Expression, source: str, dialect: str) -> None:
                 target.meta["sqlalign_lead"] = lead[(label, i)]
             if (label, i) in trail:
                 target.meta["sqlalign_trail"] = trail[(label, i)]
-    for n in node.walk():
-        n.comments = None
+
+
+def _query_spans(node, source: str, rules: ScanRules):
+    """`[(select, start, end)]`: each SELECT the layout owns in `node` and the
+    span of `source` that is its text, or None when the statement is not one
+    this engine models (a VALUES insert, a set operation, a WITH on an INSERT)."""
+    if isinstance(node, exp.Select):
+        return _select_spans(node, source, 0, len(source), rules)
+    if isinstance(node, (exp.Insert, exp.Create)):
+        query = node.expression
+        if not isinstance(query, exp.Select) or node.args.get("with_"):
+            return None
+        # A clause after the query (`RETURNING`, `ON CONFLICT`, `WITH [NO]
+        # DATA`) is inside the span but no row of the query's: a comment at its
+        # end would be taken for the query's last row and printed there.
+        props = node.args.get("properties")
+        if (node.args.get("conflict") or node.args.get("returning")
+                or (props and any(isinstance(p, exp.WithDataProperty)
+                                  for p in props.expressions))):
+            return None
+        # The query is the first depth-0 SELECT or WITH. A CTAS storage clause
+        # (`WITH (fillfactor = 70)`) would be found first, but those tables
+        # decline on the property before comments are looked at.
+        start = _depth0_word(source, 0, len(source), ("select", "with"), rules)
+        if start is None:
+            return None
+        return _select_spans(query, source, start, len(source), rules)
+    return None
+
+
+def _select_spans(select, source, start, end, rules):
+    """The spans of `select` and each of its CTE bodies within
+    `source[start:end]`, which begins at its WITH or SELECT."""
+    with_ = select.args.get("with_")
+    if with_ is None:
+        return [(select, start, end)]
+    spans = []
+    i = start
+    for cte in with_.expressions:
+        body = cte.this
+        if not isinstance(body, exp.Select) or body.args.get("with_"):
+            return None
+        # `name [(cols)] AS [NOT] [MATERIALIZED] (body)`: the body is the first
+        # parenthesis at depth 0 after the CTE's `AS`.
+        as_at = _depth0_word(source, i, end, ("as",), rules)
+        if as_at is None:
+            return None
+        open_ = _depth0_char(source, as_at + 2, end, "(", rules)
+        if open_ is None:
+            return None
+        close = _matching_paren(source, open_, rules)
+        if close is None:
+            return None
+        spans.append((body, open_ + 1, close))
+        i = close + 1
+    main = _depth0_word(source, i, end, ("select",), rules)
+    if main is None:
+        return None
+    spans.append((select, main, end))
+    return spans
+
+
+def _depth0_word(source, i, end, words, rules):
+    """Offset of the first of `words` (whole word, any case) at paren depth 0
+    in `source[i:end]`, outside strings and comments; None if there is none."""
+    depth = 0
+    while i < end:
+        ch = source[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif (depth == 0 and _IDENT_CHARS.match(ch)
+              and (i == 0 or not _IDENT_CHARS.match(source[i - 1]))
+              and any(_word_at(source, i, w) for w in words)):
+            return i
+        i = _advance(source, i, rules)
+    return None
+
+
+def _depth0_char(source, i, end, char, rules):
+    """Offset of the first `char` at depth 0 in `source[i:end]`, outside
+    strings and comments."""
+    while i < end:
+        if source[i] == char:
+            return i
+        if source[i] in "()":
+            return None
+        i = _advance(source, i, rules)
+    return None
+
+
+def _matching_paren(source, open_, rules):
+    """Offset of the `)` closing the `(` at `open_`, skipping strings and
+    comments; None if it never closes."""
+    depth, i = 0, open_
+    while i < len(source):
+        if source[i] == "(":
+            depth += 1
+        elif source[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i = _advance(source, i, rules)
+    return None
 
 
 # The clauses whose rows a comment can be attached to. The select list splits on
@@ -222,7 +344,10 @@ def _comment_groups(node, source, rules):
     # join clause: at `LEFT`, not at `JOIN`, so a comment written before
     # `LEFT JOIN` stays with the row above it rather than jumping a line.
     refs = _from_refs(node)
-    if refs:
+    # With a LATERAL VIEW the FROM text runs on past the last join, and a
+    # comment at the end of a LATERAL VIEW line would read as trailing the last
+    # table: no FROM rows are offered, so such a comment declines.
+    if refs and not node.args.get("laterals"):
         slots = _from_slots(source, rules)
         if len(slots) == len(refs):
             groups.append((slots, refs, "from"))
@@ -238,14 +363,9 @@ def _from_refs(node):
 
 
 def _from_slots(source: str, rules: ScanRules) -> list[tuple[int, int]]:
-    i = _skip_ws_comments(source, 0, rules)
-    n = len(source)
-    while i < n:
-        if (_IDENT_CHARS.match(source[i]) and _word_at(source, i, "from")
-                and (i == 0 or not _IDENT_CHARS.match(source[i - 1]))):
-            return _slots_from(source, i + len("from"), _join_split, rules)
-        i = _advance(source, i, rules)
-    return []
+    # At depth 0 only: a subquery's own FROM is not this SELECT's.
+    i = _depth0_word(source, 0, len(source), ("from",), rules)
+    return [] if i is None else _slots_from(source, i + len("from"), _join_split, rules)
 
 
 def _group_terms(node):
@@ -269,15 +389,12 @@ def _comma_clause_slots(source: str, keyword: str, rules: ScanRules) -> list[tup
     """Slots for a two-word clause keyword (`GROUP BY` / `ORDER BY`), split on
     depth-0 commas."""
     head, tail = keyword.split()
-    i = _skip_ws_comments(source, 0, rules)
-    n = len(source)
-    while i < n:
-        if (_IDENT_CHARS.match(source[i]) and _word_at(source, i, head)
-                and (i == 0 or not _IDENT_CHARS.match(source[i - 1]))):
-            j = _skip_ws_comments(source, i + len(head), rules)
-            if _word_at(source, j, tail):
-                return _slots_from(source, j + len(tail), _comma_split, rules)
-        i = _advance(source, i, rules)
+    i = 0
+    while (i := _depth0_word(source, i, len(source), (head,), rules)) is not None:
+        j = _skip_ws_comments(source, i + len(head), rules)
+        if _word_at(source, j, tail):
+            return _slots_from(source, j + len(tail), _comma_split, rules)
+        i += len(head)
     return []
 
 
@@ -309,16 +426,12 @@ def _where_slots(source: str, keyword: str, rules: ScanRules) -> list[tuple[int,
 
     Those are exactly the boundaries `condition_block` lays out one row per, so
     a comment lands on the row the author wrote it against: the whole reason
-    the select list could be modelled at all.
+    the select list could be modelled at all. The keyword is found at depth 0
+    only: a subquery's own WHERE had been taken for this SELECT's, moving a
+    comment inside the subquery onto the outer WHERE's row.
     """
-    i = _skip_ws_comments(source, 0, rules)
-    n = len(source)
-    while i < n:
-        if _IDENT_CHARS.match(source[i]) and _word_at(source, i, keyword) and (
-                i == 0 or not _IDENT_CHARS.match(source[i - 1])):
-            return _slots_from(source, i + len(keyword), _boolean_split, rules)
-        i = _advance(source, i, rules)
-    return []
+    i = _depth0_word(source, 0, len(source), (keyword,), rules)
+    return [] if i is None else _slots_from(source, i + len(keyword), _boolean_split, rules)
 
 
 # The words that may precede JOIN in a join clause. A comment written before

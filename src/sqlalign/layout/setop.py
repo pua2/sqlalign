@@ -14,7 +14,7 @@ between two blank lines.
 from sqlglot import exp
 
 from sqlalign.ir import Line, Seg
-from sqlalign.layout import Unsupported
+from sqlalign.layout import Unsupported, source_tokens
 
 # op keyword per SetOperation subclass (verified empirically against pinned
 # sqlglot v30.14). `distinct=True` is the default (no ALL) for all three;
@@ -34,7 +34,7 @@ _ALLOWED_ARGS = {"this", "expression", "distinct"}
 def layout_setop(node: exp.SetOperation, dialect: str, width, anchor: int = 0) -> list[Line]:
 
     _guard(node)
-    keyword = _op_text(node)
+    keyword = _op_text(node, dialect)
 
     left = _arm_lines(node.this, dialect, width, anchor)
     right = _arm_lines(node.expression, dialect, width, anchor)
@@ -61,10 +61,15 @@ def _arm_lines(arm, dialect, width, anchor):
     return [Line(anchor, open_segs), *trailing]
 
 
-def _op_text(node: exp.SetOperation) -> str:
+def _op_text(node: exp.SetOperation, dialect: str) -> str:
     base = _OP_KEYWORD.get(type(node))
     if base is None:
         raise Unsupported(type(node).__name__)
+    if base == "EXCEPT":
+        # Snowflake's `MINUS` is one node with EXCEPT; the source says which.
+        written = {text for kind, text in source_tokens(dialect) if kind == "EXCEPT"}
+        if written == {"MINUS"}:
+            base = "MINUS"
     return base if node.args.get("distinct") else f"{base} ALL"
 
 

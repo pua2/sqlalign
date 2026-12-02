@@ -12,6 +12,8 @@ Anything outside the modeled shape (ON CONFLICT, RETURNING, UPDATE...FROM,
 DELETE...USING, a conditional `WHEN MATCHED AND ...`, ...) raises `Unsupported`
 -> byte-identical passthrough, so the tool never half-renders a DML statement.
 """
+import itertools
+
 from sqlglot import exp
 
 from sqlalign.casing import render_expr
@@ -23,13 +25,14 @@ from sqlalign.layout import (
     comma_clause,
     guard_args,
     layout_statement,
+    source_tokens,
     table_alias,
     table_hints,
     table_name,
 )
 from sqlalign.layout.conditions import condition_block
 
-_INSERT_OK = {"this", "expression", "conflict", "returning", "default"}
+_INSERT_OK = {"this", "expression", "conflict", "returning", "default", "overwrite"}
 _UPDATE_OK = {"this", "expressions", "where", "from_", "returning"}
 _DELETE_OK = {"this", "where", "using", "returning"}
 _MERGE_OK = {"this", "using", "on", "whens"}
@@ -122,6 +125,17 @@ def _set_lines(eqs, anchor, scope, dialect):
     return lines
 
 
+def _insert_verb(node, dialect) -> str:
+    """`INSERT INTO`, or Databricks `INSERT OVERWRITE`, with `TABLE` after it
+    when the statement writes one (Databricks allows `INTO TABLE t`; the
+    node does not record it)."""
+    verb = "INSERT OVERWRITE" if node.args.get("overwrite") else "INSERT INTO"
+    # The head's own INTO/OVERWRITE: the first in the statement.
+    pairs = itertools.pairwise(source_tokens(dialect))
+    head = next(((a, b) for a, b in pairs if a[0] in ("INTO", "OVERWRITE")), None)
+    return verb + " TABLE" if head and head[1][0] == "TABLE" else verb
+
+
 def _insert_lines(node, dialect, width, anchor):
     guard_args(node, _INSERT_OK)
     this = node.this
@@ -129,7 +143,11 @@ def _insert_lines(node, dialect, width, anchor):
         table, cols = this.this, this.expressions
     else:
         table, cols = this, []
-    lines = [_verb_line("INSERT INTO", anchor, Seg(render_expr(table, dialect)))]
+    target = render_expr(table, dialect)
+    if table.args.get("partition") is not None:
+        # The house space before a keyword's paren, as `PARTITIONED BY (` has.
+        target = target.replace(" PARTITION(", " PARTITION (", 1)
+    lines = [_verb_line(_insert_verb(node, dialect), anchor, Seg(target))]
     if cols:
         lines += _paren_list([render_expr(c, dialect) for c in cols], anchor, close_own_line=False)
     # `INSERT INTO t DEFAULT VALUES`: one row, every column its default. There

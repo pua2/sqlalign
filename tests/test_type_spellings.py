@@ -42,20 +42,20 @@ def test_a_type_with_a_trailing_clause_is_just_the_type():
     assert sorted(spellings.values()) == ["int", "null", "timestamp with time zone"]
 
 
-def test_a_type_spelt_two_ways_is_not_guessed():
-    """`int` and `integer` are one node; which was which cannot be told, so the
-    statement is cased from its source rather than laid out with a swap."""
+def test_a_type_spelt_two_ways_keeps_each_spelling():
+    """`int` and `integer` are one kind, so the statement-wide map offers
+    neither; each DataType carries its own spelling from the layout parse, so
+    the statement is laid out with both kept (#187). Before, it was cased."""
     sql = "create table t (a int, b integer);\n"
     assert type_spellings(sql, "postgres") == {}
     result = format_sql(sql, "postgres")
-    assert result.text == "CREATE TABLE t (a INT, b INTEGER);\n"
-    assert result.outcomes == ("cased",)
+    assert result.text == "CREATE TABLE t (\n    a INT\n  , b INTEGER\n);\n"
+    assert result.outcomes == ("formatted",)
 
 
 @pytest.mark.parametrize(("setting", "expected", "outcome"), [
-    # Both spellings in one statement: which node was which cannot be told, so
-    # under "preserve" the statement is cased from its source, both kept.
-    ("preserve", "CAST(a AS DECIMAL(5,2)), b::NUMERIC", "cased"),
+    # Both spellings in one statement: each node keeps its own (#187).
+    ("preserve", "CAST(a AS DECIMAL(5, 2))\n     , b::NUMERIC", "formatted"),
     ("NUMERIC", "CAST(a AS NUMERIC(5, 2))\n     , b::NUMERIC", "formatted"),
     ("DECIMAL", "CAST(a AS DECIMAL(5, 2))\n     , b::DECIMAL", "formatted"),
 ])

@@ -111,7 +111,6 @@ def type_spellings(sql: str, dialect: str) -> dict[exp.DataType.Type, str]:
     telling which node was which, so the generator's spelling stands and the
     token census decides what happens to it.
     """
-    from sqlglot.parser import Parser
 
     try:
         tokens = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class().tokenize(sql)
@@ -127,34 +126,46 @@ def type_spellings(sql: str, dialect: str) -> dict[exp.DataType.Type, str]:
 
     i = 0
     while i < len(tokens):
-        token = tokens[i]
-        if (token.token_type is TokenType.IDENTIFIER and sql[token.start] == "["
-                and i and tokens[i - 1].token_type in _BRACKET_TYPE_AFTER):
-            # SSMS writes types bracketed, `[id] [int]`: an identifier to the
-            # tokenizer, a type to the parser. Only in type position (after a
-            # column name or `AS`), so a column named `[date]` is not one.
-            kind = _cast_type(token.text, dialect)
-            if kind not in (None, exp.DataType.Type.USERDEFINED):
-                note(kind, sql[token.start:token.end + 1])
+        found_at = type_spelling_at(sql, tokens, i, dialect)
+        if found_at is None:
             i += 1
             continue
-        if token.token_type not in Parser.TYPE_TOKENS:
-            i += 1
-            continue
-        last = i
-        while (last + 1 < len(tokens) and last + 1 - i < _TYPE_WORDS_MAX
-               and sql[tokens[last].end + 1:tokens[last + 1].start].isspace()
-               and tokens[last + 1].text.upper() in _TYPE_CONTINUATION):
-            last += 1
-        for end in range(last, i - 1, -1):
-            text = " ".join(sql[token.start:tokens[end].end + 1].split())
-            kind = _cast_type(text, dialect)
-            if kind is not None:
-                note(kind, text)
-                i = end
-                break
-        i += 1
+        kind, text, end = found_at
+        note(kind, text)
+        i = end + 1
     return {kind: text for kind, text in found.items() if kind not in ambiguous}
+
+
+def type_spelling_at(sql, tokens, i, dialect):
+    """`(kind, spelling, last token index)` for a type that starts at token `i`
+    of `sql`, or None when none does. The one reading of a type's spelling:
+    `type_spellings` takes it across a statement, and the layout parse stamps
+    each DataType with its own (`casing._WrittenTypesMixin`)."""
+    from sqlglot.parser import Parser
+
+    token = tokens[i]
+    if (token.token_type is TokenType.IDENTIFIER and sql[token.start] == "["
+            and i and tokens[i - 1].token_type in _BRACKET_TYPE_AFTER):
+        # SSMS writes types bracketed, `[id] [int]`: an identifier to the
+        # tokenizer, a type to the parser. Only in type position (after a
+        # column name or `AS`), so a column named `[date]` is not one.
+        kind = _cast_type(token.text, dialect)
+        if kind in (None, exp.DataType.Type.USERDEFINED):
+            return None
+        return kind, sql[token.start:token.end + 1], i
+    if token.token_type not in Parser.TYPE_TOKENS:
+        return None
+    last = i
+    while (last + 1 < len(tokens) and last + 1 - i < _TYPE_WORDS_MAX
+           and sql[tokens[last].end + 1:tokens[last + 1].start].isspace()
+           and tokens[last + 1].text.upper() in _TYPE_CONTINUATION):
+        last += 1
+    for end in range(last, i - 1, -1):
+        text = " ".join(sql[token.start:tokens[end].end + 1].split())
+        kind = _cast_type(text, dialect)
+        if kind is not None:
+            return kind, text, end
+    return None
 
 
 # Every token type that is a string literal of some kind.

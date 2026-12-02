@@ -38,24 +38,25 @@ def _proc(inner: str) -> str:
 
 
 def test_a_respelling_inside_a_body_is_caught():
-    """`now()` renders as `CURRENT_TIMESTAMP`: one tree, so the structural check
-    cannot see it, and before this the body was exempt from the census too."""
-    result = format_sql(_proc("insert into t select now();"), "postgres")
+    """`char_length(a)` renders as `LENGTH(a)`: one tree, so the structural check
+    cannot see it, and before this the body was exempt from the census too.
+    (`now()` was the example until #199 made it print as written.)"""
+    result = format_sql(_proc("insert into t select char_length(a) from s;"), "postgres")
     assert [d.reason for d in result.declines] == [RESPELT]
-    assert result.text == _proc("insert into t select now();")
+    assert result.text == _proc("insert into t select char_length(a) from s;")
 
 
 def test_the_same_respelling_outside_a_body_is_recovered_instead():
     """The contrast that shows the body is the gap, not the construct.
 
-    At the top level the same `now()` is caught and then cased from its own
+    At the top level the same `char_length(a)` is caught and then cased from its own
     source, so it formats and keeps its spelling. Inside a body it can only be
     caught -- casing a procedure from source would cost every clause in it the
     layout, for the sake of one.
     """
-    result = format_sql("select now();", "postgres")
+    result = format_sql("select char_length(a) from s;", "postgres")
     assert not result.declines, [d.reason for d in result.declines]
-    assert result.text.strip() == "SELECT NOW();", result.text
+    assert result.text.strip() == "SELECT CHAR_LENGTH(a) FROM s;", result.text
     assert "CURRENT_TIMESTAMP" not in result.text, "the respelling came back"
 
 
@@ -111,6 +112,6 @@ def test_a_body_is_not_cased_from_source_when_it_respells():
     """The 1.3 fallback cases a respelt statement from its source. A procedure is
     excluded: one clause respelling would cost every other clause in the body its
     layout, which is worse than passing the statement through."""
-    source = _proc("insert into t select now();")
+    source = _proc("insert into t select char_length(a) from s;")
     result = format_sql(source, "postgres")
     assert result.text == source, "the body was cased from source instead of passed through"

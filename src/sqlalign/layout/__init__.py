@@ -15,12 +15,13 @@ since Union et al. are not Select subclasses.
 ddl.py and dml.py) live here because declining is the contract every layout
 module is written against, not a detail of any one of them.
 """
+import functools
 import re
 
 import sqlglot
 from sqlglot import exp
 
-from sqlalign.casing import active_style, render_expr
+from sqlalign.casing import active_style, render_expr, source_sql
 from sqlalign.commas import COMMA_KIND
 from sqlalign.ir import Line, Seg, comment_seg, is_line_comment
 
@@ -60,6 +61,32 @@ def _is_verbatim(node: exp.Expression) -> bool:
     rest = node.args.get("expression")      # the unparsed remainder: a str or a Literal
     rest = rest.this if isinstance(rest, exp.Expression) else rest
     return word == "ALTER" and bool(_OWNER_TO.search(str(rest or "")))
+
+
+@functools.cache
+def _tokens_of(sql: str, dialect: str) -> tuple[tuple[str, str], ...]:
+    try:
+        tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+    except sqlglot.errors.TokenError:
+        return ()
+    return tuple((t.token_type.name, t.text.upper()) for t in tokens)
+
+
+def source_tokens(dialect: str) -> tuple[tuple[str, str], ...]:
+    """The statement being rendered as `(token type, uppercase text)` pairs:
+    where the tree has lost which of two spellings was written (`TOP` or
+    `LIMIT`, `MINUS` or `EXCEPT`), the source still says."""
+    return _tokens_of(source_sql() or "", dialect)
+
+
+def limit_as_top(dialect: str) -> bool:
+    """Whether the row limit is spelled `SELECT TOP n` rather than a trailing
+    LIMIT: always in T-SQL, which has no LIMIT; in Snowflake when the statement
+    writes TOP (one node either way). A statement writing both gets TOP for
+    every limit, and the token census falls it back to cased."""
+    if dialect == "tsql":
+        return True
+    return dialect == "snowflake" and any(kind == "TOP" for kind, _ in source_tokens(dialect))
 
 
 def guard_args(node: exp.Expression, allowed: set[str], label: str | None = None) -> None:

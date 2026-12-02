@@ -16,5 +16,6 @@ WHERE created_at > DATEADD(HOUR, -1, CURRENT_TIMESTAMP)
 UPDATE events
 SET note = $$it's done$$
 WHERE id = 1; // one-off fix
+
 DELETE FROM events
 WHERE created_at < DATEADD(DAY, -90, CURRENT_DATE);

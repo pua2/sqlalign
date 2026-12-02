@@ -68,12 +68,56 @@ def _create_lines(node, dialect, width, anchor):
         return _create_table_lines(node, dialect, width, anchor)
     if kind == "PROCEDURE" and dialect == "tsql":
         return _create_procedure_lines(node, dialect, width, anchor)
+    if kind == "FUNCTION" and dialect == "databricks":
+        return _databricks_function_lines(node, dialect, anchor)
     if kind == "SCHEMA":
         return _one_line(node, dialect, anchor)
     raise Unsupported(f"CREATE {kind}")
 
 
 _PROCEDURE_OK = {"this", "kind", "expression", "begin", "replace", "properties"}
+
+_FUNCTION_OK = {"this", "kind", "expression", "replace", "properties"}
+# The header clauses a Databricks function is laid out with, one per line.
+_FUNCTION_PROPS = (exp.ReturnsProperty, exp.SchemaCommentProperty, exp.LanguageProperty)
+
+
+def _databricks_function_lines(node, dialect, anchor):
+    """Databricks `CREATE [OR REPLACE] FUNCTION f(args)`, its header clauses
+    one per line in the order written, then the body: `RETURN expr` for a SQL
+    function, or `AS $$ ... $$` for a Python one.
+
+    A `$$` body is copied from the source byte for byte: sqlglot's own
+    rendering of it drops the body's newlines, which are Python's syntax."""
+    guard_args(node, _FUNCTION_OK, "CREATE FUNCTION")
+    head = "CREATE " + ("OR REPLACE " if node.args.get("replace") else "")
+    lines = [Line(anchor, [Seg(head + "FUNCTION " + render_expr(node.this, dialect))])]
+    for prop in _properties(node):
+        if not isinstance(prop, _FUNCTION_PROPS):
+            raise Unsupported(f"CREATE FUNCTION property: {type(prop).__name__}")
+        lines.append(Line(anchor, [Seg(render_expr(prop, dialect))]))
+    body = node.expression
+    if isinstance(body, exp.Return):
+        lines.append(Line(anchor, [Seg("RETURN " + render_expr(body.this, dialect))]))
+    elif isinstance(body, exp.Heredoc):
+        lines.append(Line(anchor, [Seg("AS " + _dollar_body_source(dialect))]))
+    else:
+        raise Unsupported("CREATE FUNCTION body")
+    return lines
+
+
+def _dollar_body_source(dialect):
+    """The statement's `$$ ... $$` region exactly as written."""
+    from sqlalign.splitter import _region_end
+
+    text, rules = source_sql() or "", scan_rules(dialect)
+    i = 0
+    while i < len(text):
+        end = _region_end(text, i, rules)
+        if end is not None and text.startswith("$$", i):
+            return text[i:end]
+        i = i + 1 if end is None else end
+    raise Unsupported("CREATE FUNCTION: no $$ body in the source")
 
 
 def _create_procedure_lines(node, dialect, width, anchor):

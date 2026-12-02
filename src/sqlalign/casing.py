@@ -144,7 +144,8 @@ class _HouseCastMixin:
         # never written.
         kind = expression.this
         sql = super().datatype_sql(expression)
-        written = written_type(kind)
+        # The node's own spelling (#187), else the statement's one spelling.
+        written = expression.meta.get("sqlalign_written") or written_type(kind)
         if written is not None:
             bare = super().datatype_sql(exp.DataType(this=kind))
             # A parameter goes after the name (`character varying(10)`), except
@@ -241,12 +242,67 @@ class _HouseCastMixin:
         return sep
 
 
+# Every name sqlglot reads as `CurrentTimestamp` in some supported dialect.
+_CURRENT_TIME_NAMES = frozenset({"CURRENT_TIMESTAMP", "NOW", "GETDATE", "SYSTIMESTAMP",
+                                 "LOCALTIMESTAMP", "SYSDATETIME"})
+
+
+# A name after these is a table or column (`INSERT INTO now (a)`, `t.now`),
+# even with a `(` after it.
+_NAME_BEFORE = frozenset({TokenType.INTO, TokenType.TABLE, TokenType.DOT})
+
+
+@cache
+def _written_current_time(sql: str, dialect: str) -> str | None:
+    """The one way `sql` spells the current timestamp (`NOW()`, `GETDATE()`,
+    `CURRENT_TIMESTAMP`), or None when it writes none or more than one.
+
+    A name counts as a call only when `(` follows it, and not when it is quoted
+    or follows INTO, TABLE or a dot; a bare word counts only for the keyword
+    forms. So a table or column named `now` is not a spelling."""
+    tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+    spellings = set()
+    for i, token in enumerate(tokens):
+        name = token.text.upper()
+        if name not in _CURRENT_TIME_NAMES:
+            continue
+        call = (i + 1 < len(tokens) and tokens[i + 1].token_type is TokenType.L_PAREN
+                and token.token_type is not TokenType.IDENTIFIER
+                and not (i and tokens[i - 1].token_type in _NAME_BEFORE))
+        if call or token.token_type in (TokenType.CURRENT_TIMESTAMP, TokenType.LOCALTIMESTAMP):
+            spellings.add(name + ("()" if call else ""))
+    return spellings.pop() if len(spellings) == 1 else None
+
+
+def _current_time_as_written(generator_cls):
+    """A `TRANSFORMS` entry for `CurrentTimestamp`, one node for `NOW()`,
+    `GETDATE()`, `SYSTIMESTAMP()`, `CURRENT_TIMESTAMP` with or without `()`, and
+    more. Each generator prints its own choice (Postgres `CURRENT_TIMESTAMP`,
+    T-SQL `GETDATE()`); this prints the statement's own spelling when it has
+    exactly one. Otherwise the generator's stands and the census decides."""
+    original = generator_cls.TRANSFORMS.get(exp.CurrentTimestamp)
+
+    def transform(self, expression):
+        if not expression.args.get("this") and not expression.args.get("sysdate"):
+            written = _written_current_time(source_sql() or "", self.DIALECT)
+            if written is not None:
+                return written
+        return original(self, expression) if original else self.function_fallback_sql(expression)
+    return transform
+
+
 class _HousePostgresGenerator(_HouseCastMixin, Postgres.Generator):
     DIALECT = "postgres"
+    TRANSFORMS: ClassVar[dict] = {
+        **Postgres.Generator.TRANSFORMS,
+        exp.CurrentTimestamp: _current_time_as_written(Postgres.Generator)}
 
 
 class _HouseRedshiftGenerator(_HouseCastMixin, Redshift.Generator):
     DIALECT = "redshift"
+    TRANSFORMS: ClassVar[dict] = {
+        **Redshift.Generator.TRANSFORMS,
+        exp.CurrentTimestamp: _current_time_as_written(Redshift.Generator)}
 
 
 @cache
@@ -268,22 +324,6 @@ def _bare_interval_numbers(sql: str, dialect: str) -> frozenset[str]:
              if a.token_type is TokenType.INTERVAL]
     numbers = {text for kind, text in after if kind is TokenType.NUMBER}
     return frozenset(numbers - {text for kind, text in after if kind is TokenType.STRING})
-
-
-def _current_timestamp_as_written(generator_cls):
-    """A `TRANSFORMS` entry for `CURRENT_TIMESTAMP`, which parses to one node
-    with or without `()`. Snowflake's and Databricks's generators print the call
-    form; this prints the bare form unless the statement writes the call.
-    A statement writing both forms gets the call form and falls back to cased."""
-    original = generator_cls.TRANSFORMS.get(exp.CurrentTimestamp)
-
-    def transform(self, expression):
-        if (not expression.args.get("this") and not expression.args.get("sysdate")
-                and not _writes_call(source_sql() or "", self.DIALECT,
-                                     TokenType.CURRENT_TIMESTAMP)):
-            return "CURRENT_TIMESTAMP"
-        return original(self, expression) if original else self.function_fallback_sql(expression)
-    return transform
 
 
 class _HouseQuotesMixin:
@@ -319,7 +359,7 @@ class _HouseSnowflakeGenerator(_HouseCurrentDateMixin, _HouseQuotesMixin, _House
     DIALECT = "snowflake"
     TRANSFORMS: ClassVar[dict] = {
         **Snowflake.Generator.TRANSFORMS,
-        exp.CurrentTimestamp: _current_timestamp_as_written(Snowflake.Generator)}
+        exp.CurrentTimestamp: _current_time_as_written(Snowflake.Generator)}
 
 
 class _HouseDatabricksGenerator(_HouseCurrentDateMixin, _HouseQuotesMixin, _HouseCastMixin,
@@ -327,7 +367,7 @@ class _HouseDatabricksGenerator(_HouseCurrentDateMixin, _HouseQuotesMixin, _Hous
     DIALECT = "databricks"
     TRANSFORMS: ClassVar[dict] = {
         **Databricks.Generator.TRANSFORMS,
-        exp.CurrentTimestamp: _current_timestamp_as_written(Databricks.Generator)}
+        exp.CurrentTimestamp: _current_time_as_written(Databricks.Generator)}
 
     def interval_sql(self, expression: exp.Interval) -> str:
         """`INTERVAL 1 HOUR` as written: the parser stores every interval number
@@ -350,6 +390,9 @@ class _HouseTSQLGenerator(_HouseCastMixin, TSQL.Generator):
     """
 
     DIALECT = "tsql"
+    TRANSFORMS: ClassVar[dict] = {
+        **TSQL.Generator.TRANSFORMS,
+        exp.CurrentTimestamp: _current_time_as_written(TSQL.Generator)}
 
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
         return TSQL.Generator.cast_sql(self, expression, safe_prefix=safe_prefix)
@@ -389,15 +432,48 @@ def _house_date_trunc(args):
     return exp.Anonymous(this="DATE_TRUNC", expressions=list(args))
 
 
-class _HousePostgresParser(Postgres.Parser):
+class _WrittenTypesMixin:
+    """Stamps each DataType the layout parse builds with its own spelling.
+
+    `type_spellings` maps a type to one spelling per statement, which cannot
+    serve `decimal` and `numeric` in one table: one kind, two spellings, so
+    neither was offered and the statement fell back to cased (#187). Each
+    node now carries the spelling that starts at its first token, read by the
+    same `spelling.type_spelling_at`; `datatype_sql` prefers it."""
+
+    DIALECT_NAME = ""          # the stock dialect `_cast_type` checks against
+
+    def _parse_types(self, *args, **kwargs):
+        from sqlalign.spelling import type_spelling_at
+
+        start = self._index
+        node = super()._parse_types(*args, **kwargs)
+        if isinstance(node, exp.DataType) and start < len(self._tokens):
+            found = type_spelling_at(self.sql, self._tokens, start, self.DIALECT_NAME)
+            # The spelling names the type its first token starts, which for
+            # `int[]` is the element, not the ARRAY around it: stamp the node
+            # of that kind, walking into the element types.
+            target = node
+            while found is not None and target is not None and target.this != found[0]:
+                inner = target.expressions[0] if target.expressions else None
+                target = inner if isinstance(inner, exp.DataType) else None
+            if found is not None and target is not None:
+                target.meta["sqlalign_written"] = found[1]
+        return node
+
+
+class _HousePostgresParser(_WrittenTypesMixin, Postgres.Parser):
+    DIALECT_NAME = "postgres"
     FUNCTIONS: ClassVar[dict] = {**Postgres.Parser.FUNCTIONS, "DATE_TRUNC": _house_date_trunc}
 
 
-class _HouseRedshiftParser(Redshift.Parser):
+class _HouseRedshiftParser(_WrittenTypesMixin, Redshift.Parser):
+    DIALECT_NAME = "redshift"
     FUNCTIONS: ClassVar[dict] = {**Redshift.Parser.FUNCTIONS, "DATE_TRUNC": _house_date_trunc}
 
 
-class _HouseSnowflakeParser(Snowflake.Parser):
+class _HouseSnowflakeParser(_WrittenTypesMixin, Snowflake.Parser):
+    DIALECT_NAME = "snowflake"
     FUNCTIONS: ClassVar[dict] = {**Snowflake.Parser.FUNCTIONS, "DATE_TRUNC": _house_date_trunc}
     # The stock parser writes Snowflake's default `(38, 0)` into a bare
     # NUMERIC/DECIMAL, a parameter the author never wrote. The comparison
@@ -412,7 +488,8 @@ def _house_date_sub(args):
     return exp.Anonymous(this="DATE_SUB", expressions=list(args))
 
 
-class _HouseDatabricksParser(Databricks.Parser):
+class _HouseDatabricksParser(_WrittenTypesMixin, Databricks.Parser):
+    DIALECT_NAME = "databricks"
     FUNCTIONS: ClassVar[dict] = {**Databricks.Parser.FUNCTIONS, "DATE_TRUNC": _house_date_trunc,
                                  "DATE_SUB": _house_date_sub}
 
@@ -433,14 +510,21 @@ class _HouseRedshiftParseDialect(Redshift):
     Parser = _HouseRedshiftParser
 
 
+class _HouseTSQLParser(_WrittenTypesMixin, TSQL.Parser):
+    DIALECT_NAME = "tsql"
+
+
+class _HouseTSQLParseDialect(TSQL):
+    Parser = _HouseTSQLParser
+
+
 # dialect name (lowercase) -> house Dialect class carrying parse-time overrides
 _HOUSE_PARSE_DIALECTS = {
     "postgres": _HousePostgresParseDialect,
     "redshift": _HouseRedshiftParseDialect,
     "snowflake": _HouseSnowflakeParseDialect,
     "databricks": _HouseDatabricksParseDialect,
-    # T-SQL has no DATE_TRUNC, so it needs no parse-time override: the stock
-    # dialect is used, which parse_dialect falls back to for any unlisted name.
+    "tsql": _HouseTSQLParseDialect,
 }
 
 

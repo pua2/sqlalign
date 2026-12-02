@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.5 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.6 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -503,10 +503,9 @@ and <code>DATE_TRUNC('month', …)</code> keeps the unit's case.</p>
 <h3 id="what-snowflake-declines">What Snowflake declines<a class="anchor" href="#what-snowflake-declines" aria-label="Link to this section">#</a></h3>
 <p>Each of these is left as written, cased only or untouched, never rewritten:</p>
 <ul>
-<li><strong><code>SELECT TOP n</code>, <code>FETCH NEXT … ROWS</code>, <code>MINUS</code>:</strong> cased only. <code>LIMIT</code>,
-<code>OFFSET</code> and <code>EXCEPT</code> are laid out.</li>
-<li><strong><code>x NOT IN (subquery)</code>:</strong> cased only. sqlglot reads it as <code>x &lt;&gt; ALL (…)</code>,
-which matches Snowflake's own semantics, and the layout keeps what you wrote.</li>
+<li><strong>A statement that writes both <code>TOP</code> and <code>LIMIT</code>:</strong> cased only. Each alone
+is laid out as written, as are <code>MINUS</code>, <code>OFFSET … ROWS FETCH NEXT …</code> and
+<code>x NOT IN (subquery)</code> (which sqlglot reads as <code>x &lt;&gt; ALL (…)</code>).</li>
 <li><strong>Semi-structured paths (<code>payload:user.name::string</code>) with <code>LATERAL FLATTEN</code>:</strong>
 passed through. sqlglot cannot round-trip them yet.</li>
 <li><strong><code>CREATE … CLONE</code> and <code>CREATE TRANSIENT TABLE</code>:</strong> passed through.</li>
@@ -553,19 +552,20 @@ WHERE o.created_at &gt; CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
   AND o.status RLIKE '^(open|paid)$'
 QUALIFY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY o.total DESC) = 1;
 </code></pre>
-<p>A <code>$$ … $$</code> Python function body is kept whole: the file is not split at its
-<code>;</code>, and keyword casing does not reach inside it. The <code>CREATE FUNCTION</code> itself
-is passed through as written (see below).</p>
+<p><code>LATERAL VIEW</code> rows take a line each after the <code>FROM</code> block, and <code>INSERT OVERWRITE TABLE t PARTITION (…)</code> is laid out like <code>INSERT INTO</code>. <code>CREATE FUNCTION</code> puts <code>RETURNS</code>, <code>COMMENT</code> and <code>LANGUAGE</code> on lines of their own; a
+Python <code>$$ … $$</code> body is copied byte for byte, and keyword casing does not
+reach inside it.</p>
 <h3 id="what-databricks-declines">What Databricks declines<a class="anchor" href="#what-databricks-declines" aria-label="Link to this section">#</a></h3>
 <p>Each of these is left as written, cased only or untouched, never rewritten:</p>
 <ul>
 <li><strong><code>NOT RLIKE</code> and <code>named_struct</code>/<code>array</code>/<code>map</code> literals:</strong> cased only.</li>
-<li><strong><code>LATERAL VIEW explode(...)</code>, <code>INSERT OVERWRITE</code>, <code>OPTIMIZE … ZORDER BY</code>:</strong>
-passed through.</li>
+<li><strong><code>OPTIMIZE … ZORDER BY</code>, a comment on a <code>LATERAL VIEW</code> line:</strong> passed
+through.</li>
 <li><strong><code>CREATE TABLE … OPTIONS (...)</code>, <code>STORED AS</code>, two <code>TBLPROPERTIES</code> clauses:</strong>
 passed through or cased only.</li>
-<li><strong><code>CREATE FUNCTION</code></strong>, Python (<code>AS $$ … $$</code>) and SQL (<code>RETURN …</code>) alike:
-passed through.</li>
+<li><strong>A function clause other than <code>RETURNS</code>, <code>COMMENT</code> and <code>LANGUAGE</code></strong>
+(<code>DETERMINISTIC</code>, …), or a Python body with an apostrophe in it (sqlglot
+cannot tokenize it): passed through.</li>
 </ul>
 <h2 id="sql-server-t-sql">SQL Server (T-SQL)<a class="anchor" href="#sql-server-t-sql" aria-label="Link to this section">#</a></h2>
 <p><code>--dialect tsql</code> covers ordinary queries and DDL, plus three T-SQL specifics:
