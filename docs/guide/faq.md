@@ -383,7 +383,7 @@ Three honest caveats on the guarantee:
 
 1. **It is a within-dialect guarantee.** The AST net cannot detect output that is
    valid to sqlglot but invalid to your engine, because the round trip never
-   leaves sqlglot's grammar. That is why only three audited dialects are offered —
+   leaves sqlglot's grammar. That is why only five audited dialects are offered —
    see [Dialects](dialects.md#adding-a-dialect-is-more-than-registering-a-parser).
 2. **Comments are compared separately, because they are not in the AST.** sqlglot
    hangs a comment off the token it precedes rather than putting it in the tree,

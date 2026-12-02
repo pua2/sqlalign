@@ -20,7 +20,7 @@ inputs:
     default: "."
   version:
     description: >-
-      Version to install, e.g. 1.1.0. Defaults to the latest release. Pin it if
+      Version to install, e.g. 1.5.0. Defaults to the latest release. Pin it if
       you want a style change to arrive when you choose rather than when it
       ships.
     required: false

@@ -599,7 +599,7 @@ formatter route does not.</p>
 plugin rather than looking for a marketplace listing — Settings → Tools → File
 Watchers → <code>+</code> → <code>&lt;custom&gt;</code>:</p>
 <p>If your projects target different engines, put <code>dialect = &quot;redshift&quot;</code> (or
-<code>postgres</code>, <code>tsql</code>) in each one's <code>.sqlalign.toml</code> — the watcher then needs no
+<code>postgres</code>, <code>snowflake</code>, <code>databricks</code>, <code>tsql</code>) in each one's <code>.sqlalign.toml</code> — the watcher then needs no
 <code>--dialect</code> and is right in every project.</p>
 <table>
 <thead>
@@ -638,7 +638,7 @@ the no-maintenance route:</p>
 <pre><code class="language-yaml"># .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.1.0
+    rev: v1.5.0
     hooks:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
@@ -648,7 +648,7 @@ formatter. <code>sqlalign-check</code> only reports, which is what a repository 
 own wants.</p>
 <p>For CI there is a published action, which defaults to <code>--check</code> because an
 action that silently reformats a checkout is not what a gate is for:</p>
-<pre><code class="language-yaml">- uses: pua2/sqlalign@v1.1.0
+<pre><code class="language-yaml">- uses: pua2/sqlalign@v1.5.0
   # with:
   #   args: --diff          # show the change, not just the file names
   #   paths: models/
