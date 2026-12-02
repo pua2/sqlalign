@@ -32,7 +32,7 @@ HOUSE_ALIGN_TARGETS = ALL_ALIGN_TARGETS - {"table_names"}
 # `Limit` node Postgres uses, the layout emits `LIMIT`, and sqlglot reads that
 # back as T-SQL too, so the comparison passes and SQL Server rejects the
 # result. Adding a dialect means auditing every keyword the handlers emit.
-SUPPORTED_DIALECTS = frozenset({"postgres", "redshift", "tsql"})
+SUPPORTED_DIALECTS = frozenset({"databricks", "postgres", "redshift", "snowflake", "tsql"})
 
 
 @dataclass(frozen=True)

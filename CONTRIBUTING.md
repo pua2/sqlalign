@@ -7,7 +7,7 @@ are not obvious from the code, and that will otherwise cost you an afternoon.
 
 ```sh
 uv sync                 # Python 3.10+
-uv run pytest -q        # ~4,000 tests, about a minute
+uv run pytest -q        # ~5,000 tests, about a minute
 uv run ruff check .
 ```
 

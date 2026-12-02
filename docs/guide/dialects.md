@@ -1,10 +1,12 @@
 # Dialects
 
-sqlalign parses and prints three dialects. Pick one with `--dialect`:
+sqlalign parses and prints five dialects. Pick one with `--dialect`:
 
 ```sh
 sqlalign query.sql                      # postgres (the default)
 sqlalign --dialect redshift ddl.sql
+sqlalign --dialect snowflake model.sql
+sqlalign --dialect databricks notebook.sql
 sqlalign --dialect tsql report.sql
 ```
 
@@ -12,6 +14,8 @@ sqlalign --dialect tsql report.sql
 |---|---|---|
 | Postgres | `--dialect postgres` (default) | Postgres SQL, including `$$`-quoted plpgsql function and procedure bodies |
 | Redshift | `--dialect redshift` | Redshift SQL: `ENCODE`, `DISTSTYLE`/`DISTKEY`/`SORTKEY`, `LISTAGG … WITHIN GROUP`, plpgsql stored procedures |
+| Snowflake | `--dialect snowflake` | Snowflake SQL: `QUALIFY`, `//` comments, `$$` strings, `MERGE`, `DATEADD`, `CREATE OR REPLACE` |
+| Databricks | `--dialect databricks` | Databricks SQL: backticks, `"..."` strings, `USING delta`/`PARTITIONED BY`/`TBLPROPERTIES`, `GROUP BY ALL`, `MERGE … UPDATE SET *` |
 | SQL Server | `--dialect tsql` | T-SQL: `TOP`, `[bracketed]` identifiers, `@variables`, `AS BEGIN … END` procedures, `GO` batches |
 
 Three things to know before you read the per-dialect sections:
@@ -43,18 +47,18 @@ That is not sniffing. It is the author naming the engine in a file their team
 reviews, which is more explicit than a flag typed into an editor's tool settings
 and never looked at again.
 
-**A dialect outside the three is refused, not attempted.** The CLI rejects the
+**A dialect outside these five is refused, not attempted.** The CLI rejects the
 argument outright:
 
 ```console
 $ sqlalign --dialect mysql q.sql
-sqlalign: error: argument --dialect: invalid choice: 'mysql' (choose from postgres, redshift, tsql)
+sqlalign: error: argument --dialect: invalid choice: 'mysql' (choose from databricks, postgres, redshift, snowflake, tsql)
 ```
 
 and the Python API raises rather than producing output:
 
 ```console
-ValueError: unsupported dialect 'snowflake'; sqlalign supports postgres, redshift, tsql
+ValueError: unsupported dialect 'oracle'; sqlalign supports databricks, postgres, redshift, snowflake, tsql
 ```
 
 The reason that refusal is loud, rather than a best-effort attempt, is the
@@ -63,7 +67,7 @@ subject of the last section on this page.
 ## Postgres
 
 The default, and the dialect the style was designed against. Twenty-four of the
-twenty-nine golden fixtures are Postgres: selects, joins, `WHERE` with
+thirty-three golden fixtures are Postgres: selects, joins, `WHERE` with
 `AND`/`OR`/`IN`/`BETWEEN`/`LIKE`, aggregates, CTEs, subqueries, `CASE`, window
 functions, set operations, `INSERT`/`UPDATE`/`DELETE`/`MERGE`, nested expressions
 and comments, `CREATE TABLE`, CTAS, views and materialized views, `CREATE
@@ -227,10 +231,10 @@ over only the lines that carry `NOT NULL`, and the `ENCODE` column pads over onl
 the lines that carry `ENCODE`, so a row with no nullability constraint does not
 drag the encoding column right.
 
-One type spelling changes under Redshift that does not under Postgres: `int`
-renders as `INTEGER`, because sqlglot's Redshift generator prints the long form.
-The two are the same type. `DECIMAL` renders as `NUMERIC` here as it does under
-Postgres, and `--decimal-style DECIMAL` brings it back.
+Type names print as you wrote them, as they do under every dialect: `int`
+stays `INT` although sqlglot's Redshift generator prints `INTEGER`, and
+`decimal` stays `DECIMAL`. `--decimal-style NUMERIC` or `DECIMAL` makes the
+`DECIMAL`/`NUMERIC` pair uniform if you want one spelling.
 
 `LISTAGG(…) WITHIN GROUP (ORDER BY …)` formats, with a space before the keyword's
 paren, the same family as `OVER (`:
@@ -295,11 +299,130 @@ avoided.
 | Python/Perl UDFs (`LANGUAGE plpythonu`) | `unsupported construct, passed through` — the body is not SQL |
 | `TEXT` in a type position | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted` |
 
+## Snowflake
+
+Use `--dialect snowflake`. `QUALIFY` gets a clause line of its own, after
+`WHERE`, as Snowflake evaluates it:
+
+```console
+$ sqlalign --stdout --dialect snowflake top_order.sql
+SELECT o.order_id
+     , c.name
+     , o.total
+FROM orders         o
+LEFT JOIN customers c ON c.id = o.customer_id
+WHERE o.status IN ('open', 'paid')
+  AND o.total   > 100
+QUALIFY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY o.total DESC) = 1;
+```
+
+`//` is a line comment, the same as `--`, and `$$...$$` is a string, kept in
+the quotes you wrote. A `$$` string is never laid out as a body, and keyword
+casing does not reach inside it:
+
+```console
+$ sqlalign --stdout --dialect snowflake events.sql
+CREATE TABLE IF NOT EXISTS events (
+    id         NUMBER(38, 0) NOT NULL
+  , payload    VARIANT
+  , note       VARCHAR(200)  DEFAULT $$n/a$$
+  , created_at TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()
+);
+
+SELECT id // the key
+     , note
+     , payload
+FROM events
+WHERE created_at > DATEADD(HOUR, -1, CURRENT_TIMESTAMP)
+  AND note   RLIKE '^[a-z]+$';
+```
+
+`CURRENT_DATE` and `CURRENT_TIMESTAMP` keep or drop their `()` as written, a
+bare `NUMERIC` stays bare (sqlglot would add Snowflake's default `(38, 0)`),
+and `DATE_TRUNC('month', …)` keeps the unit's case.
+
+### What Snowflake declines
+
+Each of these is left as written, cased only or untouched, never rewritten:
+
+- **`SELECT TOP n`, `FETCH NEXT … ROWS`, `MINUS`:** cased only. `LIMIT`,
+  `OFFSET` and `EXCEPT` are laid out.
+- **`x NOT IN (subquery)`:** cased only. sqlglot reads it as `x <> ALL (…)`,
+  which matches Snowflake's own semantics, and the layout keeps what you wrote.
+- **Semi-structured paths (`payload:user.name::string`) with `LATERAL FLATTEN`:**
+  passed through. sqlglot cannot round-trip them yet.
+- **`CREATE … CLONE` and `CREATE TRANSIENT TABLE`:** passed through.
+
+## Databricks
+
+Use `--dialect databricks`. Backtick names and `"..."` strings are kept as
+written, and the table attributes of a Delta table take a line each, in the
+order you wrote them:
+
+```console
+$ sqlalign --stdout --dialect databricks events.sql
+CREATE TABLE IF NOT EXISTS events (
+    id         BIGINT NOT NULL
+  , payload    STRING
+  , note       STRING COMMENT "free text"
+  , created_at TIMESTAMP
+)
+USING delta
+PARTITIONED BY (created_at)
+TBLPROPERTIES ('delta.appendOnly'='true');
+```
+
+`DATE_SUB` stays `DATE_SUB`, `INTERVAL 1 HOUR` keeps its unquoted number,
+`RLIKE` stays `RLIKE`, and `CURRENT_DATE()` and `CURRENT_TIMESTAMP()` keep their
+parentheses:
+
+```console
+$ sqlalign --stdout --dialect databricks recent.sql
+WITH events AS (
+  SELECT `user id`              AS user_id
+       , CAST(event_ts AS DATE) AS d
+  FROM main.app.events
+  WHERE event_ts >= DATE_SUB(CURRENT_DATE(), 30)
+)
+
+SELECT d
+     , COUNT(DISTINCT user_id) AS users
+FROM events
+GROUP BY ALL
+HAVING COUNT(*) > 10
+ORDER BY d;
+
+SELECT o.order_id
+     , c.name
+     , o.total
+FROM orders         o
+LEFT JOIN customers c ON c.id = o.customer_id
+WHERE o.created_at > CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
+  AND o.status RLIKE '^(open|paid)$'
+QUALIFY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY o.total DESC) = 1;
+```
+
+A `$$ … $$` Python function body is kept whole: the file is not split at its
+`;`, and keyword casing does not reach inside it. The `CREATE FUNCTION` itself
+is passed through as written (see below).
+
+### What Databricks declines
+
+Each of these is left as written, cased only or untouched, never rewritten:
+
+- **`NOT RLIKE` and `named_struct`/`array`/`map` literals:** cased only.
+- **`LATERAL VIEW explode(...)`, `INSERT OVERWRITE`, `OPTIMIZE … ZORDER BY`:**
+  passed through.
+- **`CREATE TABLE … OPTIONS (...)`, `STORED AS`, two `TBLPROPERTIES` clauses:**
+  passed through or cased only.
+- **`CREATE FUNCTION`**, Python (`AS $$ … $$`) and SQL (`RETURN …`) alike:
+  passed through.
+
 ## SQL Server (T-SQL)
 
 `--dialect tsql` covers ordinary queries and DDL, plus three T-SQL specifics:
 `TOP` with bracketed identifiers, `AS BEGIN … END` procedures, and `GO` batches.
-It is the newest and narrowest of the three — the declines below are longer than
+It is the narrowest of the five — the declines below are longer than
 the other dialects' for that reason.
 
 ### `TOP` and bracketed identifiers
@@ -334,26 +457,18 @@ below.
 ```console
 $ sqlalign --stdout --dialect tsql daily_revenue.sql
 CREATE TABLE daily_revenue (
-    report_id   INTEGER      NOT NULL
+    report_id   INT          NOT NULL
   , report_date DATE         NOT NULL
   , channel     NVARCHAR(50) NOT NULL
-  , revenue     NUMERIC(12, 2)
+  , revenue     DECIMAL(12, 2)
   , PRIMARY KEY (report_id)
 );
 ```
 
-Two spelling changes in that output are worth knowing about, because both are
-sqlglot parse-time collapses that sqlalign cannot undo:
-
-| You wrote | You get | Why it is safe |
-|---|---|---|
-| `int` | `INTEGER` | `INT` and `INTEGER` are the same type |
-| `decimal(12,2)` | `NUMERIC(12, 2)` | SQL Server treats `decimal` and `numeric` as synonyms |
-
-Under `--dialect tsql`, `--decimal-style DECIMAL` does **not** bring `DECIMAL`
-back — the T-SQL generator has already printed `NUMERIC` before the knob is
-consulted. `--neq-style` does work under T-SQL. If preserving the `DECIMAL`
-spelling matters to you, put those statements behind `-- sqlalign: skip`.
+Type names keep the spelling you wrote (`INT`, `DECIMAL`), though sqlglot's
+T-SQL generator would print `INTEGER` and `NUMERIC`; see [Type names keep your
+spelling](#type-names-keep-your-spelling) below for why that matters more under
+T-SQL than anywhere else.
 
 ### `BEGIN`/`END` procedures
 
@@ -488,7 +603,7 @@ control flow declines as a whole.
 
 ## Adding a dialect is more than registering a parser
 
-`SUPPORTED_DIALECTS` is a whitelist of three, and it is not the list of dialects
+`SUPPORTED_DIALECTS` is a whitelist of five, and it is not the list of dialects
 sqlglot can parse — sqlglot parses many more. It is the list whose *emitted
 keywords* have been audited against a real engine.
 
@@ -517,7 +632,7 @@ A passthrough would be the wrong response — an unsupported dialect is a caller
 error, not an unmodelled statement, so it fails where you can see it rather than
 silently mid-file.
 
-If you want a fourth dialect, the work is: audit every keyword the layout
+If you want a sixth dialect, the work is: audit every keyword the layout
 handlers emit against that engine's grammar, hunt for parse-time collapses whose
 two spellings are not synonyms (the `REAL`/`NTEXT` class), and add byte-exact
 golden fixtures pinning the result. Registering the parser is the easy part.

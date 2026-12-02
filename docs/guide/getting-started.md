@@ -698,7 +698,7 @@ sqlalign nope.sql
 - **Committing a team style:** [`configuration.md`](configuration.md) — config
   file discovery, presets, and precedence.
 - **What the output looks like, construct by construct:** [`style.md`](style.md).
-- **The style itself, in the repo:** `samples/queries.sql` is 29 hand-formatted
+- **The style itself, in the repo:** `samples/queries.sql` is 33 hand-formatted
   goldens that the test suite asserts byte-for-byte. It is the executable spec.
 - **Positioning, presets and the honest comparison against other formatters:**
   the [README](../../README.md).

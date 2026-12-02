@@ -72,12 +72,27 @@ COMBO_IDS = [f"align={c['align']}+comma_position={c['comma_position']}#{i}"
              for i, c in enumerate(COMBOS)]
 
 
-def _tokens(text: str) -> str:
+def _tokens(text: str, dialect: str = "postgres") -> tuple[str, list[str]]:
     """Content with all layout information erased: whitespace collapsed, and
     whitespace around commas removed so a leading comma and a trailing comma
     reduce to the same string. What remains is the token stream, which no layout
-    knob may alter."""
-    return re.sub(r"\s*,\s*", ",", re.sub(r"\s+", " ", text)).strip()
+    knob may alter.
+
+    Each comment is replaced by a marker, so where it sits is still compared,
+    and its text is returned as a list. A trailing comma legitimately moves
+    before a comment (`id // why\n, note` becomes `id, // why\n note`), so a
+    comma right after a marker is moved before it first."""
+    from sqlalign.layout.comments import scan_comments
+    from sqlalign.splitter import scan_rules
+
+    found = scan_comments(text, scan_rules(dialect))
+    pieces, last = [], 0
+    for c in found:
+        pieces += [text[last:c.start], " \x00 "]
+        last = c.end
+    code = re.sub(r"\x00\s*,", ", \x00", "".join([*pieces, text[last:]]))
+    return (re.sub(r"\s*,\s*", ",", re.sub(r"\s+", " ", code)).strip(),
+            [c.verbatim for c in found])
 
 
 @pytest.mark.parametrize("combo", COMBOS, ids=COMBO_IDS)
@@ -103,7 +118,7 @@ def test_every_combination_holds_the_invariants(sid, combo):
 
     # 5. same tokens as the house rendering — layout knobs move, never mutate
     house = format_sql(inp, dialect, Style()).text
-    assert _tokens(out) == _tokens(house)
+    assert _tokens(out, dialect) == _tokens(house, dialect)
 
 
 def test_the_combination_space_is_not_degenerate():
@@ -154,3 +169,13 @@ def test_defaults_are_still_the_house_style():
     for sid in SAMPLES:
         inp, expected = load_pair(sid)
         assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
+
+
+def test_the_token_invariant_sees_a_comment_move():
+    """A comment that moves to another item is a changed output, even with the
+    same text: the invariant compares where each comment sits."""
+    house = "SELECT id // the key\n     , note\nFROM t;\n"
+    moved = "SELECT id\n     , note // the key\nFROM t;\n"
+    trailing = "SELECT id, // the key\n       note\nFROM t;\n"
+    assert _tokens(moved, "snowflake") != _tokens(house, "snowflake")
+    assert _tokens(trailing, "snowflake") == _tokens(house, "snowflake")

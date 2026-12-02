@@ -18,6 +18,8 @@ the list always began on the SELECT line. They now share
 with the plain items around them at any indent. Those three shapes are the ones
 this file guards hardest.
 """
+import re
+
 import pytest
 from conftest import DIALECTS, SAMPLES, load_pair
 
@@ -106,6 +108,25 @@ def test_multiline_items_track_any_indent(indent):
     assert open_line.index("(SELECT") == indent, out
 
 
+def _comments_aside(text, dialect):
+    """`text` with each comment replaced by a marker, and the comments in order.
+
+    Each comment is replaced by a marker, so where it sits is still compared,
+    and its text is returned as a list. A trailing comma legitimately moves
+    before a comment (`id // why\n, note` becomes `id, // why\n note`), so a
+    comma right after a marker is moved before it first."""
+    from sqlalign.layout.comments import scan_comments
+    from sqlalign.splitter import scan_rules
+
+    found = scan_comments(text, scan_rules(dialect))
+    pieces, last = [], 0
+    for c in found:
+        pieces += [text[last:c.start], " \x00 "]
+        last = c.end
+    code = re.sub(r"\x00\s*,", ", \x00", "".join([*pieces, text[last:]]))
+    return code, [c.verbatim for c in found]
+
+
 # ---- invariants ----------------------------------------------------------
 
 @pytest.mark.parametrize("style", [OWN, OWN4, OWN_TRAIL])
@@ -121,7 +142,8 @@ def test_content_semantics_and_idempotence(sid, style):
     # the preceding token, so a naive whitespace split would report that as a
     # token change when it is exactly the whitespace change under test.
     def tokens(text):
-        return text.replace(",", " , ").split()
+        code, comments = _comments_aside(text, dialect)
+        return code.replace(",", " , ").split(), comments
 
     assert tokens(out) == tokens(expected), "tokens moved, not just whitespace"
     assert ast_equal(inp, out, dialect)

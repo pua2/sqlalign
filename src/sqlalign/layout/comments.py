@@ -68,12 +68,8 @@ from dataclasses import dataclass
 from sqlglot import exp
 
 from sqlalign.layout import Unsupported
-from sqlalign.splitter import DOLLAR_TAG
+from sqlalign.splitter import ScanRules, _region_end, scan_rules
 
-# Imported rather than mirrored. The copy this replaces was a second ASCII-only
-# regex that had to be found and widened separately, which is exactly how the
-# two drift.
-_DOLLAR = DOLLAR_TAG
 _IDENT_CHARS = re.compile(r"[A-Za-z0-9_]")
 
 # SELECT-list terminators: the first depth-0 occurrence of any of these (as a
@@ -94,34 +90,26 @@ class Comment:
     end: int        # source offset one past the comment
 
 
-def scan_comments(text: str) -> list[Comment]:
+def scan_comments(text: str, rules: ScanRules) -> list[Comment]:
     """Every comment token in `text`, in source order, with style/text/verbatim.
 
-    String-, quoted-identifier-, and dollar-quote-aware (a `--`/`/* */` inside a
-    literal is not a comment), mirroring splitter.py's scanner so the two never
-    disagree about where a comment begins.
+    Regions are the splitter's (`_region_end`, under the dialect's `rules`), so
+    a `--` inside a string, a quoted identifier or a dollar quote is not a
+    comment here exactly when it is not one there.
     """
     out: list[Comment] = []
     i, n = 0, len(text)
     while i < n:
-        ch = text[i]
-        if ch == "'":                          # standard or E-prefixed string
-            i = _skip_string(text, i)
-        elif ch == '"':                        # quoted identifier
-            i = text.find('"', i + 1) + 1 or n
-        elif text.startswith("--", i):
-            nl = text.find("\n", i)
-            end = n if nl == -1 else nl
-            out.append(Comment("line", text[i + 2:end], text[i:end], i, end))
-            i = end
-        elif text.startswith("/*", i):
-            end = _skip_block(text, i)
-            out.append(Comment("block", text[i + 2:end - 2], text[i:end], i, end))
-            i = end
-        elif ch == "$" and (m := _DOLLAR.match(text, i)):
-            i = _skip_dollar(text, m)
-        else:
+        end = _region_end(text, i, rules)
+        if end is None:
             i += 1
+            continue
+        # `//` opens a region only in a dialect whose tokenizer has it.
+        if text.startswith(("--", "//"), i):
+            out.append(Comment("line", text[i + 2:end], text[i:end], i, end))
+        elif text.startswith("/*", i):
+            out.append(Comment("block", text[i + 2:end - 2], text[i:end], i, end))
+        i = end
     return out
 
 
@@ -137,7 +125,8 @@ def process(node: exp.Expression, source: str, dialect: str) -> None:
     if not attached:
         return
 
-    scanned = scan_comments(source)
+    rules = scan_rules(dialect)
+    scanned = scan_comments(source, rules)
     # Cross-check against sqlglot: the scanned inner texts and the attached texts
     # must be the same multiset. A mismatch means a comment sits somewhere the
     # scan and sqlglot disagree about (or one dropped it): decline rather than
@@ -148,7 +137,7 @@ def process(node: exp.Expression, source: str, dialect: str) -> None:
     if not isinstance(node, exp.Select):
         raise Unsupported("comments outside a plain SELECT")
 
-    groups = _comment_groups(node, source)
+    groups = _comment_groups(node, source, rules)
 
     lead: dict[int, str] = {}
     trail: dict[int, str] = {}
@@ -192,7 +181,7 @@ def process(node: exp.Expression, source: str, dialect: str) -> None:
 _PREDICATE_CLAUSES = ("where", "having", "qualify")
 
 
-def _comment_groups(node, source):
+def _comment_groups(node, source, rules):
     """`[(slots, target_nodes, label)]` for every clause a comment may sit in.
 
     A group is only offered when its slot count matches its node count. Where it
@@ -203,7 +192,7 @@ def _comment_groups(node, source):
     from sqlalign.layout.conditions import split_conjunction
 
     groups = []
-    slots = _select_list_slots(source)
+    slots = _select_list_slots(source, rules)
     if len(slots) == len(node.expressions):
         groups.append((slots, list(node.expressions), "select"))
 
@@ -212,7 +201,7 @@ def _comment_groups(node, source):
         if clause is None:
             continue
         conditions, _joiner = split_conjunction(clause.this)
-        slots = _where_slots(source, keyword)
+        slots = _where_slots(source, keyword, rules)
         if len(slots) == len(conditions):
             groups.append((slots, conditions, keyword))
 
@@ -225,7 +214,7 @@ def _comment_groups(node, source):
             ("order by", "order", _order_terms(node))):
         if not terms:
             continue
-        slots = _comma_clause_slots(source, keyword)
+        slots = _comma_clause_slots(source, keyword, rules)
         if len(slots) == len(terms):
             groups.append((slots, terms, arg))
 
@@ -234,7 +223,7 @@ def _comment_groups(node, source):
     # `LEFT JOIN` stays with the row above it rather than jumping a line.
     refs = _from_refs(node)
     if refs:
-        slots = _from_slots(source)
+        slots = _from_slots(source, rules)
         if len(slots) == len(refs):
             groups.append((slots, refs, "from"))
     return groups
@@ -248,14 +237,14 @@ def _from_refs(node):
     return [frm.this, *(j.this for j in node.args.get("joins") or [])]
 
 
-def _from_slots(source: str) -> list[tuple[int, int]]:
-    i = _skip_ws_comments(source, 0)
+def _from_slots(source: str, rules: ScanRules) -> list[tuple[int, int]]:
+    i = _skip_ws_comments(source, 0, rules)
     n = len(source)
     while i < n:
         if (_IDENT_CHARS.match(source[i]) and _word_at(source, i, "from")
                 and (i == 0 or not _IDENT_CHARS.match(source[i - 1]))):
-            return _slots_from(source, i + len("from"), _join_split)
-        i = _advance(source, i)
+            return _slots_from(source, i + len("from"), _join_split, rules)
+        i = _advance(source, i, rules)
     return []
 
 
@@ -276,19 +265,19 @@ def _order_terms(node):
     return list(order.expressions) if order is not None else []
 
 
-def _comma_clause_slots(source: str, keyword: str) -> list[tuple[int, int]]:
+def _comma_clause_slots(source: str, keyword: str, rules: ScanRules) -> list[tuple[int, int]]:
     """Slots for a two-word clause keyword (`GROUP BY` / `ORDER BY`), split on
     depth-0 commas."""
     head, tail = keyword.split()
-    i = _skip_ws_comments(source, 0)
+    i = _skip_ws_comments(source, 0, rules)
     n = len(source)
     while i < n:
         if (_IDENT_CHARS.match(source[i]) and _word_at(source, i, head)
                 and (i == 0 or not _IDENT_CHARS.match(source[i - 1]))):
-            j = _skip_ws_comments(source, i + len(head))
+            j = _skip_ws_comments(source, i + len(head), rules)
             if _word_at(source, j, tail):
-                return _slots_from(source, j + len(tail), _comma_split)
-        i = _advance(source, i)
+                return _slots_from(source, j + len(tail), _comma_split, rules)
+        i = _advance(source, i, rules)
     return []
 
 
@@ -300,7 +289,7 @@ def _group_of(c: Comment, groups):
     return None, None, None
 
 
-def _select_list_slots(source: str) -> list[tuple[int, int]]:
+def _select_list_slots(source: str, rules: ScanRules) -> list[tuple[int, int]]:
     """Partition the SELECT list into (start, end) source ranges, one per item.
 
     Scans past the leading `SELECT` keyword, then walks to the first depth-0
@@ -308,13 +297,13 @@ def _select_list_slots(source: str) -> list[tuple[int, int]]:
     comment/dollar-quote-aware so a comma inside a literal or nested call is not
     a boundary.
     """
-    i = _skip_ws_comments(source, 0)
+    i = _skip_ws_comments(source, 0, rules)
     if not _word_at(source, i, "select"):
         return []
-    return _slots_from(source, i + len("select"), _comma_split)
+    return _slots_from(source, i + len("select"), _comma_split, rules)
 
 
-def _where_slots(source: str, keyword: str) -> list[tuple[int, int]]:
+def _where_slots(source: str, keyword: str, rules: ScanRules) -> list[tuple[int, int]]:
     """The same partition for a `WHERE`/`HAVING`/`QUALIFY` clause, split on its
     depth-0 `AND`/`OR` boundaries instead of on commas.
 
@@ -322,13 +311,13 @@ def _where_slots(source: str, keyword: str) -> list[tuple[int, int]]:
     a comment lands on the row the author wrote it against: the whole reason
     the select list could be modelled at all.
     """
-    i = _skip_ws_comments(source, 0)
+    i = _skip_ws_comments(source, 0, rules)
     n = len(source)
     while i < n:
         if _IDENT_CHARS.match(source[i]) and _word_at(source, i, keyword) and (
                 i == 0 or not _IDENT_CHARS.match(source[i - 1])):
-            return _slots_from(source, i + len(keyword), _boolean_split)
-        i = _advance(source, i)
+            return _slots_from(source, i + len(keyword), _boolean_split, rules)
+        i = _advance(source, i, rules)
     return []
 
 
@@ -340,7 +329,7 @@ _JOIN_MODIFIERS = frozenset({"natural", "cross", "inner", "outer",
                              "left", "right", "full", "lateral", "positional"})
 
 
-def _join_split(source: str, i: int, depth: int) -> int:
+def _join_split(source: str, i: int, depth: int, rules: ScanRules) -> int:
     """The width of a FROM-list separator at `i`: a comma, or the start of a
     join clause (its first modifier word, or `JOIN` itself)."""
     if depth:
@@ -360,18 +349,18 @@ def _join_split(source: str, i: int, depth: int) -> int:
         if word not in _JOIN_MODIFIERS or words > 3:
             return 0
         words += 1
-        j = _skip_ws_comments(source, k)
+        j = _skip_ws_comments(source, k, rules)
         if j == k:                             # no separator after the word
             return 0
     return 0
 
 
-def _comma_split(source: str, i: int, depth: int) -> int:
+def _comma_split(source: str, i: int, depth: int, rules: ScanRules) -> int:
     """Length of the separator at `i`, or 0. Commas separate select items."""
     return 1 if depth == 0 and source[i] == "," else 0
 
 
-def _boolean_split(source: str, i: int, depth: int) -> int:
+def _boolean_split(source: str, i: int, depth: int, rules: ScanRules) -> int:
     """`AND` / `OR` at depth 0, as whole words."""
     if depth or not _IDENT_CHARS.match(source[i]):
         return 0
@@ -383,25 +372,14 @@ def _boolean_split(source: str, i: int, depth: int) -> int:
     return 0
 
 
-def _advance(source: str, i: int) -> int:
+def _advance(source: str, i: int, rules: ScanRules) -> int:
     """Step past whatever token starts at `i`, skipping over strings, quoted
     identifiers, comments and dollar-quoted bodies as single units."""
-    ch = source[i]
-    if ch == "'":
-        return _skip_string(source, i)
-    if ch == '"':
-        return source.find('"', i + 1) + 1 or len(source)
-    if source.startswith("--", i):
-        nl = source.find("\n", i)
-        return len(source) if nl == -1 else nl
-    if source.startswith("/*", i):
-        return _skip_block(source, i)
-    if ch == "$" and (m := _DOLLAR.match(source, i)):
-        return _skip_dollar(source, m)
-    return i + 1
+    end = _region_end(source, i, rules)
+    return i + 1 if end is None else end
 
 
-def _slots_from(source, list_start, separator):
+def _slots_from(source, list_start, separator, rules):
     """Split `source[list_start:]` on `separator` until the first depth-0 clause
     keyword (or `;`/end), returning one (start, end) range per slot."""
     n = len(source)
@@ -423,12 +401,12 @@ def _slots_from(source, list_start, separator):
                                          and _clause_word_at(source, i))):
             list_end = i
             break
-        width = separator(source, i, depth)
+        width = separator(source, i, depth, rules)
         if width:
             cuts.append((i, i + width))
             i += width
             continue
-        nxt = _advance(source, i)
+        nxt = _advance(source, i, rules)
         i = nxt if nxt > i else i + 1
 
     bounds = [list_start, *(end for _, end in cuts)]
@@ -477,57 +455,15 @@ def _only_trivia(source: str, lo: int, hi: int, comments: list[Comment]) -> bool
     return True
 
 
-def _skip_ws_comments(source: str, i: int) -> int:
+def _skip_ws_comments(source: str, i: int, rules: ScanRules) -> int:
     n = len(source)
     while i < n:
         if source[i] in " \t\r\n":
             i += 1
-        elif source.startswith("--", i):
-            nl = source.find("\n", i)
-            i = n if nl == -1 else nl + 1
-        elif source.startswith("/*", i):
-            i = _skip_block(source, i)
+        elif source.startswith(("--", "//", "/*"), i) and (end := _region_end(source, i, rules)):
+            # A line comment's region stops at its newline, which the next
+            # round skips as whitespace.
+            i = end
         else:
             break
     return i
-
-
-def _skip_string(source: str, i: int) -> int:
-    """Offset one past the string literal opening at `i`.
-
-    Handles both `''` escaping and, for an E-prefixed string, backslash escapes.
-    """
-    n = len(source)
-    prev = source[i - 1] if i > 0 else ""
-    prev2 = source[i - 2] if i > 1 else ""
-    is_estring = prev in "eE" and not _IDENT_CHARS.match(prev2)
-    i += 1
-    while i < n:
-        if is_estring and source[i] == "\\" and i + 1 < n:
-            i += 2
-            continue
-        if source[i] == "'" and not (i + 1 < n and source[i + 1] == "'"):
-            break
-        i += 2 if source[i] == "'" else 1
-    return i + 1
-
-
-def _skip_block(source: str, i: int) -> int:
-    """Offset one past the `*/` closing the block comment at `i` (nesting-aware)."""
-    n = len(source)
-    depth, i = 1, i + 2
-    while i < n and depth:
-        if source.startswith("/*", i):
-            depth, i = depth + 1, i + 2
-        elif source.startswith("*/", i):
-            depth, i = depth - 1, i + 2
-        else:
-            i += 1
-    return i
-
-
-def _skip_dollar(source: str, m: re.Match) -> int:
-    """Offset one past the dollar-quoted body opened by the `$tag$` match `m`."""
-    tag = m.group(0)
-    end = source.find(tag, m.end())
-    return len(source) if end == -1 else end + len(tag)

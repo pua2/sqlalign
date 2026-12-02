@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.4 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.5 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -210,7 +210,7 @@ between them happens once per statement:</p>
   ├─ split into statements            splitter.py     (lossless; parts rejoin byte-for-byte)
   │
   └─ for each statement:
-       ├─ parse                       sqlglot.parse   (postgres | redshift | tsql)
+       ├─ parse                       sqlglot.parse   (postgres | redshift | snowflake | databricks | tsql)
        ├─ recover comments            layout/comments.py
        ├─ lay out to a Line/Seg IR    layout/*.py     (line breaks + indents fixed here)
        ├─ move separator commas       commas.py       (IR transform)
@@ -467,7 +467,7 @@ is still caught.</li>
 <p>Three limits. All three are real, and none of them can be closed by a better AST
 comparison.</p>
 <p><strong>1. It is a within-dialect guarantee.</strong> <code>SUPPORTED_DIALECTS</code> is a whitelist of
-<code>postgres</code>, <code>redshift</code> and <code>tsql</code>, and it is not a list of dialects sqlglot can
+<code>databricks</code>, <code>postgres</code>, <code>redshift</code>, <code>snowflake</code> and <code>tsql</code>, and it is not a list of dialects sqlglot can
 parse — sqlglot parses many more. It is the list whose <em>emitted keywords</em> have
 been audited. The failure mode this guards against actually shipped once: sqlglot
 parses T-SQL <code>SELECT TOP 10</code> into the same <code>Limit</code> node Postgres uses; a
@@ -643,7 +643,7 @@ WHERE x = 1;
 enforces. Treat them as the executable specification — grow them, never weaken
 them.</p>
 <p><strong>29 byte-exact golden pairs</strong> live in <code>tests/fixtures/input/NN.sql</code> and
-<code>tests/fixtures/expected/NN.sql</code>, generated from the 29 hand-formatted samples in
+<code>tests/fixtures/expected/NN.sql</code>, generated from the 33 hand-formatted samples in
 <code>samples/queries.sql</code> (24 postgres, one redshift, four T-SQL). Every pair is
 asserted three ways:</p>
 <table>
@@ -720,7 +720,7 @@ document a new exclusion in <code>.sqlfluff</code> with a comment explaining it.
 </ol>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><a href="dialects.html">Dialects</a> — what each of the three dialects covers, and the
+<li><a href="dialects.html">Dialects</a> — what each of the five dialects covers, and the
 keyword audit behind the whitelist.</li>
 <li><a href="style.html">The house style</a> — the output this engine produces, construct by
 construct.</li>

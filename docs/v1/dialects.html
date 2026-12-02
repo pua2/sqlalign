@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.4 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.5 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -187,9 +187,11 @@ dl.meta dd { margin:0; }
 <a href="dialects.html" class='here'>Dialects</a>
 <a href="architecture.html">Architecture</a>
 <a href="faq.html">FAQ</a></nav>
-  <main id="main"><p>sqlalign parses and prints three dialects. Pick one with <code>--dialect</code>:</p>
+  <main id="main"><p>sqlalign parses and prints five dialects. Pick one with <code>--dialect</code>:</p>
 <pre><code class="language-sh">sqlalign query.sql                      # postgres (the default)
 sqlalign --dialect redshift ddl.sql
+sqlalign --dialect snowflake model.sql
+sqlalign --dialect databricks notebook.sql
 sqlalign --dialect tsql report.sql
 </code></pre>
 <table>
@@ -210,6 +212,16 @@ sqlalign --dialect tsql report.sql
 <td>Redshift</td>
 <td><code>--dialect redshift</code></td>
 <td>Redshift SQL: <code>ENCODE</code>, <code>DISTSTYLE</code>/<code>DISTKEY</code>/<code>SORTKEY</code>, <code>LISTAGG … WITHIN GROUP</code>, plpgsql stored procedures</td>
+</tr>
+<tr>
+<td>Snowflake</td>
+<td><code>--dialect snowflake</code></td>
+<td>Snowflake SQL: <code>QUALIFY</code>, <code>//</code> comments, <code>$$</code> strings, <code>MERGE</code>, <code>DATEADD</code>, <code>CREATE OR REPLACE</code></td>
+</tr>
+<tr>
+<td>Databricks</td>
+<td><code>--dialect databricks</code></td>
+<td>Databricks SQL: backticks, <code>&quot;...&quot;</code> strings, <code>USING delta</code>/<code>PARTITIONED BY</code>/<code>TBLPROPERTIES</code>, <code>GROUP BY ALL</code>, <code>MERGE … UPDATE SET *</code></td>
 </tr>
 <tr>
 <td>SQL Server</td>
@@ -239,19 +251,19 @@ refused rather than attempted, exactly as the flag is.</p>
 <p>That is not sniffing. It is the author naming the engine in a file their team
 reviews, which is more explicit than a flag typed into an editor's tool settings
 and never looked at again.</p>
-<p><strong>A dialect outside the three is refused, not attempted.</strong> The CLI rejects the
+<p><strong>A dialect outside these five is refused, not attempted.</strong> The CLI rejects the
 argument outright:</p>
 <pre><code class="language-console">$ sqlalign --dialect mysql q.sql
-sqlalign: error: argument --dialect: invalid choice: 'mysql' (choose from postgres, redshift, tsql)
+sqlalign: error: argument --dialect: invalid choice: 'mysql' (choose from databricks, postgres, redshift, snowflake, tsql)
 </code></pre>
 <p>and the Python API raises rather than producing output:</p>
-<pre><code class="language-console">ValueError: unsupported dialect 'snowflake'; sqlalign supports postgres, redshift, tsql
+<pre><code class="language-console">ValueError: unsupported dialect 'oracle'; sqlalign supports databricks, postgres, redshift, snowflake, tsql
 </code></pre>
 <p>The reason that refusal is loud, rather than a best-effort attempt, is the
 subject of the last section on this page.</p>
 <h2 id="postgres">Postgres<a class="anchor" href="#postgres" aria-label="Link to this section">#</a></h2>
 <p>The default, and the dialect the style was designed against. Twenty-four of the
-twenty-nine golden fixtures are Postgres: selects, joins, <code>WHERE</code> with
+thirty-three golden fixtures are Postgres: selects, joins, <code>WHERE</code> with
 <code>AND</code>/<code>OR</code>/<code>IN</code>/<code>BETWEEN</code>/<code>LIKE</code>, aggregates, CTEs, subqueries, <code>CASE</code>, window
 functions, set operations, <code>INSERT</code>/<code>UPDATE</code>/<code>DELETE</code>/<code>MERGE</code>, nested expressions
 and comments, <code>CREATE TABLE</code>, CTAS, views and materialized views, <code>CREATE FUNCTION</code> and <code>CREATE PROCEDURE</code>, <code>TRUNCATE</code>, <code>CREATE INDEX</code>, <code>GRANT</code> and <code>REVOKE</code>.</p>
@@ -383,10 +395,10 @@ stay <code>AZ64</code>. And the constraint alignment is per kind: the <code>NOT 
 over only the lines that carry <code>NOT NULL</code>, and the <code>ENCODE</code> column pads over only
 the lines that carry <code>ENCODE</code>, so a row with no nullability constraint does not
 drag the encoding column right.</p>
-<p>One type spelling changes under Redshift that does not under Postgres: <code>int</code>
-renders as <code>INTEGER</code>, because sqlglot's Redshift generator prints the long form.
-The two are the same type. <code>DECIMAL</code> renders as <code>NUMERIC</code> here as it does under
-Postgres, and <code>--decimal-style DECIMAL</code> brings it back.</p>
+<p>Type names print as you wrote them, as they do under every dialect: <code>int</code>
+stays <code>INT</code> although sqlglot's Redshift generator prints <code>INTEGER</code>, and
+<code>decimal</code> stays <code>DECIMAL</code>. <code>--decimal-style NUMERIC</code> or <code>DECIMAL</code> makes the
+<code>DECIMAL</code>/<code>NUMERIC</code> pair uniform if you want one spelling.</p>
 <p><code>LISTAGG(…) WITHIN GROUP (ORDER BY …)</code> formats, with a space before the keyword's
 paren, the same family as <code>OVER (</code>:</p>
 <pre><code class="language-console">$ sqlalign --stdout --dialect redshift listagg.sql
@@ -454,10 +466,111 @@ avoided.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="snowflake">Snowflake<a class="anchor" href="#snowflake" aria-label="Link to this section">#</a></h2>
+<p>Use <code>--dialect snowflake</code>. <code>QUALIFY</code> gets a clause line of its own, after
+<code>WHERE</code>, as Snowflake evaluates it:</p>
+<pre><code class="language-console">$ sqlalign --stdout --dialect snowflake top_order.sql
+SELECT o.order_id
+     , c.name
+     , o.total
+FROM orders         o
+LEFT JOIN customers c ON c.id = o.customer_id
+WHERE o.status IN ('open', 'paid')
+  AND o.total   &gt; 100
+QUALIFY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY o.total DESC) = 1;
+</code></pre>
+<p><code>//</code> is a line comment, the same as <code>--</code>, and <code>$$...$$</code> is a string, kept in
+the quotes you wrote. A <code>$$</code> string is never laid out as a body, and keyword
+casing does not reach inside it:</p>
+<pre><code class="language-console">$ sqlalign --stdout --dialect snowflake events.sql
+CREATE TABLE IF NOT EXISTS events (
+    id         NUMBER(38, 0) NOT NULL
+  , payload    VARIANT
+  , note       VARCHAR(200)  DEFAULT $$n/a$$
+  , created_at TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP()
+);
+
+SELECT id // the key
+     , note
+     , payload
+FROM events
+WHERE created_at &gt; DATEADD(HOUR, -1, CURRENT_TIMESTAMP)
+  AND note   RLIKE '^[a-z]+$';
+</code></pre>
+<p><code>CURRENT_DATE</code> and <code>CURRENT_TIMESTAMP</code> keep or drop their <code>()</code> as written, a
+bare <code>NUMERIC</code> stays bare (sqlglot would add Snowflake's default <code>(38, 0)</code>),
+and <code>DATE_TRUNC('month', …)</code> keeps the unit's case.</p>
+<h3 id="what-snowflake-declines">What Snowflake declines<a class="anchor" href="#what-snowflake-declines" aria-label="Link to this section">#</a></h3>
+<p>Each of these is left as written, cased only or untouched, never rewritten:</p>
+<ul>
+<li><strong><code>SELECT TOP n</code>, <code>FETCH NEXT … ROWS</code>, <code>MINUS</code>:</strong> cased only. <code>LIMIT</code>,
+<code>OFFSET</code> and <code>EXCEPT</code> are laid out.</li>
+<li><strong><code>x NOT IN (subquery)</code>:</strong> cased only. sqlglot reads it as <code>x &lt;&gt; ALL (…)</code>,
+which matches Snowflake's own semantics, and the layout keeps what you wrote.</li>
+<li><strong>Semi-structured paths (<code>payload:user.name::string</code>) with <code>LATERAL FLATTEN</code>:</strong>
+passed through. sqlglot cannot round-trip them yet.</li>
+<li><strong><code>CREATE … CLONE</code> and <code>CREATE TRANSIENT TABLE</code>:</strong> passed through.</li>
+</ul>
+<h2 id="databricks">Databricks<a class="anchor" href="#databricks" aria-label="Link to this section">#</a></h2>
+<p>Use <code>--dialect databricks</code>. Backtick names and <code>&quot;...&quot;</code> strings are kept as
+written, and the table attributes of a Delta table take a line each, in the
+order you wrote them:</p>
+<pre><code class="language-console">$ sqlalign --stdout --dialect databricks events.sql
+CREATE TABLE IF NOT EXISTS events (
+    id         BIGINT NOT NULL
+  , payload    STRING
+  , note       STRING COMMENT &quot;free text&quot;
+  , created_at TIMESTAMP
+)
+USING delta
+PARTITIONED BY (created_at)
+TBLPROPERTIES ('delta.appendOnly'='true');
+</code></pre>
+<p><code>DATE_SUB</code> stays <code>DATE_SUB</code>, <code>INTERVAL 1 HOUR</code> keeps its unquoted number,
+<code>RLIKE</code> stays <code>RLIKE</code>, and <code>CURRENT_DATE()</code> and <code>CURRENT_TIMESTAMP()</code> keep their
+parentheses:</p>
+<pre><code class="language-console">$ sqlalign --stdout --dialect databricks recent.sql
+WITH events AS (
+  SELECT `user id`              AS user_id
+       , CAST(event_ts AS DATE) AS d
+  FROM main.app.events
+  WHERE event_ts &gt;= DATE_SUB(CURRENT_DATE(), 30)
+)
+
+SELECT d
+     , COUNT(DISTINCT user_id) AS users
+FROM events
+GROUP BY ALL
+HAVING COUNT(*) &gt; 10
+ORDER BY d;
+
+SELECT o.order_id
+     , c.name
+     , o.total
+FROM orders         o
+LEFT JOIN customers c ON c.id = o.customer_id
+WHERE o.created_at &gt; CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
+  AND o.status RLIKE '^(open|paid)$'
+QUALIFY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY o.total DESC) = 1;
+</code></pre>
+<p>A <code>$$ … $$</code> Python function body is kept whole: the file is not split at its
+<code>;</code>, and keyword casing does not reach inside it. The <code>CREATE FUNCTION</code> itself
+is passed through as written (see below).</p>
+<h3 id="what-databricks-declines">What Databricks declines<a class="anchor" href="#what-databricks-declines" aria-label="Link to this section">#</a></h3>
+<p>Each of these is left as written, cased only or untouched, never rewritten:</p>
+<ul>
+<li><strong><code>NOT RLIKE</code> and <code>named_struct</code>/<code>array</code>/<code>map</code> literals:</strong> cased only.</li>
+<li><strong><code>LATERAL VIEW explode(...)</code>, <code>INSERT OVERWRITE</code>, <code>OPTIMIZE … ZORDER BY</code>:</strong>
+passed through.</li>
+<li><strong><code>CREATE TABLE … OPTIONS (...)</code>, <code>STORED AS</code>, two <code>TBLPROPERTIES</code> clauses:</strong>
+passed through or cased only.</li>
+<li><strong><code>CREATE FUNCTION</code></strong>, Python (<code>AS $$ … $$</code>) and SQL (<code>RETURN …</code>) alike:
+passed through.</li>
+</ul>
 <h2 id="sql-server-t-sql">SQL Server (T-SQL)<a class="anchor" href="#sql-server-t-sql" aria-label="Link to this section">#</a></h2>
 <p><code>--dialect tsql</code> covers ordinary queries and DDL, plus three T-SQL specifics:
 <code>TOP</code> with bracketed identifiers, <code>AS BEGIN … END</code> procedures, and <code>GO</code> batches.
-It is the newest and narrowest of the three — the declines below are longer than
+It is the narrowest of the five — the declines below are longer than
 the other dialects' for that reason.</p>
 <h3 id="top-and-bracketed-identifiers"><code>TOP</code> and bracketed identifiers<a class="anchor" href="#top-and-bracketed-identifiers" aria-label="Link to this section">#</a></h3>
 <p><code>TOP n</code> rides the <code>SELECT</code> line; continuation commas keep their usual column, and
@@ -483,40 +596,17 @@ below.</p>
 <h3 id="create-table"><code>CREATE TABLE</code><a class="anchor" href="#create-table" aria-label="Link to this section">#</a></h3>
 <pre><code class="language-console">$ sqlalign --stdout --dialect tsql daily_revenue.sql
 CREATE TABLE daily_revenue (
-    report_id   INTEGER      NOT NULL
+    report_id   INT          NOT NULL
   , report_date DATE         NOT NULL
   , channel     NVARCHAR(50) NOT NULL
-  , revenue     NUMERIC(12, 2)
+  , revenue     DECIMAL(12, 2)
   , PRIMARY KEY (report_id)
 );
 </code></pre>
-<p>Two spelling changes in that output are worth knowing about, because both are
-sqlglot parse-time collapses that sqlalign cannot undo:</p>
-<table>
-<thead>
-<tr>
-<th>You wrote</th>
-<th>You get</th>
-<th>Why it is safe</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>int</code></td>
-<td><code>INTEGER</code></td>
-<td><code>INT</code> and <code>INTEGER</code> are the same type</td>
-</tr>
-<tr>
-<td><code>decimal(12,2)</code></td>
-<td><code>NUMERIC(12, 2)</code></td>
-<td>SQL Server treats <code>decimal</code> and <code>numeric</code> as synonyms</td>
-</tr>
-</tbody>
-</table>
-<p>Under <code>--dialect tsql</code>, <code>--decimal-style DECIMAL</code> does <strong>not</strong> bring <code>DECIMAL</code>
-back — the T-SQL generator has already printed <code>NUMERIC</code> before the knob is
-consulted. <code>--neq-style</code> does work under T-SQL. If preserving the <code>DECIMAL</code>
-spelling matters to you, put those statements behind <code>-- sqlalign: skip</code>.</p>
+<p>Type names keep the spelling you wrote (<code>INT</code>, <code>DECIMAL</code>), though sqlglot's
+T-SQL generator would print <code>INTEGER</code> and <code>NUMERIC</code>; see <a href="#type-names-keep-your-spelling">Type names keep your
+spelling</a> below for why that matters more under
+T-SQL than anywhere else.</p>
 <h3 id="begin-end-procedures"><code>BEGIN</code>/<code>END</code> procedures<a class="anchor" href="#begin-end-procedures" aria-label="Link to this section">#</a></h3>
 <p>A procedure body is ordinary T-SQL — there is no dollar quoting — so it goes
 through the main engine. Statements sit at column 1 inside the block, separated
@@ -663,7 +753,7 @@ one spelling swapped for the other.</p>
 Procedure bodies containing only DML and <code>SELECT</code> format; a body containing
 control flow declines as a whole.</p>
 <h2 id="adding-a-dialect-is-more-than-registering-a-parser">Adding a dialect is more than registering a parser<a class="anchor" href="#adding-a-dialect-is-more-than-registering-a-parser" aria-label="Link to this section">#</a></h2>
-<p><code>SUPPORTED_DIALECTS</code> is a whitelist of three, and it is not the list of dialects
+<p><code>SUPPORTED_DIALECTS</code> is a whitelist of five, and it is not the list of dialects
 sqlglot can parse — sqlglot parses many more. It is the list whose <em>emitted
 keywords</em> have been audited against a real engine.</p>
 <p>The distinction is not theoretical. It shipped once. The chain:</p>
@@ -688,7 +778,7 @@ what your SQL means&quot; holds <em>within</em> a verified dialect.</p>
 A passthrough would be the wrong response — an unsupported dialect is a caller
 error, not an unmodelled statement, so it fails where you can see it rather than
 silently mid-file.</p>
-<p>If you want a fourth dialect, the work is: audit every keyword the layout
+<p>If you want a sixth dialect, the work is: audit every keyword the layout
 handlers emit against that engine's grammar, hunt for parse-time collapses whose
 two spellings are not synonyms (the <code>REAL</code>/<code>NTEXT</code> class), and add byte-exact
 golden fixtures pinning the result. Registering the parser is the easy part.</p>
@@ -700,7 +790,7 @@ golden fixtures pinning the result. Registering the parser is the easy part.</p>
 <li><a href="faq.html">FAQ</a> — why a statement did not get formatted, and what to do about it</li>
 </ul>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#postgres">Postgres</a><a class="lvl3" href="#dollar-quoted-bodies">Dollar-quoted bodies</a><a class="lvl3" href="#what-postgres-declines">What Postgres declines</a><a class="lvl2" href="#redshift">Redshift</a><a class="lvl3" href="#text-stays-text">TEXT stays TEXT</a><a class="lvl3" href="#other-redshift-declines">Other Redshift declines</a><a class="lvl2" href="#sql-server-t-sql">SQL Server (T-SQL)</a><a class="lvl3" href="#top-and-bracketed-identifiers">TOP and bracketed identifiers</a><a class="lvl3" href="#create-table">CREATE TABLE</a><a class="lvl3" href="#begin-end-procedures">BEGIN/END procedures</a><a class="lvl3" href="#go-batches">GO batches</a><a class="lvl3" href="#type-names-keep-your-spelling">Type names keep your spelling</a><a class="lvl3" href="#other-t-sql-declines">Other T-SQL declines</a><a class="lvl2" href="#adding-a-dialect-is-more-than-registering-a-parser">Adding a dialect is more than registering a parser</a><a class="lvl2" href="#see-also">See also</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#postgres">Postgres</a><a class="lvl3" href="#dollar-quoted-bodies">Dollar-quoted bodies</a><a class="lvl3" href="#what-postgres-declines">What Postgres declines</a><a class="lvl2" href="#redshift">Redshift</a><a class="lvl3" href="#text-stays-text">TEXT stays TEXT</a><a class="lvl3" href="#other-redshift-declines">Other Redshift declines</a><a class="lvl2" href="#snowflake">Snowflake</a><a class="lvl3" href="#what-snowflake-declines">What Snowflake declines</a><a class="lvl2" href="#databricks">Databricks</a><a class="lvl3" href="#what-databricks-declines">What Databricks declines</a><a class="lvl2" href="#sql-server-t-sql">SQL Server (T-SQL)</a><a class="lvl3" href="#top-and-bracketed-identifiers">TOP and bracketed identifiers</a><a class="lvl3" href="#create-table">CREATE TABLE</a><a class="lvl3" href="#begin-end-procedures">BEGIN/END procedures</a><a class="lvl3" href="#go-batches">GO batches</a><a class="lvl3" href="#type-names-keep-your-spelling">Type names keep your spelling</a><a class="lvl3" href="#other-t-sql-declines">Other T-SQL declines</a><a class="lvl2" href="#adding-a-dialect-is-more-than-registering-a-parser">Adding a dialect is more than registering a parser</a><a class="lvl2" href="#see-also">See also</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

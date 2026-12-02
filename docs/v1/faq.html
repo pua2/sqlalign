@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.4 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.5 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -561,7 +561,7 @@ source has to answer: type names are printed as written, see
 <a href="dialects.html#type-names-keep-your-spelling">Dialects</a>.</li>
 </ol>
 <p>Formatting is idempotent: running sqlalign on its own output is a no-op, and the
-test suite asserts that byte-for-byte for all 29 golden fixtures.</p>
+test suite asserts that byte-for-byte for all 33 golden fixtures.</p>
 <h2 id="how-fast-is-it">How fast is it?<a class="anchor" href="#how-fast-is-it" aria-label="Link to this section">#</a></h2>
 <p>Fast enough for a pre-commit hook on a whole repository. Reproduce these with
 <code>uv run python tools/benchmark.py</code>, which builds a tree from the vendored corpus

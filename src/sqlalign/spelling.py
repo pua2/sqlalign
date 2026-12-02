@@ -88,6 +88,11 @@ def _cast_type(text: str, dialect: str) -> exp.DataType.Type | None:
     return node.to.this if isinstance(node, exp.Cast) else None
 
 
+# The tokens a T-SQL bracketed type name follows: its column's name, or `AS`
+# in a cast.
+_BRACKET_TYPE_AFTER = frozenset({TokenType.IDENTIFIER, TokenType.VAR, TokenType.ALIAS})
+
+
 def type_spellings(sql: str, dialect: str) -> dict[exp.DataType.Type, str]:
     """How `sql` spells each type it names, keyed by the type sqlglot parses.
 
@@ -123,6 +128,16 @@ def type_spellings(sql: str, dialect: str) -> dict[exp.DataType.Type, str]:
     i = 0
     while i < len(tokens):
         token = tokens[i]
+        if (token.token_type is TokenType.IDENTIFIER and sql[token.start] == "["
+                and i and tokens[i - 1].token_type in _BRACKET_TYPE_AFTER):
+            # SSMS writes types bracketed, `[id] [int]`: an identifier to the
+            # tokenizer, a type to the parser. Only in type position (after a
+            # column name or `AS`), so a column named `[date]` is not one.
+            kind = _cast_type(token.text, dialect)
+            if kind not in (None, exp.DataType.Type.USERDEFINED):
+                note(kind, sql[token.start:token.end + 1])
+            i += 1
+            continue
         if token.token_type not in Parser.TYPE_TOKENS:
             i += 1
             continue
@@ -140,6 +155,36 @@ def type_spellings(sql: str, dialect: str) -> dict[exp.DataType.Type, str]:
                 break
         i += 1
     return {kind: text for kind, text in found.items() if kind not in ambiguous}
+
+
+# Every token type that is a string literal of some kind.
+LITERAL_TOKENS = frozenset({
+    TokenType.STRING, TokenType.NATIONAL_STRING, TokenType.RAW_STRING,
+    TokenType.BYTE_STRING, TokenType.HEX_STRING, TokenType.BIT_STRING,
+    TokenType.UNICODE_STRING})
+
+# Quotes a generator does not reproduce: Databricks `"..."` and `r'...'`,
+# Snowflake `$$...$$`. Every string prints as `'...'` from those generators.
+_OTHER_QUOTES = ('"', "$", "r", "R")
+
+
+def quoted_spellings(sql: str, dialect: str) -> dict[str, str]:
+    """`sql`'s string literals written in a quote other than `'`, keyed by
+    their value, each mapped to its exact source text.
+
+    A value the statement writes two ways (`"a"` and `'a'`, or `N'a'`) is left
+    out: either spelling would respell the other. Only Snowflake and Databricks
+    read this (`casing._HouseQuotesMixin`); other dialects get an empty map
+    without a tokenizing pass.
+    """
+    if dialect not in ("snowflake", "databricks"):
+        return {}
+    raws: dict[str, set[str]] = {}
+    for token in sqlglot.Dialect.get_or_raise(dialect).tokenize(sql):
+        if token.token_type in LITERAL_TOKENS:
+            raws.setdefault(token.text, set()).add(sql[token.start:token.end + 1])
+    return {text: raw for text, (raw, *more) in raws.items()
+            if not more and raw.startswith(_OTHER_QUOTES)}
 
 
 def literal_spellings(sql: str, dialect: str) -> dict[str, str]:

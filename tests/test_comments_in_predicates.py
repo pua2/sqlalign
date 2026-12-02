@@ -100,9 +100,10 @@ def test_a_boolean_inside_parens_is_not_a_slot_boundary():
     """The splitter counts depth, so `(c = 2 or d = 3)` stays one condition and
     a comment after it attaches to that condition rather than to a phantom."""
     from sqlalign.layout.comments import _where_slots
+    from sqlalign.splitter import scan_rules
 
     src = "select a from t where b = 1 and (c = 2 or d = 3) and e = 4"
-    assert len(_where_slots(src, "where")) == 3
+    assert len(_where_slots(src, "where", scan_rules("postgres"))) == 3
 
 
 # ---- the terminator ------------------------------------------------------

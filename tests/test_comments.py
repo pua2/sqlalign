@@ -14,6 +14,11 @@ from sqlalign.casing import parse_dialect
 from sqlalign.formatter import format_sql
 from sqlalign.layout import Unsupported
 from sqlalign.layout import comments as C
+from sqlalign.splitter import scan_rules
+
+
+def _scan(text, dialect="postgres"):
+    return C.scan_comments(text, scan_rules(dialect))
 
 
 def _parse(body):
@@ -23,7 +28,7 @@ def _parse(body):
 # ---- style / text / verbatim recovery -------------------------------------
 
 def test_scan_recovers_line_comment_style_and_text():
-    got = C.scan_comments("select a from t -- trailing note\n")
+    got = _scan("select a from t -- trailing note\n")
     assert len(got) == 1
     c = got[0]
     assert c.style == "line"
@@ -32,7 +37,7 @@ def test_scan_recovers_line_comment_style_and_text():
 
 
 def test_scan_recovers_block_comment_style_and_text():
-    got = C.scan_comments("select /* lead me */ a from t")
+    got = _scan("select /* lead me */ a from t")
     assert len(got) == 1
     c = got[0]
     assert c.style == "block"
@@ -42,12 +47,12 @@ def test_scan_recovers_block_comment_style_and_text():
 
 def test_scan_recovers_both_in_source_order():
     src = "select /* b */ a as x, c as y -- t\n"
-    got = C.scan_comments(src)
+    got = _scan(src)
     assert [(c.style, c.text) for c in got] == [("block", " b "), ("line", " t")]
 
 
 def test_scan_ignores_comment_markers_inside_strings():
-    got = C.scan_comments("select '-- not a comment', '/* also not */' from t")
+    got = _scan("select '-- not a comment', '/* also not */' from t")
     assert got == []
 
 
@@ -59,7 +64,7 @@ def test_scan_text_matches_sqlglot_stored_text():
             "-- rounded for reporting\nfrom t")
     node = _parse(body)
     attached = [c for n in node.walk() if n.comments for c in n.comments]
-    scanned = [c.text for c in C.scan_comments(body)]
+    scanned = [c.text for c in _scan(body)]
     assert sorted(scanned) == sorted(attached)
 
 

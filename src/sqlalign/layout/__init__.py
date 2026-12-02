@@ -17,11 +17,12 @@ module is written against, not a detail of any one of them.
 """
 import re
 
+import sqlglot
 from sqlglot import exp
 
 from sqlalign.casing import active_style, render_expr
 from sqlalign.commas import COMMA_KIND
-from sqlalign.ir import Line, Seg, comment_seg
+from sqlalign.ir import Line, Seg, comment_seg, is_line_comment
 
 
 class Unsupported(Exception):
@@ -144,13 +145,15 @@ def _source_lines(node, dialect: str, anchor: int):
     from sqlalign import sourcecase
     from sqlalign.casing import source_sql
     from sqlalign.formatter import _split_prefix, _split_trailing_comment
+    from sqlalign.splitter import scan_rules
 
     if node.parent is not None:
         return [Line(anchor, [Seg(render_expr(node, dialect))])]
     source = source_sql()
     if source is None or not sourcecase.renders_from_source(node):
         raise Unsupported(construct_name(node, dialect))
-    own = _split_trailing_comment(_split_prefix(source)[1])[0]
+    slash = scan_rules(dialect).slash_comment
+    own = _split_trailing_comment(_split_prefix(source, slash=slash)[1], slash=slash)[0]
     cased = sourcecase.recase(own.strip().rstrip(";").strip(), node, dialect,
                               active_style().keyword_case)
     return [Line(anchor, [Seg(cased)])]
@@ -222,7 +225,19 @@ def row_keyword(join):
 def table_name(table: exp.Expression, dialect: str) -> str:
     """A table reference rendered WITHOUT its alias or hints, which the callers
     position themselves. Shared by select.py and fromjoin.py for the same
-    cycle-breaking reason as `join_keyword`."""
+    cycle-breaking reason as `join_keyword`.
+
+    A table with both its own alias and a PIVOT declines: the alias is written
+    before the PIVOT (`FROM u AS u PIVOT(...)`), but the callers put it in the
+    alias column after this text, where it would name the pivot result. A
+    pivot's own alias (`PIVOT(...) AS p`) renders with the pivot and is fine.
+    A TABLESAMPLE the same way, in the dialects that write the alias first
+    (`FROM t AS x TABLESAMPLE SYSTEM (10)`); Databricks writes it after."""
+    if table.args.get("alias") and table.args.get("pivots"):
+        raise Unsupported("table alias with PIVOT")
+    if (table.args.get("alias") and table.args.get("sample")
+            and not sqlglot.Dialect.get_or_raise(dialect).ALIAS_POST_TABLESAMPLE):
+        raise Unsupported("table alias before TABLESAMPLE")
     bare = table.copy()
     bare.set("alias", None)
     bare.set("hints", None)
@@ -312,7 +327,7 @@ def attach_comments(lines, node, anchor, before=None):
 
 def _off_row(comment) -> bool:
     """Whether `comment` must take a row of its own rather than ride one."""
-    return comment is not None and ("\n" in comment or comment.startswith("--"))
+    return comment is not None and ("\n" in comment or is_line_comment(comment))
 
 
 def _lead_segs(comment):
