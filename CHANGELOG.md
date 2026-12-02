@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.5.0
+
+Two new dialects: `--dialect snowflake` and `--dialect databricks`. Output for
+Postgres, Redshift and T-SQL changes only where 1.4 declined a statement or
+left it unchanged: all 29 of their golden samples are the same.
+
+### Snowflake
+
+- `QUALIFY`, `DATEADD`, `CREATE OR REPLACE`, `MERGE` and the common DDL lay out.
+- `//` is a line comment, the same as `--`, everywhere one is recognised: in
+  layout, before a statement, after its `;`, and as `// sqlalign: skip`.
+- `$$...$$` is a string, kept in the quotes you wrote. Keyword casing does not
+  reach inside it, and it is never laid out as a body.
+- `CURRENT_DATE` and `CURRENT_TIMESTAMP` keep or drop their `()` as written,
+  a bare `NUMERIC` gains no default precision, and `DATE_TRUNC('month', …)`
+  keeps the unit's case.
+- Cased only: `TOP`, `FETCH NEXT`, `MINUS`, `x NOT IN (subquery)`. Passed
+  through: variant paths with `LATERAL FLATTEN`, `CLONE`, `TRANSIENT`.
+
+### Databricks
+
+- Backtick names, `"..."` and `r'...'` strings are kept as written.
+- `CREATE TABLE … USING delta`, `PARTITIONED BY`, `CLUSTER BY`, `LOCATION`,
+  `COMMENT` and `TBLPROPERTIES` take a line each, in the order written.
+- `MERGE … UPDATE SET *` / `INSERT *`, `WHEN NOT MATCHED BY SOURCE`, `RLIKE`,
+  `DATE_SUB`, `INTERVAL 1 HOUR` and `GROUP BY ALL` lay out as written.
+- A `$$ … $$` Python function body is never split at its `;`.
+- Cased only: `NOT RLIKE`, `named_struct`/`array`/`map`. Passed through:
+  `LATERAL VIEW`, `INSERT OVERWRITE`, `OPTIMIZE`, `STORED AS`, `CREATE FUNCTION`.
+
+### Newly formatted in every dialect
+
+- A function whose leading comment mentions `$$` (Postgres, Redshift). The
+  comment's `$$` was taken for the body's opening tag.
+- SSMS-scripted T-SQL tables with bracketed types (`[id] [int] NOT NULL`),
+  which came back unchanged. The bracketed names are kept as written.
+
+### Fixed
+
+- The comment scanner now uses the statement splitter's quoting rules for each
+  dialect: Redshift `'a\' -- x'` and T-SQL `[a--b]` are no longer misread
+  as holding a comment.
+- T-SQL `$x$` is no longer read as a dollar quote, so a name containing `$`
+  does not swallow the rest of the file.
+- The file-level literal check compared a `"..."` or `$$...$$` literal
+  case-folded, so it could not see a case change inside one.
+- A table alias before `PIVOT` or `TABLESAMPLE` (`FROM t AS x TABLESAMPLE …`)
+  now declines as unsupported. It had been caught by the safety check and
+  reported as a sqlalign bug.
+
 ## 1.4.0
 
 1.4 changes output. Run over SQL that 1.3 already formatted, it changes type

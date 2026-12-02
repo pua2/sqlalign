@@ -30,6 +30,13 @@ def comment_seg(text: str) -> "Seg":
     return Seg(text, kind=COMMENT_KIND)
 
 
+def is_line_comment(verbatim: str) -> bool:
+    """Whether a comment's source text runs to the end of its line: `--`, or
+    Snowflake's `//` (a comment only reaches here starting with `//` in a
+    dialect that has them)."""
+    return verbatim.startswith(("--", "//"))
+
+
 def split_trailing_comments(segs: list["Seg"]) -> tuple[list["Seg"], list["Seg"]]:
     """`(content, trailing comments)` -- the comment run at the end of a row."""
     cut = len(segs)

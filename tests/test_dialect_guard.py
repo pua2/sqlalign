@@ -36,7 +36,7 @@ def test_supported_dialects_work(dialect):
     assert format_sql("select a from t;", dialect).text.startswith("SELECT a")
 
 
-@pytest.mark.parametrize("dialect", ["mysql", "bigquery", "snowflake", "oracle", "duckdb"])
+@pytest.mark.parametrize("dialect", ["mysql", "bigquery", "spark", "oracle", "duckdb"])
 def test_unverified_dialects_are_refused(dialect):
     with pytest.raises(ValueError) as e:
         format_sql("select a from t;", dialect)

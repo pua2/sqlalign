@@ -20,6 +20,12 @@ DIALECTS = {
     # procedure, and GO batches. They pin the dialect's style byte-exact, the
     # same way the postgres samples pin the house style.
     "26": "tsql", "27": "tsql", "28": "tsql", "29": "tsql",
+    # Snowflake: QUALIFY, DATEADD, CTAS and MERGE; `//` comments, `$$` strings
+    # and DDL defaults.
+    "30": "snowflake", "31": "snowflake",
+    # Databricks: backticks, GROUP BY ALL, DATE_SUB, INTERVAL, MERGE *; `"..."`
+    # strings and USING delta / TBLPROPERTIES DDL.
+    "32": "databricks", "33": "databricks",
 }
 
 # Every golden is implemented, so the per-task `IMPLEMENTED` set and the

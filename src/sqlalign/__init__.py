@@ -33,7 +33,8 @@ def format(sql: str, *, dialect: str = "postgres",
     function cannot tell you it happened -- use `format_result` when you need to
     know, which is most of the time in a pipeline that gates on something.
 
-    `dialect` is one of `postgres`, `redshift` or `tsql`; anything else raises
+    `dialect` is one of `databricks`, `postgres`, `redshift`, `snowflake` or `tsql`;
+    anything else raises
     `ValueError` rather than being formatted with keywords the target engine may
     not accept. `style` defaults to the house style; build one with
     `sqlalign.style.Style` or `sqlalign.style.preset_style("compact")`.

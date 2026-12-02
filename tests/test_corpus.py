@@ -30,7 +30,7 @@ from sqlalign.formatter import format_sql
 
 CORPUS = pathlib.Path(__file__).resolve().parent / "corpus"
 FILES = sorted(CORPUS.rglob("*.sql"))
-DIALECTS = ("postgres", "redshift", "tsql")
+DIALECTS = ("databricks", "postgres", "redshift", "snowflake", "tsql")
 
 # A decline whose cause is one of these means the layout produced output that
 # does not mean what the input meant. That is a bug in sqlalign, not a construct

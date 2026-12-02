@@ -405,7 +405,7 @@ Three honest caveats on the guarantee:
    [Dialects](dialects.md#type-names-keep-your-spelling).
 
 Formatting is idempotent: running sqlalign on its own output is a no-op, and the
-test suite asserts that byte-for-byte for all 29 golden fixtures.
+test suite asserts that byte-for-byte for all 33 golden fixtures.
 
 ## How fast is it?
 

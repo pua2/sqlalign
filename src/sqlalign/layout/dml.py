@@ -265,9 +265,25 @@ def _merge_lines(node, dialect, width, anchor):
         if wh.args.get("condition") is not None:
             raise Unsupported("MERGE conditional WHEN")
         keyword = "WHEN MATCHED" if wh.args.get("matched") else "WHEN NOT MATCHED"
+        if wh.args.get("source"):
+            # Databricks `WHEN NOT MATCHED BY SOURCE`: rows only in the target,
+            # the other side of the merge from a bare NOT MATCHED. (A written
+            # `BY TARGET` parses as no qualifier at all; the census keeps it.)
+            keyword += " BY SOURCE"
         lines.append(Line(anchor, [Seg(keyword)]))
         then = wh.args.get("then")
-        if isinstance(then, exp.Update):
+        if isinstance(then, exp.Update) and not isinstance(then.expressions, list):
+            raise Unsupported("MERGE THEN UPDATE without SET")
+        if isinstance(then, exp.Update) and any(isinstance(e, exp.Star) for e in then.expressions):
+            # Databricks `UPDATE SET *`: every column from the source row. The
+            # star renders whole, so `* EXCEPT (c)` keeps its list.
+            if len(then.expressions) != 1:
+                raise Unsupported("MERGE UPDATE SET * with assignments")
+            star = render_expr(then.expressions[0], dialect)
+            lines.append(Line(anchor, [Seg(f"THEN UPDATE SET {star}")]))
+        elif isinstance(then, exp.Insert) and isinstance(then.this, exp.Star):
+            lines.append(Line(anchor, [Seg(f"THEN INSERT {render_expr(then.this, dialect)}")]))
+        elif isinstance(then, exp.Update):
             lines.append(Line(anchor, [Seg("THEN UPDATE")]))
             lines += _set_lines(then.expressions, anchor, f"mset@{id(wh)}", dialect)
         elif isinstance(then, exp.Insert):

@@ -13,7 +13,7 @@ from sqlalign.casing import parse_dialect, render_style, reset_source, set_sourc
 from sqlalign.commas import apply_comma_position
 from sqlalign.layout import Unsupported, Verbatim, layout_statement
 from sqlalign.layout import comments as _comments
-from sqlalign.splitter import go_lines, split_statements
+from sqlalign.splitter import go_lines, scan_rules, split_statements
 from sqlalign.style import HOUSE, SUPPORTED_DIALECTS, Style
 
 # `statements` is every top-level statement seen; `declines` is one Decline per
@@ -51,7 +51,9 @@ def _name(stmt: str) -> str:
 # `-- sqlalign: skip` passes the whole statement through byte-identical, with no
 # parse and no warning. Recognised both in a statement's leading comment block
 # and as a trailing same-line comment after the terminating ';'.
-_SKIP_RE = re.compile(r"--\s*sqlalign:\s*skip", re.IGNORECASE)
+# Searched only in a statement's leading comments and its trailing comment, so
+# `//` is a comment wherever it appears there (Snowflake).
+_SKIP_RE = re.compile(r"(?:--|//)\s*sqlalign:\s*skip", re.IGNORECASE)
 
 # A trailing same-line comment after a statement's terminating ';': the ';', any
 # whitespace, one `--`-to-EOL or `/* ... */` comment, then only whitespace to the
@@ -60,6 +62,8 @@ _SKIP_RE = re.compile(r"--\s*sqlalign:\s*skip", re.IGNORECASE)
 # peel the comment off so the body formats and re-attach it verbatim, and to
 # recognise a trailing `-- sqlalign: skip`.
 _TRAILING_COMMENT_RE = re.compile(r";\s*(?:--[^\n]*|/\*.*?\*/)\s*\Z", re.DOTALL)
+# The same, where `//` is a line comment too (Snowflake).
+_TRAILING_COMMENT_SLASH_RE = re.compile(r";\s*(?:(?:--|//)[^\n]*|/\*.*?\*/)\s*\Z", re.DOTALL)
 
 
 class SafetyError(RuntimeError):
@@ -288,7 +292,7 @@ def _first_expression(parsed):
 def _dollar_create_parts(text: str, dialect: str):
     """If `text` is a single dollar-quoted CREATE FUNCTION/PROCEDURE, return its
     `(header, body, tail)` split; else None. Gates the dollar-quote-aware path."""
-    parts = plpgsql.split_body(text)
+    parts = plpgsql.split_body(text, dialect)
     if parts is None:
         return None
     try:
@@ -337,10 +341,10 @@ def _maybe_comment(text: str) -> bool:
 
 # String literal tokens, by every prefix sqlglot knows (`N'`, `E'`, `B'`, `X'`,
 # `U&'`).
-_LITERAL_TOKENS = frozenset({
-    TokenType.STRING, TokenType.NATIONAL_STRING, TokenType.RAW_STRING,
-    TokenType.BYTE_STRING, TokenType.HEX_STRING, TokenType.BIT_STRING,
-    TokenType.UNICODE_STRING})
+# What may precede a literal's body: the letters before an opening quote (`n'`,
+# `E'`, `r"`, `U&'`), or T-SQL's quoteless hex prefix (`0XFF`, which T-SQL's
+# generator prints `0xFF`). `"..."` and `$$...$$` have none.
+_LITERAL_PREFIX = re.compile(r"0[xX]|[A-Za-z&]*")
 
 
 @cache
@@ -378,9 +382,9 @@ def opaque_text(sql: str, dialect: str) -> tuple[list[str], list[str]]:
                 inner = (["<untokenizable body>"], [])
             literals += inner[0]
             comments += inner[1]
-        elif token.token_type in _LITERAL_TOKENS:
+        elif token.token_type in spelling.LITERAL_TOKENS:
             raw = sql[token.start:token.end + 1]
-            quote = raw.find("'")
+            quote = _LITERAL_PREFIX.match(raw).end()
             literals.append(raw[:quote].upper() + raw[quote:])
     return literals, comments
 
@@ -479,7 +483,7 @@ def _has_body(sql: str, dialect: str) -> bool:
     differently, so laying either out changes tokens for a reason that is not a
     rewrite. Both are already compared structurally.
     """
-    if plpgsql.split_body(sql) is not None:
+    if plpgsql.split_body(sql, dialect) is not None:
         return True
     try:
         node = sqlglot.parse_one(sql, dialect=dialect)
@@ -497,8 +501,8 @@ def spelling_equal(a: str, b: str, dialect: str) -> bool:
     reformat is equal and only a change the author did not ask for is not.
     """
     try:
-        parts_a = plpgsql.split_body(a)
-        parts_b = plpgsql.split_body(b)
+        parts_a = plpgsql.split_body(a, dialect)
+        parts_b = plpgsql.split_body(b, dialect)
         if parts_a is not None and parts_b is not None:
             return _plpgsql_spelling_equal(parts_a, parts_b, dialect)
         return (spelling.token_census(a, dialect)
@@ -582,7 +586,7 @@ def _plpgsql_ast_equal(parts_a, parts_b, dialect: str) -> bool:
     return True
 
 
-def _split_prefix(text: str) -> tuple[str, str]:
+def _split_prefix(text: str, *, slash: bool = False) -> tuple[str, str]:
     """Split leading trivia (whitespace + full comment lines/blocks) from the body.
 
     The prefix is everything before the first real SQL token; it is preserved
@@ -599,7 +603,7 @@ def _split_prefix(text: str) -> tuple[str, str]:
         ch = text[i]
         if ch in " \t\r\n":
             i += 1
-        elif text.startswith("--", i):
+        elif text.startswith("--", i) or (slash and text.startswith("//", i)):
             nl = text.find("\n", i)
             i = n if nl == -1 else nl + 1
         elif text.startswith("/*", i):
@@ -619,7 +623,7 @@ def _split_prefix(text: str) -> tuple[str, str]:
     return text[:i - indent], text[i - indent:]
 
 
-def _split_trailing_comment(stmt: str) -> tuple[str, str]:
+def _split_trailing_comment(stmt: str, *, slash: bool = False) -> tuple[str, str]:
     """Split a trailing `; <comment>` suffix off `stmt`.
 
     Returns (head, suffix) where `head` runs through the terminating ';' and
@@ -628,7 +632,7 @@ def _split_trailing_comment(stmt: str) -> tuple[str, str]:
     Peeling the comment lets the statement body format cleanly instead of the
     comment (which parses as a stray node) tripping the safety net.
     """
-    m = _TRAILING_COMMENT_RE.search(stmt)
+    m = (_TRAILING_COMMENT_SLASH_RE if slash else _TRAILING_COMMENT_RE).search(stmt)
     if not m:
         return stmt, ""
     semi = m.start()                           # index of the ';'
@@ -637,8 +641,9 @@ def _split_trailing_comment(stmt: str) -> tuple[str, str]:
 
 def _format_statement(stmt: str, dialect: str, style: Style) -> str:
     """Lay out one statement. Raises Unsupported for constructs we pass through."""
-    stmt_head, suffix = _split_trailing_comment(stmt)
-    prefix, body = _split_prefix(stmt_head)
+    slash = scan_rules(dialect).slash_comment
+    stmt_head, suffix = _split_trailing_comment(stmt, slash=slash)
+    prefix, body = _split_prefix(stmt_head, slash=slash)
     # `parse_dialect` layers house parse-time overrides (e.g. DATE_TRUNC's
     # case-preserving unit: see casing.py) on top of the stock dialect; only
     # this one parse (which builds the tree layout_statement renders) uses it.
@@ -675,29 +680,31 @@ def _format_statement(stmt: str, dialect: str, style: Style) -> str:
     if terminator:
         # A `--` comment runs to end of line, so a terminator placed after one
         # is inside it and the statement is left unterminated.
-        cut = _terminator_column(core)
+        cut = _terminator_column(core, dialect)
         return prefix + core[:cut] + terminator + core[cut:] + trailing_ws + suffix
     return prefix + core + terminator + trailing_ws + suffix
 
 
-def _terminator_column(core: str) -> int:
+def _terminator_column(core: str, dialect: str) -> int:
     """Where the statement terminator belongs in `core` -- the end, unless the
     text ends INSIDE a line comment, in which case just before it."""
     from sqlalign.layout.comments import scan_comments
 
-    for c in scan_comments(core):
+    for c in scan_comments(core, scan_rules(dialect)):
         if c.style == "line" and c.end >= len(core):
             return len(core[:c.start].rstrip())
     return len(core)
 
 
-def _body_is_multiline(piece: str) -> bool:
+def _body_is_multiline(piece: str, *, slash: bool = False) -> bool:
     """Whether a statement's own body spans more than one line, ignoring any
     leading blank/comment lines (a single-line statement with a leading `--`
-    header is still single-line) and inline trailing comments."""
+    header, or a Snowflake `//` one, is still single-line) and inline trailing
+    comments."""
+    headers = ("--", "/*", "//") if slash else ("--", "/*")
     lines = piece.split("\n")
     i = 0
-    while i < len(lines) and (not lines[i].strip() or lines[i].lstrip().startswith(("--", "/*"))):
+    while i < len(lines) and (not lines[i].strip() or lines[i].lstrip().startswith(headers)):
         i += 1
     return sum(1 for line in lines[i:] if line.strip()) > 1
 
@@ -800,7 +807,8 @@ def _format_all(text: str, dialect: str, style: Style,
     pos = 0
 
     def emit(piece, is_statement):
-        out.append((piece, is_statement, _body_is_multiline(piece)))
+        out.append((piece, is_statement,
+                    _body_is_multiline(piece, slash=scan_rules(dialect).slash_comment)))
 
     for stmt in split_statements(text, dialect):
         literals = None
@@ -818,8 +826,9 @@ def _format_all(text: str, dialect: str, style: Style,
             if dialect == "tsql" and _GO_ONLY.fullmatch(stmt.strip()):
                 emit(stmt, False)      # batch separator: trivia, preserved verbatim
                 continue
-            prefix, _ = _split_prefix(stmt)
-            _, skip_suffix = _split_trailing_comment(stmt)
+            slash = scan_rules(dialect).slash_comment
+            prefix, _ = _split_prefix(stmt, slash=slash)
+            _, skip_suffix = _split_trailing_comment(stmt, slash=slash)
             if _SKIP_RE.search(prefix) or _SKIP_RE.search(skip_suffix):
                 # Skip directive: byte-identical, no parse, no layout, no
                 # warning. Counted as a decline under its own `kind`, so a report
@@ -858,7 +867,7 @@ def _format_all(text: str, dialect: str, style: Style,
                 literals = set_source(stmt, dialect)
                 node0 = _first_expression(parsed)
                 is_dollar = (plpgsql.is_dollar_create(node0, dialect)
-                             and plpgsql.split_body(stmt) is not None)
+                             and plpgsql.split_body(stmt, dialect) is not None)
                 if is_dollar and not style.format_dollar_bodies:
                     # Opted out (--no-format-bodies): leave the whole procedure
                     # byte-identical. Not a decline, so no warning is emitted.

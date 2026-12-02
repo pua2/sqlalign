@@ -110,10 +110,14 @@ def test_a_non_ascii_tag_makes_the_region_opaque():
 
 def test_the_tag_pattern_has_one_definition():
     """It had two, in different modules under different names, and only one got
-    widened when the first was found."""
-    from sqlalign.layout.comments import _DOLLAR
+    widened when the first was found. The comment scanner now has no scanner of
+    its own at all: it walks the splitter's regions."""
+    from sqlalign import splitter
+    from sqlalign.layout import comments
 
-    assert _DOLLAR is DOLLAR_TAG
+    assert not hasattr(comments, "_DOLLAR")
+    assert comments._region_end is splitter._region_end
+    assert splitter.DOLLAR_TAG is DOLLAR_TAG
 
 
 # ---- keyword_case must not touch a delimiter ------------------------------

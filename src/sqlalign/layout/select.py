@@ -41,7 +41,7 @@ from sqlglot import exp
 
 from sqlalign.casing import active_style, render_expr
 from sqlalign.commas import COMMA_KIND
-from sqlalign.ir import Line, Seg, comment_seg
+from sqlalign.ir import Line, Seg, comment_seg, is_line_comment
 from sqlalign.layout import (
     Unsupported,
     attach_comments,
@@ -259,7 +259,7 @@ def select_items(select, scope, anchor, dialect, width, head_extra=None):
         lead = item.meta.get("sqlalign_lead")
         trail = item.meta.get("sqlalign_trail")
         segs = [head_seg]
-        if lead is not None and ("\n" in lead or lead.startswith("--")):
+        if lead is not None and ("\n" in lead or is_line_comment(lead)):
             # A line comment runs to end of line, so anything after it on that
             # line is inside it: emitted inline the way a block comment is, it
             # would swallow the item it annotates. It goes at the end of the

@@ -1,7 +1,7 @@
 # sqlalign
 
-A SQL formatter for **Postgres**, **Redshift** and **SQL Server** that **cannot
-change what your SQL means**. Every statement it formats is re-parsed and
+A SQL formatter for **Postgres**, **Redshift**, **Snowflake**, **Databricks** and
+**SQL Server** that **cannot change what your SQL means**. Every statement it formats is re-parsed and
 compared against the input as a syntax tree, and that tree is what "means" is
 measured by here. If the output would differ, or would carry different comments,
 or if the engine doesn't fully model the construct, the statement is passed
@@ -174,6 +174,8 @@ sqlalign .                         # every *.sql under here, recursively
 sqlalign --stdout query.sql        # print the formatted result, leave the file
 cat query.sql | sqlalign -         # read stdin, write stdout
 sqlalign --dialect redshift ddl.sql
+sqlalign --dialect snowflake model.sql
+sqlalign --dialect databricks notebook.sql
 sqlalign --dialect tsql query.sql   # SQL Server: TOP, [brackets]
 sqlalign --width 120 query.sql
 ```
@@ -223,9 +225,9 @@ Details and editor recipes are in the [guide](docs/guide/getting-started.md).
 ## dbt / Jinja
 
 **Scope first:** the templating is handled, the warehouses mostly are not.
-sqlalign parses Postgres, Redshift and SQL Server, so a dbt project on Snowflake
-or BigQuery will parse some models and decline others. Snowflake is the next
-dialect. If your warehouse is one of the three, read on.
+sqlalign parses Postgres, Redshift, Snowflake, Databricks and SQL Server, so a
+dbt project on BigQuery will parse some models and decline others. If your
+warehouse is one of the five, read on.
 
 Templated SQL isn't valid SQL, so most formatters decline it. sqlalign masks each
 template expression with a **same-width** placeholder, formats normally, then puts
@@ -317,7 +319,7 @@ would otherwise mean a team believes it has a setting it doesn't have.
 | `--check` | off | write nothing; name the files that would change; exit `1` if any would |
 | `--diff` | off | write nothing; print a unified diff of what would change; exit `1` if any would |
 | `--stdout` | off | write the result to stdout instead of rewriting the file |
-| `--dialect {postgres,redshift,tsql}` | `postgres` | parse/emit dialect |
+| `--dialect {databricks,postgres,redshift,snowflake,tsql}` | `postgres` | parse/emit dialect |
 | `--width N` | `100` | target line width for wrapping decisions; `0` turns wrapping off |
 | `--no-align` | off | emit one space between tokens instead of padding them into columns — same line structure, no alignment |
 | `--align-targets a,b,…` | all but `table_names` | which alignment columns to keep (see below) |
@@ -379,7 +381,7 @@ not cover.
 
 ## Guarantees & scope
 
-- **Byte-for-byte golden fixtures** — 29 hand-formatted samples in
+- **Byte-for-byte golden fixtures** — 33 hand-formatted samples in
   `tests/fixtures/expected/` are the executable specification of the style; the
   suite asserts `format(input) == expected` for every one, plus idempotency
   (`format(expected) == expected`) and AST-equivalence.

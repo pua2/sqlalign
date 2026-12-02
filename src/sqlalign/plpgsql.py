@@ -23,7 +23,7 @@ from sqlglot import exp
 
 from sqlalign.casing import render_expr, reset_source, set_source
 from sqlalign.layout import Unsupported
-from sqlalign.splitter import DOLLAR_TAG, split_statements
+from sqlalign.splitter import DOLLAR_TAG, _region_end, scan_rules, split_statements
 
 # `DOLLAR_TAG` is imported, not re-declared: this module and the splitter cut the
 # same bodies, so a drift between two copies of the tag pattern would split a
@@ -44,21 +44,32 @@ _CREATE_FN_OK = {"this", "kind", "replace", "expression", "properties"}
 
 # ---- dollar-quote scanning (pure text; used by layout AND the safety net) ----
 
-def split_body(stmt: str):
+def split_body(stmt: str, dialect: str):
     """Split `stmt` at its dollar-quoted body into `(header, body, tail)`.
 
     `header` runs through the opening `$tag$`, `body` is the text between the
     tags, `tail` is the closing `$tag$` onward. Lossless: the three concatenate
-    back to `stmt`. Returns `None` when there is no dollar-quoted region.
+    back to `stmt`. Returns `None` when there is no dollar-quoted region, and
+    always in a dialect where `$$` does not delimit a body of SQL (Snowflake's
+    is a string, Databricks's a Python body).
+
+    The opening tag is the first one outside strings, quoted identifiers and
+    comments, found with the splitter's regions: `-- was $$ quoted` before
+    the header had paired with the body's opening tag.
     """
-    m = DOLLAR_TAG.search(stmt)
-    if not m:
+    rules = scan_rules(dialect)
+    if rules.dollar != "tagged":
         return None
-    tag = m.group(0)
-    close = stmt.find(tag, m.end())
-    if close == -1:
-        return None
-    return stmt[:m.end()], stmt[m.end():close], stmt[close:]
+    i, n = 0, len(stmt)
+    while i < n:
+        if stmt[i] == "$" and (m := DOLLAR_TAG.match(stmt, i)):
+            close = stmt.find(m.group(0), m.end())
+            if close == -1:
+                return None
+            return stmt[:m.end()], stmt[m.end():close], stmt[close:]
+        end = _region_end(stmt, i, rules)
+        i = i + 1 if end is None else end
+    return None
 
 
 # The two body languages whose contents sqlalign lays out. `plpgsql` is a
@@ -663,10 +674,10 @@ def format_create(stmt: str, node, dialect: str, style) -> str:
     prefix, rest = _split_prefix(stmt)
     core_stmt = rest.rstrip()
     trailing_ws = rest[len(core_stmt):]
-    parts = split_body(core_stmt)
+    parts = split_body(core_stmt, dialect)
     if parts is None:
         raise Unsupported("plpgsql: no dollar-quoted body")
-    tag = DOLLAR_TAG.search(core_stmt).group(0)
+    tag = DOLLAR_TAG.match(parts[2]).group(0)
     _, body_raw, _tail = parts
     header = "\n".join(_header_lines(node, dialect, tag))
     body = layout_body(body_raw, dialect, style, body_language(node) or "plpgsql")

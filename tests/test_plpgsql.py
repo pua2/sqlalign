@@ -13,19 +13,19 @@ BODY_SAMPLES = ["19", "20"]
 
 def test_split_body_roundtrip():
     stmt = "CREATE FUNCTION f() RETURNS INT\nLANGUAGE plpgsql\nAS $$\nBEGIN\nRETURN 1;\nEND;\n$$;"
-    header, body, tail = split_body(stmt)
+    header, body, tail = split_body(stmt, "postgres")
     assert header + body + tail == stmt
     assert body.strip().startswith("BEGIN")
     assert tail.startswith("$$")
 
 
 def test_non_dollar_statement_returns_none():
-    assert split_body("SELECT 1;") is None
+    assert split_body("SELECT 1;", "postgres") is None
 
 
 def test_split_body_named_tag():
     stmt = "CREATE FUNCTION f() RETURNS INT LANGUAGE plpgsql AS $body$ BEGIN RETURN 1; END; $body$;"
-    header, body, tail = split_body(stmt)
+    header, body, tail = split_body(stmt, "postgres")
     assert header.endswith("$body$")
     assert tail == "$body$;"
     assert header + body + tail == stmt

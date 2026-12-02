@@ -7,6 +7,7 @@ a character would corrupt the passthrough.
 """
 import re
 from functools import cache
+from typing import NamedTuple
 
 import sqlglot
 
@@ -48,8 +49,7 @@ def split_statements(text: str, dialect: str = "postgres") -> list[str]:
     as its own part so the caller can pass it through verbatim.
     """
     if dialect != "tsql":
-        return _split_on_semicolons(text, backslash=backslash_escapes(dialect),
-                                    brackets=False)
+        return _split_on_semicolons(text, scan_rules(dialect))
     # `GO` ends a batch before anything else is decided: a routine never spans
     # one, and the SSMS header (`SET ANSI_NULLS ON` / `GO` / ...) is its own
     # batches, not the start of the procedure below it.
@@ -61,6 +61,57 @@ def split_statements(text: str, dialect: str = "postgres") -> list[str]:
         pos = end
     parts.extend(_split_tsql_batch(text[pos:]))
     return parts
+
+
+class ScanRules(NamedTuple):
+    """What opens an opaque region in a dialect, as its tokenizer defines it.
+
+    `backslash`: `\\'` escapes a quote in an ordinary string (Redshift,
+    Snowflake, Databricks). `brackets`: `[...]` quotes an identifier (T-SQL).
+    `backtick`: a backtick quotes an identifier (Databricks). `dq_string`:
+    `"..."` is a string, not an identifier (Databricks). `slash_comment`: `//`
+    starts a line comment (Snowflake). `nested_comments`: `/* /* */ */` nests
+    (not in Snowflake). `dollar`: `"tagged"` for `$$` and `$tag$` (Postgres,
+    Redshift), `"bare"` for `$$` only (Snowflake: `a$x$b` is one name there;
+    Databricks's function bodies, see `_PARSER_DOLLAR_BODIES`), `""` for none
+    (T-SQL). `raw_strings`: `r'...'` takes no
+    escapes (Databricks).
+    """
+    backslash: bool
+    brackets: bool
+    backtick: bool
+    dq_string: bool
+    slash_comment: bool
+    nested_comments: bool
+    dollar: str
+    raw_strings: bool
+
+
+# Dialects whose `$$ ... $$` function bodies sqlglot reads in the parser
+# (`Parser._parse_heredoc`) rather than the tokenizer, so the tokenizer's
+# tables do not show them: Databricks's `LANGUAGE PYTHON AS $$ ... $$`.
+_PARSER_DOLLAR_BODIES = frozenset({"databricks"})
+
+
+@cache
+def scan_rules(dialect: str) -> ScanRules:
+    """The dialect's region rules, read from sqlglot's tokenizer so the splitter
+    and the parser cannot disagree about where a string, name or comment ends."""
+    tok = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class
+    identifiers = list(tok.IDENTIFIERS)
+    return ScanRules(
+        backslash=backslash_escapes(dialect),
+        brackets=any(isinstance(ident, tuple) and ident[0] == "[" for ident in identifiers),
+        backtick="`" in identifiers,
+        dq_string='"' in tok.QUOTES and '"' not in identifiers,
+        slash_comment="//" in tok.COMMENTS,
+        nested_comments=tok.NESTED_COMMENTS,
+        dollar=("tagged" if "$" in tok.HEREDOC_STRINGS
+                else "bare" if "$$" in tok.RAW_STRINGS or dialect in _PARSER_DOLLAR_BODIES
+                else ""),
+        raw_strings=any(isinstance(raw, tuple) and raw[0][:1] in "rR" for raw in tok.RAW_STRINGS)
+        and not tok.STRING_ESCAPES_ALLOWED_IN_RAW_STRINGS,
+    )
 
 
 @cache
@@ -89,7 +140,7 @@ def go_lines(text: str) -> list[tuple[int, int]]:
     spans: list[tuple[int, int]] = []
     i, n = 0, len(text)
     while i < n:
-        end = _region_end(text, i, backslash=False, brackets=True)
+        end = _region_end(text, i, scan_rules("tsql"))
         if end is not None:
             i = end
             continue
@@ -120,8 +171,8 @@ def _split_tsql_batch(batch: str) -> list[str]:
     """
     start = _routine_start(batch)
     if start is None:
-        return _split_on_semicolons(batch, backslash=False, brackets=True)
-    before = _split_on_semicolons(batch[:start], backslash=False, brackets=True)
+        return _split_on_semicolons(batch, rules=scan_rules("tsql"))
+    before = _split_on_semicolons(batch[:start], rules=scan_rules("tsql"))
     if before and not _has_semicolon(before[-1]):
         start -= len(before.pop())   # only comments: they lead the routine
     return [*before, batch[start:]]
@@ -138,7 +189,7 @@ def _routine_start(batch: str) -> int | None:
     at_start = True
     i, n = 0, len(batch)
     while i < n:
-        end = _region_end(batch, i, backslash=False, brackets=True)
+        end = _region_end(batch, i, scan_rules("tsql"))
         if end is not None:
             if not batch.startswith(("--", "/*"), i):
                 at_start = False   # a string or quoted name is statement text
@@ -159,7 +210,7 @@ def _has_semicolon(text: str) -> bool:
     """Whether `text` holds a `;` outside strings, quoted names and comments."""
     i, n = 0, len(text)
     while i < n:
-        end = _region_end(text, i, backslash=False, brackets=True)
+        end = _region_end(text, i, scan_rules("tsql"))
         if end is not None:
             i = end
         elif text[i] == ";":
@@ -169,20 +220,26 @@ def _has_semicolon(text: str) -> bool:
     return False
 
 
-def _region_end(text: str, i: int, *, backslash: bool, brackets: bool) -> int | None:
+def _region_end(text: str, i: int, rules: ScanRules) -> int | None:
     """Index just past the string, quoted identifier, comment or dollar quote
     that opens at `i`, or None when nothing opaque opens there. An unterminated
     region runs to the end of the text.
 
     The one definition of where these regions are, so splitting on `;`, finding
-    `GO` lines and finding a routine's `END` all agree. `backslash` says whether
-    `\\'` escapes a quote in an ordinary string (see `backslash_escapes`); an
-    `E'...'` string honours it in every dialect. `brackets` says whether `[`
-    opens a quoted identifier, which is T-SQL only: elsewhere it is an array
-    subscript or constructor, and `a[b[1]]` would read `]]` as an escape.
+    `GO` lines and finding a routine's `END` all agree. `rules` (`scan_rules`)
+    says which quotes and comments the dialect has; an `E'...'` string honours
+    backslash escapes in every dialect. `[` opens a quoted identifier only in
+    T-SQL: elsewhere it is an array subscript or constructor, and `a[b[1]]`
+    would read `]]` as an escape.
     """
     n = len(text)
     ch = text[i]
+    backslash = rules.backslash
+    if (rules.raw_strings and ch in "rR" and i + 1 < n and text[i + 1] in "'\""
+            and not (i > 0 and _IDENT_CHARS.match(text[i - 1]))):
+        # Databricks `r'C:\'`: a raw string, where a backslash escapes nothing.
+        close = text.find(text[i + 1], i + 2)
+        return n if close == -1 else close + 1
     if ch == "'":                          # standard or E-prefixed string
         # Only treat a preceding e/E as the E-prefix if it isn't itself the
         # tail of a longer identifier (e.g. `CASE'x'` is CASE, not E'x').
@@ -198,10 +255,30 @@ def _region_end(text: str, i: int, *, backslash: bool, brackets: bool) -> int | 
                 return i + 1
             i += 2 if text[i] == "'" else 1
         return n
+    if ch == '"' and rules.dq_string:      # Databricks: a string, and `\"` escapes
+        i += 1
+        while i < n:
+            if backslash and text[i] == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if text[i] == '"' and not (i + 1 < n and text[i + 1] == '"'):
+                return i + 1
+            i += 2 if text[i] == '"' else 1
+        return n
     if ch == '"':                          # quoted identifier
         close = text.find('"', i + 1)
         return n if close == -1 else close + 1
-    if ch == "[" and brackets:
+    if ch == "`" and rules.backtick:       # Databricks quoted identifier; `` escapes
+        i += 1
+        while i < n:
+            if text[i] == "`":
+                if i + 1 < n and text[i + 1] == "`":
+                    i += 2
+                    continue
+                return i + 1
+            i += 1
+        return n
+    if ch == "[" and rules.brackets:
         # T-SQL bracket-quoted identifier: [my col], and `]]` escapes a literal
         # `]` inside one. Without this a bracketed name containing a semicolon
         # (`[my;col]`) splits mid-identifier: lossless, so the file survives,
@@ -215,9 +292,12 @@ def _region_end(text: str, i: int, *, backslash: bool, brackets: bool) -> int | 
                 return i + 1
             i += 1
         return n
-    if text.startswith("--", i):
+    if text.startswith("--", i) or (rules.slash_comment and text.startswith("//", i)):
         nl = text.find("\n", i)
         return n if nl == -1 else nl
+    if text.startswith("/*", i) and not rules.nested_comments:
+        close = text.find("*/", i + 2)
+        return n if close == -1 else close + 2
     if text.startswith("/*", i):
         depth, i = 1, i + 2
         while i < n and depth:
@@ -228,27 +308,29 @@ def _region_end(text: str, i: int, *, backslash: bool, brackets: bool) -> int | 
             else:
                 i += 1
         return i
-    if ch == "$" and (m := DOLLAR_TAG.match(text, i)):
+    if ch == "$" and rules.dollar and (m := DOLLAR_TAG.match(text, i)) and (
+            rules.dollar == "tagged" or m.group(0) == "$$"):
         tag = m.group(0)
         end = text.find(tag, m.end())
         return n if end == -1 else end + len(tag)
     return None
 
 
-def _split_on_semicolons(text: str, *, backslash: bool, brackets: bool) -> list[str]:
+def _split_on_semicolons(text: str, rules: ScanRules) -> list[str]:
     parts: list[str] = []
     start = i = 0
     n = len(text)
     while i < n:
         ch = text[i]
-        opaque_end = _region_end(text, i, backslash=backslash, brackets=brackets)
+        opaque_end = _region_end(text, i, rules)
         if opaque_end is not None:
             i = opaque_end
         elif ch == ";":
             i += 1
             while i < n and text[i] in " \t":   # keep same-line trailer with the statement
                 i += 1
-            if i < n and text.startswith("--", i):
+            if i < n and (text.startswith("--", i)
+                          or (rules.slash_comment and text.startswith("//", i))):
                 nl = text.find("\n", i)
                 i = n if nl == -1 else nl + 1
             parts.append(text[start:i])

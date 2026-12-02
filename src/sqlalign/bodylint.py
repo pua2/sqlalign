@@ -85,7 +85,7 @@ def _body_spans(source: str, dialect: str) -> list[tuple[int, int]]:
     for piece in split_statements(source, dialect):
         start, end = cursor, cursor + len(piece)
         cursor = end
-        if plpgsql.split_body(piece.strip()) is not None:
+        if plpgsql.split_body(piece.strip(), dialect) is not None:
             spans.append((start, end))
     return spans
 
@@ -93,7 +93,7 @@ def _body_spans(source: str, dialect: str) -> list[tuple[int, int]]:
 def _sql_spans(source: str, start: int, end: int, dialect: str) -> list[tuple[int, int]]:
     """The spans inside one body statement that are lintable SQL."""
     statement = source[start:end]
-    parts = plpgsql.split_body(statement.strip())
+    parts = plpgsql.split_body(statement.strip(), dialect)
     if parts is None:
         return []
     header, body, _tail = parts

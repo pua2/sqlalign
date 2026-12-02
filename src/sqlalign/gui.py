@@ -25,7 +25,14 @@ import threading
 
 from sqlalign.config import Width
 from sqlalign.formatter import format_sql
-from sqlalign.style import ALIGN_TARGETS, ALL_ALIGN_TARGETS, PRESETS, Style, preset_style
+from sqlalign.style import (
+    ALIGN_TARGETS,
+    ALL_ALIGN_TARGETS,
+    PRESETS,
+    SUPPORTED_DIALECTS,
+    Style,
+    preset_style,
+)
 
 # `aliases` is the union of `column_aliases` and `table_aliases`, kept as a name
 # so committed configs that use it keep working. A panel that offered all three
@@ -115,6 +122,12 @@ SAMPLES = {
     ),
 }
 SAMPLES["redshift"] = SAMPLES["postgres"]
+
+
+def sample_for(dialect: str) -> str:
+    """The dialect's own sample, or the Postgres one where its SQL is the same:
+    a dialect added to `SUPPORTED_DIALECTS` needs no entry here to work."""
+    return SAMPLES.get(dialect, SAMPLES["postgres"])
 
 # Above this many characters, formatting moves off the Tk thread. Measured at
 # roughly 2ms a statement (~250 chars), so this is about 90ms of work: under
@@ -556,11 +569,11 @@ def build(root, dialect: str = "postgres") -> dict:
         current = source.get("1.0", "end-1c").strip()
         if current in {s.strip() for s in SAMPLES.values()}:
             source.delete("1.0", "end")
-            source.insert("1.0", SAMPLES[state["dialect"]])
+            source.insert("1.0", sample_for(state["dialect"]))
         render()
 
     line = row(top, "Dialect")
-    box = ttk.Combobox(line, textvariable=dialect_var, values=["postgres", "redshift", "tsql"],
+    box = ttk.Combobox(line, textvariable=dialect_var, values=sorted(SUPPORTED_DIALECTS),
                        state="readonly", width=12)
     box.pack(side="left", fill="x", expand=True)
     dialect_var.trace_add("write", on_dialect)
@@ -810,7 +823,7 @@ def build(root, dialect: str = "postgres") -> dict:
     root.minsize(side.winfo_reqwidth() + 520, 420)
 
     refresh_enabled()
-    source.insert("1.0", SAMPLES[dialect])
+    source.insert("1.0", sample_for(dialect))
     render()
     # Type immediately rather than having to click the pane first.
     source.focus_set()

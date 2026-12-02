@@ -23,6 +23,7 @@ from sqlalign.casing import render_expr, source_sql
 from sqlalign.commas import COMMA_KIND
 from sqlalign.ir import Line, Seg
 from sqlalign.layout import Unsupported, guard_args, layout_statement
+from sqlalign.splitter import scan_rules
 
 _CREATE_TABLE_OK = {"this", "kind", "expression", "properties", "replace", "exists"}
 _ALTER_OK = {"this", "kind", "actions", "exists", "only"}
@@ -155,7 +156,8 @@ def _create_head(node, kind, dialect):
     if _has_property(node, exp.TemporaryProperty):
         from sqlalign.formatter import _split_prefix  # lazy: breaks the import cycle
 
-        written = _TEMP_WORD.match(_split_prefix(source_sql() or "")[1])
+        slash = scan_rules(dialect).slash_comment
+        written = _TEMP_WORD.match(_split_prefix(source_sql() or "", slash=slash)[1])
         parts.append(written.group(1).upper() if written else "TEMPORARY")
     if _has_property(node, exp.MaterializedProperty):
         parts.append("MATERIALIZED")
@@ -284,20 +286,56 @@ def _split_redshift_constraints(col, dialect):
     return nul, enc
 
 
+# Databricks table attributes laid out one per line, in the order written.
+_DATABRICKS_TABLE_PROPS = (exp.FileFormatProperty, exp.PartitionedByProperty,
+                           exp.ClusterProperty, exp.LocationProperty,
+                           exp.SchemaCommentProperty)
+
+
 def _table_attributes(node, dialect, anchor, skip=(exp.TemporaryProperty,)):
     """Table attributes after the closing paren (before AS on a CTAS): Redshift
     DISTSTYLE + DISTKEY share one line and SORTKEY takes the next; T-SQL's
-    `ON [PRIMARY]` filegroup takes its own. `skip` are the properties the CREATE
-    line spells itself; any other property declines rather than being dropped."""
+    `ON [PRIMARY]` filegroup takes its own; Databricks's `USING`, `PARTITIONED
+    BY`, `CLUSTER BY`, `LOCATION`, `COMMENT` and `TBLPROPERTIES` take one line
+    each, in the order written. `skip` are the properties the CREATE line spells
+    itself; any other property declines rather than being dropped."""
     props = node.args.get("properties")
     if props is None:
         return []
     diststyle = distkey = sortkey = filegroup = None
+    # Databricks, in source order: a string per attribute, and a list for a run
+    # of `'k' = 'v'` pairs, which sqlglot flattens out of their TBLPROPERTIES.
+    databricks: list[str | list[str]] = []
     for p in props.expressions:
         if isinstance(p, skip):
             continue
-        if isinstance(p, exp.OnProperty):
+        if dialect == "databricks" and isinstance(p, exp.FileFormatProperty):
+            if p.args.get("hive_format"):
+                # `STORED AS parquet` is a Hive SerDe table, not the data-source
+                # table `USING parquet` makes.
+                raise Unsupported("table property: STORED AS")
+            # The format as written (`delta`): the property's generator would
+            # uppercase it, rendering the format alone does not.
+            databricks.append(f"USING {render_expr(p.this, dialect)}")
+        elif dialect == "databricks" and isinstance(p, _DATABRICKS_TABLE_PROPS):
+            text = render_expr(p, dialect)
+            # The house space before the column list of PARTITIONED BY and
+            # CLUSTER BY only: a `(` inside a COMMENT or LOCATION string is the
+            # author's.
+            if isinstance(p, (exp.PartitionedByProperty, exp.ClusterProperty)):
+                text = _space_before_paren(text)
+            databricks.append(text)
+        elif dialect == "databricks" and type(p) is exp.Property:
+            if not databricks or not isinstance(databricks[-1], list):
+                databricks.append([])
+            databricks[-1].append(render_expr(p, dialect))
+        elif isinstance(p, exp.OnProperty):
             filegroup = render_expr(p, dialect)
+        elif (isinstance(p, (exp.DistStyleProperty, exp.DistKeyProperty, exp.SortKeyProperty))
+              and dialect != "redshift"):
+            # Redshift's attributes, which every dialect parses but only
+            # Redshift's generator prints: the others raised on a SORTKEY list.
+            raise Unsupported(f"table property: {type(p).__name__} outside Redshift")
         elif isinstance(p, exp.DistStyleProperty):
             diststyle = "DISTSTYLE " + str(p.this).upper()
         elif isinstance(p, exp.DistKeyProperty):
@@ -306,7 +344,9 @@ def _table_attributes(node, dialect, anchor, skip=(exp.TemporaryProperty,)):
             sortkey = _space_before_paren(render_expr(p, dialect))
         else:
             raise Unsupported(f"table property: {type(p).__name__}")
-    lines = []
+    lines = [Line(anchor, [Seg(item if isinstance(item, str)
+                               else f"TBLPROPERTIES ({', '.join(item)})")])
+             for item in databricks]
     if diststyle or distkey:
         lines.append(Line(anchor, [Seg(" ".join(x for x in (diststyle, distkey) if x))]))
     if sortkey:

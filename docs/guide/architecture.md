@@ -27,7 +27,7 @@ source text
   ├─ split into statements            splitter.py     (lossless; parts rejoin byte-for-byte)
   │
   └─ for each statement:
-       ├─ parse                       sqlglot.parse   (postgres | redshift | tsql)
+       ├─ parse                       sqlglot.parse   (postgres | redshift | snowflake | databricks | tsql)
        ├─ recover comments            layout/comments.py
        ├─ lay out to a Line/Seg IR    layout/*.py     (line breaks + indents fixed here)
        ├─ move separator commas       commas.py       (IR transform)
@@ -254,7 +254,7 @@ Three limits. All three are real, and none of them can be closed by a better AST
 comparison.
 
 **1. It is a within-dialect guarantee.** `SUPPORTED_DIALECTS` is a whitelist of
-`postgres`, `redshift` and `tsql`, and it is not a list of dialects sqlglot can
+`databricks`, `postgres`, `redshift`, `snowflake` and `tsql`, and it is not a list of dialects sqlglot can
 parse — sqlglot parses many more. It is the list whose *emitted keywords* have
 been audited. The failure mode this guards against actually shipped once: sqlglot
 parses T-SQL `SELECT TOP 10` into the same `Limit` node Postgres uses; a
@@ -440,7 +440,7 @@ enforces. Treat them as the executable specification — grow them, never weaken
 them.
 
 **29 byte-exact golden pairs** live in `tests/fixtures/input/NN.sql` and
-`tests/fixtures/expected/NN.sql`, generated from the 29 hand-formatted samples in
+`tests/fixtures/expected/NN.sql`, generated from the 33 hand-formatted samples in
 `samples/queries.sql` (24 postgres, one redshift, four T-SQL). Every pair is
 asserted three ways:
 
@@ -507,7 +507,7 @@ PYTHONPATH=src pytest -q
 
 ## See also
 
-- [Dialects](dialects.md) — what each of the three dialects covers, and the
+- [Dialects](dialects.md) — what each of the five dialects covers, and the
   keyword audit behind the whitelist.
 - [The house style](style.md) — the output this engine produces, construct by
   construct.

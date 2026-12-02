@@ -63,10 +63,12 @@ def test_a_table_hint_goes_after_the_alias(sql):
 
 
 def test_an_ssms_table_on_a_filegroup_is_no_longer_declined():
+    """Laid out since #153 taught the bracketed type names (`[int]`)."""
     sql = ("CREATE TABLE [dbo].[t](\n\t[id] [int] NOT NULL,\n\t[name] [nvarchar](50) NULL\n"
            ") ON [PRIMARY]\n")
     result = format_sql(sql, "tsql")
-    assert result.declines == () and result.text == sql
+    assert result.declines == () and result.outcomes == ("formatted",)
+    assert result.text.endswith(")\nON [PRIMARY]\n")
 
 
 def test_temp_is_read_from_the_statements_own_head():

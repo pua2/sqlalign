@@ -1,11 +1,17 @@
 import contextvars
+import itertools
 from contextlib import contextmanager
+from functools import cache
 from typing import ClassVar, NamedTuple
 
+import sqlglot
 from sqlglot import exp
+from sqlglot.dialects.databricks import Databricks
 from sqlglot.dialects.postgres import Postgres
 from sqlglot.dialects.redshift import Redshift
+from sqlglot.dialects.snowflake import Snowflake
 from sqlglot.dialects.tsql import TSQL
+from sqlglot.tokens import TokenType
 
 from sqlalign.style import HOUSE, Style
 
@@ -38,6 +44,7 @@ class Source(NamedTuple):
     dialect: str
     literals: dict[str, str]        # uppercase form -> spelling, see `as_written`
     types: dict                     # DataType.Type -> spelling, see `written_type`
+    quoted: dict[str, str]          # value -> source text, see `written_quoted`
 
 
 # What sqlglot normalised away is still in the source, and this is how the
@@ -59,9 +66,9 @@ def set_source(sql: str, dialect: str):
     advances its position, and threading a `with` through that block would
     reindent it without making anything clearer.
     """
-    from sqlalign.spelling import literal_spellings, type_spellings
+    from sqlalign.spelling import literal_spellings, quoted_spellings, type_spellings
     return _SOURCE.set(Source(sql, dialect, literal_spellings(sql, dialect),
-                              type_spellings(sql, dialect)))
+                              type_spellings(sql, dialect), quoted_spellings(sql, dialect)))
 
 
 def reset_source(token) -> None:
@@ -72,6 +79,13 @@ def source_sql() -> str | None:
     """The source of the statement being rendered, when one is set."""
     source = _SOURCE.get()
     return source.sql if source is not None else None
+
+
+def written_quoted(value: str) -> str | None:
+    """The source text of the string literal `value`, when the statement writes
+    it in a quote other than `'` and writes it one way."""
+    source = _SOURCE.get()
+    return None if source is None else source.quoted.get(value)
 
 
 def written_type(kind: exp.DataType.Type) -> str | None:
@@ -140,7 +154,9 @@ class _HouseCastMixin:
             # and the census decides.
             if sql.startswith(bare) and (
                     sql == bare or not written.upper().endswith("TIME ZONE")):
-                sql = written.upper() + sql[len(bare):]
+                # A bracketed name (`[int]`) is quoted: kept exactly as written.
+                name = written if written.startswith("[") else written.upper()
+                sql = name + sql[len(bare):]
         # DECIMAL and NUMERIC are exact synonyms in postgres/redshift. "preserve"
         # (the default) keeps the author's; NUMERIC or DECIMAL makes it uniform.
         target = active_style().decimal_style
@@ -233,6 +249,96 @@ class _HouseRedshiftGenerator(_HouseCastMixin, Redshift.Generator):
     DIALECT = "redshift"
 
 
+@cache
+def _writes_call(sql: str, dialect: str, keyword: TokenType) -> bool:
+    """Whether `sql` writes `keyword(` (`CURRENT_TIMESTAMP(`, `CURRENT_DATE(`)
+    as code, read from tokens so a comment or string that mentions it does not
+    count."""
+    tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+    return any(a.token_type is keyword and b.token_type is TokenType.L_PAREN
+               for a, b in itertools.pairwise(tokens))
+
+
+@cache
+def _bare_interval_numbers(sql: str, dialect: str) -> frozenset[str]:
+    """The numbers `sql` writes unquoted right after INTERVAL (`INTERVAL 1 HOUR`),
+    less any value it also writes quoted there (`INTERVAL '1' DAY`)."""
+    tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+    after = [(b.token_type, b.text) for a, b in itertools.pairwise(tokens)
+             if a.token_type is TokenType.INTERVAL]
+    numbers = {text for kind, text in after if kind is TokenType.NUMBER}
+    return frozenset(numbers - {text for kind, text in after if kind is TokenType.STRING})
+
+
+def _current_timestamp_as_written(generator_cls):
+    """A `TRANSFORMS` entry for `CURRENT_TIMESTAMP`, which parses to one node
+    with or without `()`. Snowflake's and Databricks's generators print the call
+    form; this prints the bare form unless the statement writes the call.
+    A statement writing both forms gets the call form and falls back to cased."""
+    original = generator_cls.TRANSFORMS.get(exp.CurrentTimestamp)
+
+    def transform(self, expression):
+        if (not expression.args.get("this") and not expression.args.get("sysdate")
+                and not _writes_call(source_sql() or "", self.DIALECT,
+                                     TokenType.CURRENT_TIMESTAMP)):
+            return "CURRENT_TIMESTAMP"
+        return original(self, expression) if original else self.function_fallback_sql(expression)
+    return transform
+
+
+class _HouseQuotesMixin:
+    """String literals in the quotes the author used. Snowflake's and
+    Databricks's generators print every string as `'...'`, so `$$Hi$$`,
+    `"Hi"` and `r'a\\b'` came back respelt; the source text is printed instead
+    whenever the statement writes that value one way (`written_quoted`)."""
+
+    def literal_sql(self, expression: exp.Literal) -> str:
+        if expression.is_string and (raw := written_quoted(expression.this)):
+            return raw
+        return super().literal_sql(expression)
+
+    def rawstring_sql(self, expression: exp.RawString) -> str:
+        if raw := written_quoted(expression.this):
+            return raw
+        return super().rawstring_sql(expression)
+
+
+class _HouseCurrentDateMixin:
+    """`CURRENT_DATE()` where the author wrote the call. One node either way,
+    which the generators print bare."""
+
+    def currentdate_sql(self, expression: exp.CurrentDate) -> str:
+        if not expression.args.get("this") and _writes_call(
+                source_sql() or "", self.DIALECT, TokenType.CURRENT_DATE):
+            return "CURRENT_DATE()"
+        return super().currentdate_sql(expression)
+
+
+class _HouseSnowflakeGenerator(_HouseCurrentDateMixin, _HouseQuotesMixin, _HouseCastMixin,
+                               Snowflake.Generator):
+    DIALECT = "snowflake"
+    TRANSFORMS: ClassVar[dict] = {
+        **Snowflake.Generator.TRANSFORMS,
+        exp.CurrentTimestamp: _current_timestamp_as_written(Snowflake.Generator)}
+
+
+class _HouseDatabricksGenerator(_HouseCurrentDateMixin, _HouseQuotesMixin, _HouseCastMixin,
+                                Databricks.Generator):
+    DIALECT = "databricks"
+    TRANSFORMS: ClassVar[dict] = {
+        **Databricks.Generator.TRANSFORMS,
+        exp.CurrentTimestamp: _current_timestamp_as_written(Databricks.Generator)}
+
+    def interval_sql(self, expression: exp.Interval) -> str:
+        """`INTERVAL 1 HOUR` as written: the parser stores every interval number
+        as a string, which prints `INTERVAL '1' HOUR`."""
+        this, unit = expression.this, expression.args.get("unit")
+        if (isinstance(this, exp.Literal) and this.is_string and unit is not None
+                and this.name in _bare_interval_numbers(source_sql() or "", self.DIALECT)):
+            return f"INTERVAL {this.name} {self.sql(unit)}"
+        return super().interval_sql(expression)
+
+
 class _HouseTSQLGenerator(_HouseCastMixin, TSQL.Generator):
     """T-SQL wants the mixin's neq/decimal handling but NOT its cast form.
 
@@ -254,6 +360,8 @@ _HOUSE_GENERATORS = {
     "postgres": (Postgres, _HousePostgresGenerator),
     "redshift": (Redshift, _HouseRedshiftGenerator),
     "tsql": (TSQL, _HouseTSQLGenerator),
+    "snowflake": (Snowflake, _HouseSnowflakeGenerator),
+    "databricks": (Databricks, _HouseDatabricksGenerator),
 }
 
 
@@ -289,8 +397,36 @@ class _HouseRedshiftParser(Redshift.Parser):
     FUNCTIONS: ClassVar[dict] = {**Redshift.Parser.FUNCTIONS, "DATE_TRUNC": _house_date_trunc}
 
 
+class _HouseSnowflakeParser(Snowflake.Parser):
+    FUNCTIONS: ClassVar[dict] = {**Snowflake.Parser.FUNCTIONS, "DATE_TRUNC": _house_date_trunc}
+    # The stock parser writes Snowflake's default `(38, 0)` into a bare
+    # NUMERIC/DECIMAL, a parameter the author never wrote. The comparison
+    # parses (stock) still add it to both sides.
+    TYPE_CONVERTERS: ClassVar[dict] = {}
+
+
+def _house_date_sub(args):
+    """DATE_SUB(d, n) as a plain call. The stock parser builds
+    `TsOrDsAdd(d, n * -1)`, which prints `DATE_ADD(d, n * -1)`. Layout parse
+    only; the comparison parses still normalise both sides the stock way."""
+    return exp.Anonymous(this="DATE_SUB", expressions=list(args))
+
+
+class _HouseDatabricksParser(Databricks.Parser):
+    FUNCTIONS: ClassVar[dict] = {**Databricks.Parser.FUNCTIONS, "DATE_TRUNC": _house_date_trunc,
+                                 "DATE_SUB": _house_date_sub}
+
+
 class _HousePostgresParseDialect(Postgres):
     Parser = _HousePostgresParser
+
+
+class _HouseSnowflakeParseDialect(Snowflake):
+    Parser = _HouseSnowflakeParser
+
+
+class _HouseDatabricksParseDialect(Databricks):
+    Parser = _HouseDatabricksParser
 
 
 class _HouseRedshiftParseDialect(Redshift):
@@ -301,6 +437,8 @@ class _HouseRedshiftParseDialect(Redshift):
 _HOUSE_PARSE_DIALECTS = {
     "postgres": _HousePostgresParseDialect,
     "redshift": _HouseRedshiftParseDialect,
+    "snowflake": _HouseSnowflakeParseDialect,
+    "databricks": _HouseDatabricksParseDialect,
     # T-SQL has no DATE_TRUNC, so it needs no parse-time override: the stock
     # dialect is used, which parse_dialect falls back to for any unlisted name.
 }

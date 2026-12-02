@@ -28,7 +28,7 @@ import sqlglot
 from sqlglot import exp
 
 from sqlalign.sourcecase import misparsed_table_names
-from sqlalign.splitter import DOLLAR_TAG, _region_end, backslash_escapes
+from sqlalign.splitter import DOLLAR_TAG, _region_end, scan_rules
 
 # A bare word: identifier-shaped, and UNICODE-aware on purpose. `apply` enters
 # this pattern on any `ch.isalpha()`, which is true of `é`: an ASCII-only
@@ -104,12 +104,16 @@ def apply(text: str, names: set[str], case: str, dialect: str) -> str:
     """
     if case == "upper":
         return text                       # what the handlers already emit
-    backslash, brackets = backslash_escapes(dialect), dialect == "tsql"
+    rules = scan_rules(dialect)
     out: list[str] = []
     i, n = 0, len(text)
     while i < n:
         ch = text[i]
-        if ch == "$" and (m := DOLLAR_TAG.match(text, i)):
+        if ch == "$" and rules.dollar != "bare" and (m := DOLLAR_TAG.match(text, i)):
+            # (A bare `$$...$$` is not a body of SQL: a string in Snowflake, a
+            # Python body in Databricks. The whole region is copied by
+            # `_region_end` below.)
+            #
             # A dollar-quote delimiter is not a keyword. Its case is part of the
             # delimiter -- Postgres matches `$BODY$` against `$BODY$` and not
             # against `$body$` -- so lowering it respells the author's text, and
@@ -123,7 +127,7 @@ def apply(text: str, names: set[str], case: str, dialect: str) -> str:
             # is checked before `_region_end`, which would skip the whole body.
             out.append(m.group(0))
             i = m.end()
-        elif (end := _region_end(text, i, backslash=backslash, brackets=brackets)) is not None:
+        elif (end := _region_end(text, i, rules)) is not None:
             # A string, quoted identifier (`"..."`, T-SQL `[...]`) or comment:
             # copied as written. A T-SQL `[Order Id]` is one Identifier, so its
             # inner words must not be cased one by one either.

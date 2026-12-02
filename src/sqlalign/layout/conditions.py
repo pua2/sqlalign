@@ -33,8 +33,8 @@ import functools
 import sqlglot
 from sqlglot import exp
 
-from sqlalign.casing import active_style, render_expr
-from sqlalign.ir import Line, Seg, comment_seg, split_trailing_comments
+from sqlalign.casing import active_style, render_expr, source_sql
+from sqlalign.ir import Line, Seg, comment_seg, is_line_comment, split_trailing_comments
 from sqlalign.layout import Unsupported
 
 # Binary comparison / pattern operators whose left and right operands both render
@@ -57,6 +57,30 @@ _CMP_OP = {
     exp.SimilarTo: "SIMILAR TO", exp.RegexpLike: "~", exp.RegexpILike: "~*",
 }
 _NEGATED_OP = {exp.RegexpLike: "!~", exp.RegexpILike: "!~*"}
+# `~` is Postgres's and Redshift's. Elsewhere a regex match is written
+# `RLIKE`/`REGEXP` (Snowflake, Databricks) or not at all (T-SQL).
+_TILDE_DIALECTS = frozenset({"postgres", "redshift"})
+
+
+@functools.cache
+def _regex_word(sql: str, dialect: str) -> str | None:
+    """The one infix word `sql` writes for a regex match (`RLIKE` or `REGEXP`),
+    or None when it writes none or both. sqlglot reads both as one node and
+    prints neither (`REGEXP_LIKE(a, 'x')`), so the source has to say."""
+    words = {t.text.upper() for t in sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+             if t.token_type is sqlglot.TokenType.RLIKE}
+    return words.pop() if len(words) == 1 else None
+
+
+def _regex_op(cond, dialect) -> str | None:
+    """The operator for a regex predicate under `dialect`; None to render it
+    whole as an expression."""
+    if dialect in _TILDE_DIALECTS:
+        return _CMP_OP[type(cond)]
+    if isinstance(cond, exp.RegexpLike) and cond.args.get("flag") is None:
+        # A flags argument (`REGEXP_LIKE(a, 'x', 'i')`) has no infix form.
+        return _regex_word(source_sql() or "", dialect)
+    return None
 
 
 def condition_block(keyword, node, scope, anchor, dialect, width):
@@ -83,7 +107,7 @@ def condition_block(keyword, node, scope, anchor, dialect, width):
         # so it takes the END of the row above, which is also where the author
         # wrote it, and the only idempotent spelling.
         lead = cond.meta.get("sqlalign_lead")
-        if lead is not None and ("\n" in lead or lead.startswith("--")):
+        if lead is not None and ("\n" in lead or is_line_comment(lead)):
             if lines:
                 lines[-1].segs.append(comment_seg(lead))
             else:
@@ -308,7 +332,8 @@ def predicate_segs(cond, scope, dialect):
 
     # `b !~ 'x'` is its own operator, not a negated one, so it keeps the
     # operator column to itself rather than growing a `NOT ` prefix.
-    if isinstance(cond, exp.Not) and type(cond.this) in _NEGATED_OP:
+    if (isinstance(cond, exp.Not) and type(cond.this) in _NEGATED_OP
+            and dialect in _TILDE_DIALECTS):
         inner = cond.this
         return [Seg(render_expr(inner.this, dialect)),
                 Seg(_NEGATED_OP[type(inner)], scope=scope, kind="op"),
@@ -349,6 +374,8 @@ def predicate_segs(cond, scope, dialect):
         return [*inner[:-1], Seg(f"{inner[-1].text} ESCAPE {escape}")]
 
     op = _CMP_OP.get(type(cond))
+    if isinstance(cond, (exp.RegexpLike, exp.RegexpILike)):
+        op = _regex_op(cond, dialect)
     if op is None:
         # A predicate with no comparison operator to hold a column: a bare
         # boolean column (`WHERE flag`), a literal (`WHERE false`), a call
