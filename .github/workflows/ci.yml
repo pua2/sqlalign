@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Called by the public repository's weekly.yml, which owns the schedule:
+  # scheduled minutes are free there and billed here.
+  workflow_call:
 
 # A new push supersedes the run in flight. Actions minutes are free for public
 # repositories, but a queue of stale runs still delays the useful one.
