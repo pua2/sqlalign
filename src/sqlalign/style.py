@@ -56,7 +56,7 @@ class Style:
     # form, GROUP BY references, alias presence, identifier case: is passed
     # through untouched and is not a knob.
     neq_style: str = "!="            # "!=" | "<>"
-    decimal_style: str = "NUMERIC"   # "NUMERIC" | "DECIMAL"
+    decimal_style: str = "preserve"  # "preserve" | "NUMERIC" | "DECIMAL"
 
     # `FROM orders o` or `FROM orders AS o`. A third collapsed spelling: both
     # forms parse identically, so the printed one is chosen here.
@@ -146,9 +146,10 @@ class Style:
                              f"{self.select_indent!r}")
         if self.neq_style not in ("!=", "<>"):
             raise ValueError(f"neq_style must be '!=' or '<>', got {self.neq_style!r}")
-        if self.decimal_style not in ("NUMERIC", "DECIMAL"):
+        if self.decimal_style not in ("preserve", "NUMERIC", "DECIMAL"):
             raise ValueError(
-                f"decimal_style must be 'NUMERIC' or 'DECIMAL', got {self.decimal_style!r}")
+                f"decimal_style must be 'preserve', 'NUMERIC' or 'DECIMAL', got "
+                f"{self.decimal_style!r}")
         if self.table_alias_style not in ("bare", "as"):
             raise ValueError("table_alias_style must be 'bare' or 'as', got "
                              f"{self.table_alias_style!r}")
@@ -173,7 +174,7 @@ SETTING_SUMMARIES: dict[str, str] = {
     "river_gutter": "How wide the river's gutter is.",
     "table_alias_style": "Whether a table alias is written bare or with `AS`.",
     "neq_style": "How the not-equal operator is spelled.",
-    "decimal_style": "How the fixed-point type is spelled.",
+    "decimal_style": "How the fixed-point type is spelled: as written, or always one way.",
     "width": "The column the formatter tries to stay inside.",
     "blank_lines_between_statements": "How many blank lines separate two statements.",
     "body_blank_lines": "How many blank lines separate statements inside a `$$` body.",

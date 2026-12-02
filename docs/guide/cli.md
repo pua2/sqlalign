@@ -108,7 +108,7 @@ clause_keyword_align = "left"
 river_gutter = 6
 format_dollar_bodies = true
 neq_style = "!="
-decimal_style = "NUMERIC"
+decimal_style = "preserve"
 table_alias_style = "bare"
 keyword_case = "upper"
 protect_templating = true
@@ -171,13 +171,14 @@ file itself is read.
 | `--on-placement {inline,own_line}` | `inline` *(house)* | Whether a `JOIN`'s `ON` rides the table line or drops below it. **`own_line` retires the FROM-block-wide `ON` column** — there is no longer an `ON` after each alias to align — so `join_conditions` has nothing to act on. |
 | `--keyword-case {upper,lower}` | `upper` *(house)* | Case for keywords, function names and type names. Your identifiers and string literals are never touched. |
 | `--neq-style {!=,<>}` | `!=` | Spelling for the not-equal operator. |
-| `--decimal-style {NUMERIC,DECIMAL}` | `NUMERIC` | Spelling for the `NUMERIC`/`DECIMAL` type. |
+| `--decimal-style {preserve,NUMERIC,DECIMAL}` | `preserve` | Spelling for the `NUMERIC`/`DECIMAL` type: as written, or always one of the two. |
 | `--no-protect-templating` | off *(protected)* | Do not mask Jinja/dbt template expressions (`{{ … }}`, `{% … %}`, `{# … #}`) before formatting. With protection on, each expression becomes a same-width placeholder, so alignment is computed against the real text width. |
 | `--no-format-bodies` | off *(formatted)* | Leave dollar-quoted (`$$`) procedure and function bodies untouched. On by default; off passes the whole `CREATE FUNCTION`/`PROCEDURE` through byte-identical. |
 
-`--neq-style` and `--decimal-style` exist because sqlglot's parser collapses each
-of those pairs into a single AST node, so a spelling has to be chosen when
-printing. They are the only two places sqlalign picks for you.
+`--neq-style` exists because sqlglot's parser collapses `!=` and `<>` into a
+single AST node, so a spelling has to be chosen when printing. Type names
+collapse too, but sqlalign prints the one you wrote; `--decimal-style` only
+makes `decimal`/`numeric` uniform when you ask for it.
 
 ### Presets
 

@@ -312,10 +312,6 @@ def test_the_valid_key_lists_printed_in_the_docs_are_the_real_one():
 @pytest.mark.parametrize(("sql", "dialect", "expected"), [
     ("select * from t pivot (sum(x) for y in ('a'));", "postgres",
      "PIVOT: this dialect has no such syntax"),
-    ("create table t (a real not null, b int);", "tsql",
-     "tsql: type whose spelling sqlglot cannot preserve"),
-    ("select cast(x as ntext) from t;", "tsql",
-     "tsql: type whose spelling sqlglot cannot preserve"),
 ])
 def test_the_decline_names_quoted_in_the_docs_are_the_ones_produced(sql, dialect, expected):
     """1.3 started naming the construct inside `unsupported construct (…)`, and

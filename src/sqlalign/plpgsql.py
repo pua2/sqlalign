@@ -21,7 +21,7 @@ from functools import cache
 import sqlglot
 from sqlglot import exp
 
-from sqlalign.casing import render_expr
+from sqlalign.casing import render_expr, reset_source, set_source
 from sqlalign.layout import Unsupported
 from sqlalign.splitter import DOLLAR_TAG, split_statements
 
@@ -343,11 +343,19 @@ def _header_lines(node, dialect: str, tag: str) -> list[str]:
     lines = [head]
     props = node.args.get("properties")
     returns = language = None
+    # Properties that say how the function runs, not what it does to its
+    # body: each on its own line after LANGUAGE, spelled as Postgres spells
+    # them (sqlglot prints SECURITY DEFINER as `SQL SECURITY DEFINER`).
+    behaviour = []
     for p in (props.expressions if props else []):
         if isinstance(p, exp.ReturnsProperty):
             returns = p
         elif isinstance(p, exp.LanguageProperty):
             language = p
+        elif isinstance(p, exp.StabilityProperty):          # STABLE / IMMUTABLE / VOLATILE
+            behaviour.append(render_expr(p, dialect))
+        elif isinstance(p, exp.SqlSecurityProperty):        # SECURITY DEFINER / INVOKER
+            behaviour.append(f"SECURITY {str(p.this).upper()}")
         else:
             raise Unsupported(f"plpgsql: property {type(p).__name__}")
     if returns is not None:
@@ -364,6 +372,7 @@ def _header_lines(node, dialect: str, tag: str) -> list[str]:
     # which was written (a Literal against a Var), so it is given back.
     quoted = isinstance(language.this, exp.Literal) and language.this.is_string
     lines.append(f"LANGUAGE '{lang}'" if quoted else f"LANGUAGE {lang}")
+    lines.extend(behaviour)
     lines.append("AS " + tag)
     return lines
 
@@ -400,10 +409,16 @@ def _render_sql_stmt(raw: str, dialect: str, style) -> str:
         return "\n".join(leading)
     code, comment = _split_comment(code)
     code = code.rstrip().rstrip(";").rstrip()
+    # The body statement is its own source: a spelling is restored from the
+    # statement it was written in (`casing.set_source`), and a `$$` body is one
+    # opaque token to the statement around it.
+    source = set_source(code + ";", dialect)
     try:
         rendered = _format_statement(code + ";", dialect, style)
     except Unsupported:
         rendered = code + ";"
+    finally:
+        reset_source(source)
     if comment:
         rendered = f"{rendered} {comment}"
     return _above(leading, rendered)
@@ -465,11 +480,23 @@ def _render_branch(raw: str, dialect: str) -> str:
 
 
 def _render_declare(decls: list[str], dialect: str) -> str:
-    # v1 models a single declaration (both fixtures). Multi-declaration column
-    # alignment is unexercised, so it declines rather than guess.
-    if len(decls) != 1:
-        raise Unsupported("plpgsql: multiple DECLARE entries")
-    parts = decls[0].split(None, 1)
+    """One declaration rides the DECLARE line (`DECLARE n INT;`). Several are a
+    block: DECLARE alone, then each declaration on its own line, two in, with
+    its own-line comments above it."""
+    if len(decls) == 1 and not decls[0].lstrip().startswith("--"):
+        return "DECLARE " + _declare_entry(decls[0], dialect)
+    # A comment leading a declaration (even the only one) cannot share the
+    # DECLARE line, so a commented declaration takes the block form.
+    entries = []
+    for decl in decls:
+        leading, decl = _own_line_comments(decl)
+        entries += [*leading, *([_declare_entry(decl, dialect)] if decl else [])]
+    return "\n".join(["DECLARE", *("  " + entry for entry in entries)])
+
+
+def _declare_entry(decl: str, dialect: str) -> str:
+    """`name type [:= value];` with its trailing comment, keywords cased."""
+    parts = decl.split(None, 1)
     if len(parts) != 2:
         raise Unsupported("plpgsql DECLARE: unrecognized declaration")
     name, rest = parts
@@ -482,7 +509,7 @@ def _render_declare(decls: list[str], dialect: str) -> str:
     # so the terminator arrives here in the middle: `int; -- note`. It is dropped
     # and re-added after the code, which is where it belongs.
     rest = rest.rstrip().rstrip(";").rstrip()
-    declared = f"DECLARE {name} {_upper_kw(rest, dialect)};"
+    declared = f"{name} {_upper_kw(rest, dialect)};"
     return f"{declared} {comment}" if comment else declared
 
 
@@ -577,7 +604,9 @@ def _parse_body_elements(body: str, dialect: str, style, language="plpgsql") -> 
     if i < n and _first_word(cls[i]) == "declare":
         decls = [cls[i][len("declare"):].strip()]
         i += 1
-        while i < n and _first_word(cls[i]) != "begin":
+        # Past any comments glued to it: `-- setup` above BEGIN made the BEGIN
+        # clause read as one more declaration.
+        while i < n and _first_word(_own_line_comments(cls[i])[1]) != "begin":
             decls.append(cls[i].strip())
             i += 1
         elements.append(_above(comments, _render_declare(decls, dialect)))

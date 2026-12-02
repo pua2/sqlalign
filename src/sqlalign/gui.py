@@ -83,7 +83,7 @@ CONTROLS: tuple[dict, ...] = (
     {"name": "table_alias_style", "kind": "choice", "choices": ("bare", "as"),
      "label": "Table aliases"},
     {"name": "neq_style", "kind": "choice", "choices": ("!=", "<>"), "label": "Not-equal"},
-    {"name": "decimal_style", "kind": "choice", "choices": ("NUMERIC", "DECIMAL"),
+    {"name": "decimal_style", "kind": "choice", "choices": ("preserve", "NUMERIC", "DECIMAL"),
      "label": "Decimal type"},
     {"name": "width", "kind": "number", "range": (0, 200), "label": "Width (0 = off)"},
     {"name": "body_blank_lines", "kind": "number", "range": (0, 4), "label": "$$ body blanks"},
@@ -373,11 +373,25 @@ def build(root, dialect: str = "postgres") -> dict:
     panel = ttk.Frame(tray)
     slot = tray.create_window((0, 0), window=panel, anchor="nw")
 
+    # Each handler changes the other's widget, so each acts only on a real
+    # change. Reconfiguring unconditionally made a <Configure> loop that Tk 9
+    # settles and Tk 8.6 (python.org's 3.10 and 3.11) does not: at some window
+    # sizes the window never finished opening.
+    fitted = {"width": None}
+
     def _fit(_=None):
-        tray.configure(scrollregion=tray.bbox("all"), width=panel.winfo_reqwidth())
+        tray.configure(scrollregion=tray.bbox("all"))
+        wanted = panel.winfo_reqwidth()
+        if wanted != fitted["width"]:
+            fitted["width"] = wanted
+            tray.configure(width=wanted)
+
+    def _follow(event):
+        if str(event.width) != tray.itemcget(slot, "width"):
+            tray.itemconfigure(slot, width=event.width)
 
     panel.bind("<Configure>", _fit)
-    tray.bind("<Configure>", lambda e: tray.itemconfigure(slot, width=e.width))
+    tray.bind("<Configure>", _follow)
 
     def _wheel(event):
         # Tk reports wheel deltas differently per platform; normalise to lines.
@@ -514,6 +528,15 @@ def build(root, dialect: str = "postgres") -> dict:
             pass
         state["pump"] = root.after(60, pump)
 
+    def stop_pump(event):
+        """However the window goes -- `close()`, an embedder's `destroy()`, a
+        test's -- the timer goes with it. Left scheduled, it fires into a deleted
+        interpreter and Tk prints `invalid command name ...pump` to stderr."""
+        if event.widget is root and state["pump"] is not None:
+            root.after_cancel(state["pump"])
+            state["pump"] = None
+
+    root.bind("<Destroy>", stop_pump, add="+")
     pump()
 
     # ---- controls --------------------------------------------------------

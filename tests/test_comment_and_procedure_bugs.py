@@ -108,7 +108,7 @@ def test_a_procedure_formats_either_way(source_end):
 
 def test_the_parameterised_form_too():
     out = fmt("create procedure p @x int as begin select @x; end;", "tsql")
-    assert out.startswith("CREATE PROCEDURE p @x INTEGER\nAS\nBEGIN\n")
+    assert out.startswith("CREATE PROCEDURE p @x INT\nAS\nBEGIN\n")
     assert out.endswith("END;")
 
 

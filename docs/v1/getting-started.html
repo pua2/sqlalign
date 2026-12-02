@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.3 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.4 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -384,7 +384,7 @@ cannot reproduce exactly is emitted unchanged, with a warning on <strong>stderr<
 <pre><code>sqlalign: broken.sql: passthrough (parse error line 1): this is not sql at all ((( ;
 </code></pre>
 <p>There is a second kind of message, and it means something different:</p>
-<pre><code>sqlalign: q.sql: formatting would change semantics, passed through unformatted: ...
+<pre><code>sqlalign: q.sql: formatting would change semantics (a sqlalign bug, please report), passed through unformatted: ...
 </code></pre>
 <p>That one is a <strong>bug report</strong>, not a decline. It means sqlalign rendered the
 statement, read its own output back, and found it no longer meant the same
@@ -399,13 +399,26 @@ valid output, just unformatted.</p>
 repository unformatted, and nothing tells you which fraction. <code>--report</code>
 counts it:</p>
 <pre><code class="language-console">$ sqlalign --report --check models/
-  1,204 statements   1,151 formatted (95.6%)   53 declined
+  1,204 statements   1,102 formatted (91.5%)   31 cased only   12 unchanged   6 verbatim   53 declined
 
   declined by cause
       38  unsupported  Pivot
       12  unsupported  Subquery
        3  parse        parse error
 </code></pre>
+<p>Only statements the layout ran on count as formatted. The other buckets appear
+when there is something in them:</p>
+<ul>
+<li><strong>cased only</strong>: the statement's keywords were recased and nothing else
+changed, because sqlalign renders it from its own source (<code>SET ... TO</code>, or a
+statement the layout would have respelt).</li>
+<li><strong>unchanged</strong>: it came out exactly as it went in, usually because it was
+already formatted.</li>
+<li><strong>verbatim</strong>: left as written on purpose: a session or maintenance command
+sqlglot cannot parse (<code>VACUUM</code>, <code>SET ROLE</code>, <code>CALL</code>, <code>EXPLAIN</code>), or a <code>$$</code> body
+under <code>--no-format-bodies</code>. These are
+not declines and never count against <code>--max-declines</code>.</li>
+</ul>
 <p><code>--max-declines N</code> turns that into a gate — exit <code>1</code> if more than N statements
 were passed through. Start it at whatever your repository reports today and
 ratchet it down; it stops new unformattable SQL arriving unnoticed.</p>
@@ -694,6 +707,7 @@ result = sqlalign.format_result(sql, dialect=&quot;redshift&quot;)
 result.text          # the formatted SQL
 result.statements    # how many statements were seen
 result.declines      # what was passed through, and why
+result.outcomes      # for every other statement: formatted, cased, unchanged or verbatim
 </code></pre>
 <p><code>format</code> returns the text. <code>format_result</code> also tells you what happened, which
 matters more than it sounds: a statement sqlalign cannot model comes back

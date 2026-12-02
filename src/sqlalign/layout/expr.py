@@ -80,6 +80,7 @@ def nested_break_body(item, anchor, dialect, width):
         case_node, case_node.args["ifs"], case_node.args.get("default"), anchor,
         when_col, dialect,
         head=prefix + head_text, end_indent=case_col + _END_OFFSET, end_suffix=suffix,
+        width=width,
     )
 
 

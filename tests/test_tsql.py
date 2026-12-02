@@ -63,28 +63,38 @@ def test_postgres_limit_is_unaffected():
     assert out.endswith("LIMIT 10;")
 
 
-# ---- the parse-time type collapses decline --------------------------------
+# ---- types sqlglot collapses at parse keep the author's spelling -----------
 
-@pytest.mark.parametrize("sql", [
-    "select cast(x as real) from t;",
-    "create table t (a real not null);",
-    "create table t (a ntext);",
-    "select cast(x as NTEXT) from t;",
+@pytest.mark.parametrize(("sql", "spelt"), [
+    ("select cast(x as real) from t;", "REAL"),
+    ("create table t (a real not null);", "REAL"),
+    ("create table t (a ntext);", "NTEXT"),
+    ("select cast(x as NTEXT) from t;", "NTEXT"),
+    ("create table t (a timestamp);", "TIMESTAMP"),
 ])
-def test_lossy_types_decline_to_passthrough(sql):
-    """REAL/NTEXT lose their meaning through sqlglot's parse, and ast_equal cannot
-    see it, so the statement must pass through byte-identical instead."""
+def test_collapsed_types_keep_their_spelling(sql, spelt):
+    """sqlglot parses REAL as FLOAT and NTEXT as TEXT, which are different types
+    in SQL Server (precision, Unicode). The type is printed as written, so
+    they format instead of declining; `timestamp` no longer becomes ROWVERSION."""
     result = _fmt(sql)
-    assert result.text == sql
-    assert result.warnings
+    assert result.declines == ()
+    assert spelt in result.text and "FLOAT" not in result.text
+    assert "ROWVERSION" not in result.text and "VARCHAR(MAX)" not in result.text
+
+
+def test_real_and_float_in_one_statement_are_not_merged():
+    """Two spellings of one sqlglot type in one statement cannot each be matched
+    to its node; the token census then falls back to casing the source."""
+    sql = "create table t (a real, b float);"
+    result = _fmt(sql)
+    assert "REAL" in result.text and "FLOAT" in result.text
 
 
 def test_synonym_types_still_format():
-    """INT/INTEGER and DECIMAL/NUMERIC also collapse, but they ARE synonyms, so
-    canonicalising them is the same call the house style already makes."""
+    """INT/INTEGER also collapse; the author's spelling is kept."""
     result = _fmt("select cast(x as int) from t;")
     assert result.warnings == []
-    assert "CAST(x AS INTEGER)" in result.text
+    assert "CAST(x AS INT)" in result.text
 
 
 # ---- casts: T-SQL has no `::` ---------------------------------------------

@@ -15,6 +15,8 @@ since Union et al. are not Select subclasses.
 ddl.py and dml.py) live here because declining is the contract every layout
 module is written against, not a detail of any one of them.
 """
+import re
+
 from sqlglot import exp
 
 from sqlalign.casing import active_style, render_expr
@@ -29,6 +31,34 @@ class Unsupported(Exception):
     verbatim. Raising it is therefore the safe way to *decline* a construct;
     never emit a partial/guessed layout for something we do not fully handle.
     """
+
+
+class Verbatim(Unsupported):
+    """A statement left as written by decision rather than as a gap.
+
+    Passed through like any decline, but not reported as one: no warning, not
+    counted against --max-declines, and `--report` names it verbatim.
+    """
+
+
+# Commands sqlglot cannot parse (`exp.Command`) that stay exactly as written
+# (owner decision, 2026-12-01): session, maintenance and invocation statements
+# with nothing to lay out. Any other Command is a gap, and declines with a warning.
+_VERBATIM_COMMANDS = frozenset({
+    "SET", "RESET", "VACUUM", "CALL", "EXPLAIN", "UNLOAD", "BEGIN", "END",
+    "LISTEN", "NOTIFY", "DISCARD", "CHECKPOINT", "REINDEX", "CLUSTER"})
+_OWNER_TO = re.compile(r"\bOWNER\s+TO\b", re.IGNORECASE)
+
+
+def _is_verbatim(node: exp.Expression) -> bool:
+    if not isinstance(node, exp.Command):
+        return False
+    word = str(node.this).strip().upper()
+    if word in _VERBATIM_COMMANDS:
+        return True
+    rest = node.args.get("expression")      # the unparsed remainder: a str or a Literal
+    rest = rest.this if isinstance(rest, exp.Expression) else rest
+    return word == "ALTER" and bool(_OWNER_TO.search(str(rest or "")))
 
 
 def guard_args(node: exp.Expression, allowed: set[str], label: str | None = None) -> None:
@@ -47,6 +77,13 @@ def guard_args(node: exp.Expression, allowed: set[str], label: str | None = None
             raise Unsupported(f"{label or type(node).__name__} arg: {name}")
 
 
+# One-line statements with no layout to compute, cased from their own source.
+# `SET` because its generator respells (`TO` as `=`); the transaction statements
+# and `ANALYZE` because there is nothing to lay out and the source is already
+# what the author meant (`BEGIN TRANSACTION`, `COMMIT WORK`, `END`).
+_FROM_SOURCE = (exp.Set, exp.Transaction, exp.Commit, exp.Rollback, exp.Analyze)
+
+
 def layout_statement(node: exp.Expression, dialect: str, width, anchor: int = 0) -> list[Line]:
     from sqlalign.layout import cte as _cte
     from sqlalign.layout import ddl as _ddl
@@ -55,7 +92,13 @@ def layout_statement(node: exp.Expression, dialect: str, width, anchor: int = 0)
     from sqlalign.layout import setop as _setop
 
     if node.args.get("with_") is not None:
-        return _cte.layout_with(node, dialect, width)
+        # The CTE layout works from column 0; nested (a WITH inside a subquery's
+        # parentheses) it moves to the caller's anchor with everything else.
+        # Unshifted it printed at column 0 inside the parentheses (#150).
+        lines = _cte.layout_with(node, dialect, width)
+        for line in lines:
+            line.indent += anchor
+        return lines
     if isinstance(node, (exp.Create, exp.TruncateTable, exp.Grant, exp.Revoke,
                          exp.Alter, exp.Drop, exp.Comment, exp.Declare, exp.Copy)):
         return _ddl.ddl_lines(node, dialect, width, anchor)
@@ -63,7 +106,7 @@ def layout_statement(node: exp.Expression, dialect: str, width, anchor: int = 0)
     # (e.g. GRANT ... ON ALL TABLES IN SCHEMA ...) still gets keyword casing.
     if isinstance(node, exp.Command) and str(node.this).upper() == "GRANT":
         return _ddl.ddl_lines(node, dialect, width, anchor)
-    if isinstance(node, exp.Set):
+    if isinstance(node, _FROM_SOURCE):
         return _source_lines(node, dialect, anchor)
     if isinstance(node, exp.Values):
         return _dml.values_lines(node, dialect, anchor)
@@ -73,6 +116,8 @@ def layout_statement(node: exp.Expression, dialect: str, width, anchor: int = 0)
         return _setop.layout_setop(node, dialect, width, anchor)
     if isinstance(node, exp.Select):
         return _select.layout_select(node, dialect, width, anchor)
+    if _is_verbatim(node):
+        raise Verbatim(construct_name(node, dialect))
     raise Unsupported(construct_name(node, dialect))
 
 
@@ -83,7 +128,8 @@ def _source_lines(node, dialect: str, anchor: int):
     not which spelling made it, so its generator always prints `=`, and under
     T-SQL it drops `LOCAL` and `SESSION` outright. There is no layout to
     compute either -- SET is one line -- so the statement is its own source
-    with its keywords cased.
+    with its keywords cased. The transaction statements and `ANALYZE` (see
+    `_FROM_SOURCE`) take the same path: one line, nothing to lay out.
 
     Its own source is the statement without the comments around it: the
     caller keeps those and puts them back, so including them here printed
@@ -174,12 +220,23 @@ def row_keyword(join):
 
 
 def table_name(table: exp.Expression, dialect: str) -> str:
-    """A table reference rendered WITHOUT its alias, which the callers position
-    in their own alignment column. Shared by select.py and fromjoin.py for the
-    same cycle-breaking reason as `join_keyword`."""
+    """A table reference rendered WITHOUT its alias or hints, which the callers
+    position themselves. Shared by select.py and fromjoin.py for the same
+    cycle-breaking reason as `join_keyword`."""
     bare = table.copy()
     bare.set("alias", None)
+    bare.set("hints", None)
     return render_expr(bare, dialect)
+
+
+def table_hints(table: exp.Expression, dialect: str) -> str | None:
+    """A table's T-SQL hints (`WITH (NOLOCK)`), which go AFTER its alias.
+
+    Rendered with the name, they came before it (`t WITH (NOLOCK) x`), which
+    T-SQL reads differently, so every such statement declined.
+    """
+    hints = table.args.get("hints") if isinstance(table, exp.Table) else None
+    return " ".join(render_expr(h, dialect) for h in hints) if hints else None
 
 
 def comma_clause(keyword, texts, anchor, comments=None):

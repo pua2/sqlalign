@@ -38,9 +38,9 @@ def test_create_schema_formats():
 
 
 def test_unsupported_create_passes_through():
-    # a CREATE we don't model still degrades to safe passthrough. CREATE
-    # EXTENSION carries a `properties` shape nothing here reads.
+    # A CREATE sqlglot cannot parse is an `exp.Command`. Unlike `VACUUM` or
+    # `SET ROLE` it is a gap, not a decision, so it still declines with a warning.
     src = "create extension if not exists postgis;\n"
     r = format_sql(src)
     assert r.text == src
-    assert r.warnings
+    assert r.warnings and [d.reason for d in r.declines] == ["CREATE"]

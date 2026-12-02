@@ -50,6 +50,7 @@ from sqlalign.layout import (
     guard_args,
     select_item_col,
     table_alias,
+    table_hints,
     table_name,
 )
 from sqlalign.layout.case import case_lines
@@ -372,6 +373,9 @@ def _from_body(frm, anchor, dialect, tag, width):
     alias = table_alias(table, dialect)
     if alias is not None:
         segs.append(Seg(alias, scope=f"from@{tag}", kind="alias"))
+    hints = table_hints(table, dialect)
+    if hints is not None:
+        segs.append(Seg(hints))
     return [Line(kw_anchor, segs)]
 
 

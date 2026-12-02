@@ -53,6 +53,7 @@ from sqlalign.layout import (
     guard_args,
     row_keyword,
     table_alias,
+    table_hints,
     table_name,
 )
 from sqlalign.layout.conditions import predicate_segs, split_conjunction
@@ -109,10 +110,12 @@ def from_join_lines(select, anchor, dialect, width):
 
     prefixes = [(kw, _ref_text(table, dialect)) for kw, table, _ in regular]
     aliases = [table_alias(table, dialect) for _, table, _ in regular]
+    hints = [table_hints(table, dialect) for _, table, _ in regular]
 
     # Regular rows' lines, keyed by their join's id() (None for the FROM row).
     by_id = {}
-    for (_, _, join), prefix, alias in zip(regular, prefixes, aliases, strict=False):
+    for (_, _, join), prefix, alias, hint in zip(regular, prefixes, aliases, hints,
+                                                  strict=False):
         # An unaliased table contributes NO alias segment rather than an empty
         # one. It has nothing to place in the alias column, so it simply does not
         # participate: the column is still resolved from the rows that do have an
@@ -138,6 +141,8 @@ def from_join_lines(select, anchor, dialect, width):
         lead = [head, Seg(name, scope=scope, kind="table")]
         if alias is not None:
             lead.append(Seg(alias, scope=scope, kind="alias"))
+        if hint is not None:
+            lead.append(Seg(hint))
         if join is None:
             by_id[None] = [Line(row_anchor, lead)]
             continue

@@ -97,12 +97,11 @@ def test_an_upstream_round_trip_failure_says_so():
     assert not any("would change semantics" in w for w in result.warnings)
 
 
-def test_the_redshift_text_rewrite_is_upstream_too():
-    """It was reported as a semantic change for as long as it has been caught.
-    The rewrite is sqlglot's — `TEXT` becomes `VARCHAR(MAX)` — so no formatter
-    built on it could satisfy the check either."""
+def test_the_redshift_text_rewrite_no_longer_happens():
+    """sqlglot's generator rewrites `TEXT` as `VARCHAR(MAX)`; the type now prints
+    as written, so there is no upstream rewrite left to report."""
     result = format_sql("create table t (a text not null);", "redshift")
-    assert result.declines[0].kind == "upstream"
+    assert result.declines == () and "a TEXT NOT NULL" in result.text
 
 
 def test_a_real_renderer_fault_still_says_would_change_semantics():

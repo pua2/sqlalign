@@ -189,12 +189,12 @@ def test_alter_several_actions_stack():
     )
 
 
-def test_an_unparsed_alter_still_declines():
+def test_an_unparsed_alter_is_left_verbatim():
     """`ALTER TABLE t OWNER TO bob` is an `exp.Command` — sqlglot did not parse
-    the action, so there is nothing to lay out."""
+    the action, so there is nothing to lay out. Left as written, by decision."""
     result = format_sql("alter table t owner to bob;", "postgres")
-    assert result.warnings
-    assert result.text.strip() == "alter table t owner to bob;"
+    assert result.text == "alter table t owner to bob;"
+    assert (result.declines, result.warnings, result.outcomes) == ((), [], ("verbatim",))
 
 
 # ---- what is NOT sqlalign's to fix ----------------------------------------
@@ -208,7 +208,9 @@ def test_explain_declines_because_sqlglot_does_not_parse_it():
     node = sqlglot.parse_one("explain select a from t", read="postgres")
     assert isinstance(node, sqlglot.exp.Command), "sqlglot parses EXPLAIN now; revisit"
     assert isinstance(node.args["expression"], sqlglot.exp.Literal)
-    assert format_sql("explain select a from t;", "postgres").warnings
+    result = format_sql("explain select a from t;", "postgres")
+    assert result.text == "explain select a from t;"
+    assert result.outcomes == ("verbatim",)
 
 
 def test_order_by_using_is_a_sqlglot_parse_error():

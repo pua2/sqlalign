@@ -32,10 +32,15 @@ from sqlalign.layout import construct_name
     pytest.param("SET search_path TO reporting, public;", "SET", id="Command-SET-list"),
     pytest.param("VACUUM ANALYZE t;", "VACUUM", id="Command-VACUUM"),
 ])
-def test_an_undeclined_statement_is_named_in_sql_not_in_python(sql, name):
+def test_a_command_is_left_verbatim_not_declined(sql, name):
+    """sqlglot cannot parse these, and they stay as written by decision
+    (2026-12-01): counted as verbatim, so they neither warn nor count against
+    --max-declines. `construct_name` still names them in SQL, for anywhere a
+    Command is reported."""
     result = format_sql(sql, "postgres")
-    assert [d.reason for d in result.declines] == [name]
     assert result.text == sql, "not passed through byte-identical"
+    assert (result.declines, result.warnings, result.outcomes) == ((), [], ("verbatim",))
+    assert construct_name(sqlglot.parse_one(sql, read="postgres"), "postgres") == name
 
 
 def test_a_class_name_that_is_not_sql_is_left_alone():
@@ -94,8 +99,8 @@ def test_the_cli_does_not_repeat_sqlglots_fallback_warning(tmp_path, capsys):
     logging.getLogger("sqlglot").setLevel(logging.WARNING)   # undo any earlier run
     main(["--check", str(path)])
     err = capsys.readouterr().err
-    assert "unsupported construct (SET)" in err
     assert "Falling back to parsing" not in err, "sqlglot is still narrating on our stderr"
+    assert err == "", "a verbatim command is not a warning"
 
 
 def test_the_library_leaves_sqlglots_logger_alone():

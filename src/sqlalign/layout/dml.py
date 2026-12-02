@@ -24,6 +24,7 @@ from sqlalign.layout import (
     guard_args,
     layout_statement,
     table_alias,
+    table_hints,
     table_name,
 )
 from sqlalign.layout.conditions import condition_block
@@ -79,7 +80,8 @@ def _table_with_alias(table, dialect):
     alias spelled per `Style.table_alias_style`."""
     alias = table_alias(table, dialect)
     name = table_name(table, dialect)
-    return name + " " + alias if alias is not None else name
+    hints = table_hints(table, dialect)
+    return " ".join(part for part in (name, alias, hints) if part is not None)
 
 
 def _paren_list(items_text, anchor, close_own_line):

@@ -240,7 +240,7 @@ sqlalign: broken.sql: passthrough (parse error line 1): this is not sql at all (
 There is a second kind of message, and it means something different:
 
 ```
-sqlalign: q.sql: formatting would change semantics, passed through unformatted: ...
+sqlalign: q.sql: formatting would change semantics (a sqlalign bug, please report), passed through unformatted: ...
 ```
 
 That one is a **bug report**, not a decline. It means sqlalign rendered the
@@ -260,13 +260,26 @@ counts it:
 
 ```console
 $ sqlalign --report --check models/
-  1,204 statements   1,151 formatted (95.6%)   53 declined
+  1,204 statements   1,102 formatted (91.5%)   31 cased only   12 unchanged   6 verbatim   53 declined
 
   declined by cause
       38  unsupported  Pivot
       12  unsupported  Subquery
        3  parse        parse error
 ```
+
+Only statements the layout ran on count as formatted. The other buckets appear
+when there is something in them:
+
+- **cased only**: the statement's keywords were recased and nothing else
+  changed, because sqlalign renders it from its own source (`SET ... TO`, or a
+  statement the layout would have respelt).
+- **unchanged**: it came out exactly as it went in, usually because it was
+  already formatted.
+- **verbatim**: left as written on purpose: a session or maintenance command
+  sqlglot cannot parse (`VACUUM`, `SET ROLE`, `CALL`, `EXPLAIN`), or a `$$` body
+  under `--no-format-bodies`. These are
+  not declines and never count against `--max-declines`.
 
 `--max-declines N` turns that into a gate — exit `1` if more than N statements
 were passed through. Start it at whatever your repository reports today and
@@ -634,6 +647,7 @@ result = sqlalign.format_result(sql, dialect="redshift")
 result.text          # the formatted SQL
 result.statements    # how many statements were seen
 result.declines      # what was passed through, and why
+result.outcomes      # for every other statement: formatted, cased, unchanged or verbatim
 ```
 
 `format` returns the text. `format_result` also tells you what happened, which

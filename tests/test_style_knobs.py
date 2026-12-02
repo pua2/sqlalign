@@ -46,9 +46,10 @@ def test_neq_style_is_semantics_preserving():
 
 # ---- decimal_style ---------------------------------------------------------
 
-def test_decimal_defaults_to_numeric():
-    out = format_sql("select cast(x as decimal) from t;", "postgres").text
-    assert "NUMERIC" in out and "DECIMAL" not in out
+@pytest.mark.parametrize("spelling", ["decimal", "numeric"])
+def test_decimal_keeps_the_authors_spelling_by_default(spelling):
+    out = format_sql(f"select cast(x as {spelling}) from t;", "postgres").text
+    assert f"CAST(x AS {spelling.upper()})" in out
 
 
 def test_decimal_style_decimal():

@@ -1,6 +1,6 @@
 import sqlglot
 
-from sqlalign.casing import render_expr
+from sqlalign.casing import render_expr, reset_source, set_source
 
 
 def q(sql, read="postgres"):
@@ -18,9 +18,19 @@ def test_boolean_null_upper_identifiers_untouched():
     assert render_expr(e[1], "postgres") == "y IS NULL"
 
 
+def r(sql, dialect="postgres"):
+    """Render the first select item the way the formatter does: with the
+    statement as the source, so a type keeps the author's spelling."""
+    token = set_source(sql, dialect)
+    try:
+        return render_expr(q(sql, dialect).expressions[0], dialect)
+    finally:
+        reset_source(token)
+
+
 def test_cast_forms_preserved():
-    assert render_expr(q("select a::numeric").expressions[0], "postgres") == "a::NUMERIC"
-    assert render_expr(q("select cast(a as date)").expressions[0], "postgres") == "CAST(a AS DATE)"
+    assert r("select a::numeric") == "a::NUMERIC"
+    assert r("select cast(a as date)") == "CAST(a AS DATE)"
 
 
 def test_comma_space_in_args():
@@ -28,18 +38,15 @@ def test_comma_space_in_args():
 
 
 def test_nested_cast_form_preserved():
-    assert render_expr(q("select round(lifetime_value::numeric, 2)").expressions[0],
-                       "postgres") == "ROUND(lifetime_value::NUMERIC, 2)"
+    assert r("select round(lifetime_value::numeric, 2)") == "ROUND(lifetime_value::NUMERIC, 2)"
 
 
 def test_parameterized_numeric_preserved():
-    assert render_expr(q("select a::numeric(12,2)").expressions[0],
-                       "postgres") == "a::NUMERIC(12, 2)"
+    assert r("select a::numeric(12,2)") == "a::NUMERIC(12, 2)"
 
 
-def test_decimal_canonicalizes_to_numeric():
-    assert render_expr(q("select cast(a as decimal(10,2))").expressions[0],
-                       "postgres") == "CAST(a AS NUMERIC(10, 2))"
+def test_decimal_keeps_its_spelling():
+    assert r("select cast(a as decimal(10,2))") == "CAST(a AS DECIMAL(10, 2))"
 
 
 def test_chained_casts_preserved():
@@ -47,5 +54,4 @@ def test_chained_casts_preserved():
 
 
 def test_redshift_uses_house_rules():
-    node = q("select a::decimal(10,2)", "redshift").expressions[0]
-    assert render_expr(node, "redshift") == "a::NUMERIC(10, 2)"
+    assert r("select a::decimal(10,2)", "redshift") == "a::DECIMAL(10, 2)"

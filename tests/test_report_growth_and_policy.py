@@ -20,7 +20,8 @@ def _causes(**kinds):
 
 
 def test_the_report_invites_a_request_for_the_top_construct():
-    text = _report(10, 4, _causes(unsupported={"PIVOT: this dialect has no such syntax": 4}))
+    text = _report(10, 4, _causes(unsupported={"PIVOT: this dialect has no such syntax": 4}),
+                   {"formatted": 6})
     assert "PIVOT is the construct" in text
     assert "issues/new?" in text
 
@@ -49,7 +50,7 @@ def test_no_invitation_for_declines_that_are_not_ours_to_implement(kind):
 
 def test_no_invitation_when_nothing_declined():
     assert _ask_for_construct({}) is None
-    assert "issues/new" not in _report(10, 0, {})
+    assert "issues/new" not in _report(10, 0, {}, {"formatted": 10})
 
 
 def test_the_address_comes_from_the_package_metadata():

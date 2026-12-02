@@ -27,7 +27,7 @@ comes out is never a respelling of what went in.
 import pytest
 
 from sqlalign.formatter import format_sql, spelling_equal
-from sqlalign.spelling import token_census, type_synonyms
+from sqlalign.spelling import token_census
 
 RESPELT = "output would respell the statement"
 
@@ -69,8 +69,8 @@ def test_a_command_still_passes_through(dialect, sql):
     read as grammar and `SET ROLE reporting` would come out `SET ROLE
     REPORTING` -- a renamed role. Those keep passing through."""
     result = format_sql(sql, dialect)
-    assert result.declines, "a Command must not be cased from source"
-    assert result.text == sql, "a decline must pass the original through unchanged"
+    assert result.outcomes == ("verbatim",), "a Command must not be cased from source"
+    assert result.text == sql, "a Command must pass through unchanged"
 
 
 @pytest.mark.parametrize(("dialect", "sql", "expected"), [
@@ -119,24 +119,34 @@ def test_a_reordering_is_not_a_respelling(dialect, sql):
 
 @pytest.mark.parametrize("before,after", [
     ("SELECT a FROM t AS x", "SELECT a FROM t x"),                  # table_alias_style
-    ("CREATE TABLE t (a INT)", "CREATE TABLE t (a INTEGER)"),        # type synonym
     ("SELECT a FROM t WHERE x != 1", "SELECT a FROM t WHERE x <> 1"),  # neq_style
     ("select a from t", "SELECT A FROM T"),                          # keyword_case
 ])
 def test_the_settings_own_choices_are_not_respellings(before, after):
-    """Three settings exist to choose between spellings. If the guard counted
-    those, every formatted file would report as rewritten."""
+    """Settings exist to choose between spellings. If the guard counted those,
+    every formatted file would report as rewritten."""
     assert spelling_equal(before, after, "postgres")
 
 
-def test_the_synonym_table_is_derived_not_typed():
-    """The answer to "how is this list maintained": it is not. Asking sqlglot
-    means a new dialect, or a release that renames a type, is followed."""
-    for dialect in ("postgres", "redshift", "tsql"):
-        synonyms = type_synonyms(dialect)
-        assert len(synonyms) > 50, f"{dialect} derived only {len(synonyms)}"
-        assert synonyms["INTEGER"] == synonyms["INT"]
-        assert synonyms["BOOL"] == synonyms["BOOLEAN"]
+@pytest.mark.parametrize(("setting", "equal"), [
+    ("NUMERIC", True), ("DECIMAL", True), ("preserve", False)])
+def test_numeric_and_decimal_are_one_spelling_only_when_the_setting_says(setting, equal):
+    from sqlalign.casing import render_style
+    from sqlalign.style import Style
+    with render_style(Style(decimal_style=setting)):
+        assert spelling_equal("CREATE TABLE t (a NUMERIC)", "CREATE TABLE t (a DECIMAL)",
+                              "postgres") is equal
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("CREATE TABLE t (a INT)", "CREATE TABLE t (a INTEGER)"),
+    ("CREATE TABLE t (a CHARACTER VARYING(5))", "CREATE TABLE t (a VARCHAR(5))"),
+    ("CREATE TABLE t (a REAL)", "CREATE TABLE t (a FLOAT)"),
+])
+def test_a_type_synonym_is_a_respelling(before, after):
+    """Type names render as the author wrote them, so the census no longer
+    excuses a synonym: one getting through is a respelling to catch."""
+    assert not spelling_equal(before, after, "postgres")
 
 
 def test_bodies_are_left_to_the_structural_check():

@@ -62,7 +62,15 @@ def content_words(node: exp.Expression) -> set[str]:
         if isinstance(child, (exp.Identifier, exp.Var, exp.Literal)) and isinstance(
                 child.this, str):
             words.add(child.this.casefold())
-    return words
+    return words | {name.casefold() for name in misparsed_table_names(node)}
+
+
+def misparsed_table_names(node: exp.Expression) -> set[str]:
+    """Table names sqlglot parsed as a call: `ANALYZE t (a, b)` reads `t (a, b)`
+    as a function `t` with arguments, and the name is a bare string rather than
+    an Identifier, so nothing else knows it is the author's."""
+    return {table.this.this for table in node.find_all(exp.Table)
+            if isinstance(table.this, exp.Anonymous) and isinstance(table.this.this, str)}
 
 
 def recase(sql: str, node: exp.Expression, dialect: str, keyword_case: str) -> str:
