@@ -29,6 +29,7 @@ line indents are baked in from `IN`'s NATURAL column, so a resolver-padded
 (`predicate_segs`, below) is a different code path and still right-aligns.
 """
 import functools
+import itertools
 
 import sqlglot
 from sqlglot import exp
@@ -171,6 +172,11 @@ def _render_condition(cond, scope, body_col, group_counter, dialect, width):
     if isinstance(cond, exp.Not) and isinstance(cond.this, exp.Exists):
         segs, trailing = _render_exists(cond.this, body_col + len("NOT "), dialect, width)
         return [Seg("NOT"), *segs], trailing
+    if _written_not_in(cond, dialect):
+        # Snowflake reads `x NOT IN (SELECT ...)` as `x <> ALL (SELECT ...)`,
+        # on purpose (its NOT IN semantics). Laid out as the NOT IN written.
+        written = exp.In(this=cond.this, query=exp.Subquery(this=cond.expression.this))
+        return _render_in_subquery(written, body_col, dialect, width, negation="NOT ")
     if (isinstance(cond, exp.Not) and isinstance(cond.this, exp.In)
             and cond.this.args.get("query") is not None):
         # `x NOT IN (SELECT ...)`, not `NOT x IN (SELECT ...)`: both are valid
@@ -179,6 +185,30 @@ def _render_condition(cond, scope, body_col, group_counter, dialect, width):
         # paren, since the keyword's own width feeds `open_col`.
         return _render_in_subquery(cond.this, body_col, dialect, width, negation="NOT ")
     return predicate_segs(cond, scope, dialect), []
+
+
+@functools.cache
+def _not_in_reads_as_all(dialect: str) -> bool:
+    """Whether `dialect`'s parser reads `x NOT IN (SELECT ...)` as
+    `x <> ALL (SELECT ...)` (Snowflake does, on purpose). Asked of sqlglot
+    rather than listed, so it follows the parser if that changes."""
+    node = sqlglot.parse_one("SELECT 1 WHERE x NOT IN (SELECT 1)", read=dialect)
+    return isinstance(node.args["where"].this, exp.NEQ)
+
+
+def _written_not_in(cond, dialect) -> bool:
+    """Whether `cond` is a `<> ALL (SELECT ...)` the statement wrote as
+    `NOT IN`, in a dialect whose parser makes one of the other. Elsewhere a
+    `<> ALL` node was written `<> ALL`. A statement that writes both forms gets
+    NOT IN for every such node, and the token census falls it back to cased."""
+    if not (isinstance(cond, exp.NEQ) and isinstance(cond.expression, exp.All)
+            and isinstance(cond.expression.this, exp.Select)
+            and _not_in_reads_as_all(dialect)):
+        return False
+    tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(source_sql() or "")
+    kinds = [t.token_type for t in tokens]
+    return any(a is sqlglot.TokenType.NOT and b is sqlglot.TokenType.IN
+               for a, b in itertools.pairwise(kinds))
 
 
 def _render_in_subquery(cond, body_col, dialect, width, negation=""):
@@ -352,8 +382,23 @@ def predicate_segs(cond, scope, dialect):
                               kind="op"),
                 Seg(f"{low} AND {high}")]
 
+    if _written_not_in(cond, dialect):
+        negation = "NOT "
+        cond = exp.In(this=cond.this, query=exp.Subquery(this=cond.expression.this))
+    if isinstance(cond, exp.In) and cond.args.get("query") is not None:
+        # Reached from a JOIN's ON, whose condition column is set at render time
+        # by alignment, so a subquery body cannot hang under its own `(` the way
+        # WHERE's does (`_render_in_subquery`). A short one, at most half the
+        # width, stays on its row, leaving the other half for the join, alias
+        # and ON before it; a longer one declines rather than run past the width.
+        lhs = render_expr(cond.this, dialect)
+        query = render_expr(cond.args["query"], dialect)
+        if len(f"{lhs} {negation}IN {query}") > active_style().width.limit(0) // 2:
+            raise Unsupported("IN (subquery) too long for its row")
+        return [Seg(lhs), Seg(negation + "IN", scope=scope, kind="op"), Seg(query)]
+
     if isinstance(cond, exp.In):
-        if any(cond.args.get(k) for k in ("query", "unnest", "field")):
+        if any(cond.args.get(k) for k in ("unnest", "field")):
             raise Unsupported("IN (non-list)")
         lhs = render_expr(cond.this, dialect)
         vals = ", ".join(render_expr(e, dialect) for e in cond.args.get("expressions", []))

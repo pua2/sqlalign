@@ -728,12 +728,17 @@ def _join_statements(entries, blanks=None):
     pieces = []
     prev_seen = False                              # a real statement has been emitted
     prev_ml = None                                 # multi-line-ness of the previous real statement
+    last_is_stmt = False                           # the last piece emitted is a statement
     for text, is_stmt, is_ml in entries:
         if is_stmt and prev_seen:
             lead = len(text) - len(text.lstrip("\n"))
-            if lead > 0:
-                # The gap can sit on either side: a statement whose final line
-                # is a trailing comment ends with its own newline.
+            # The gap can sit on either side: a statement whose final line is
+            # a trailing comment (`...; -- note`) ends with its own newline, and
+            # the next one then starts with none. Counting only the next side
+            # left such a pair without its blank line (#180). Only a statement's
+            # own newline counts: a trivia piece (a `--lines` statement outside
+            # the range) is emitted byte-identical, newline included.
+            if lead > 0 or (last_is_stmt and pieces[-1].endswith("\n")):
                 sep = ("\n" * (blanks + 1) if blanks is not None
                        else "\n\n" if prev_ml and is_ml else None)
                 if sep is not None:
@@ -741,6 +746,7 @@ def _join_statements(entries, blanks=None):
                     pieces[-1] = pieces[-1].rstrip("\n")
                     text = sep + text[lead:]
         pieces.append(text)
+        last_is_stmt = is_stmt
         if is_stmt:
             prev_ml, prev_seen = is_ml, True
     return "".join(pieces)

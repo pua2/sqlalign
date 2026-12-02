@@ -18,7 +18,14 @@ from sqlglot import exp
 
 from sqlalign.casing import render_expr
 from sqlalign.ir import Line, Seg
-from sqlalign.layout import Unsupported, clause_head, comma_clause, guard_args
+from sqlalign.layout import (
+    Unsupported,
+    clause_head,
+    comma_clause,
+    guard_args,
+    limit_as_top,
+    source_tokens,
+)
 
 
 def _clause_line(keyword, tail, anchor):
@@ -27,7 +34,6 @@ def _clause_line(keyword, tail, anchor):
     return kw_anchor, [Seg(kw_text), Seg(tail)]
 
 
-@functools.cache
 def _offset_rows(dialect: str) -> str:
     """` ROWS` where the dialect's OFFSET requires it, otherwise empty.
 
@@ -39,10 +45,21 @@ def _offset_rows(dialect: str) -> str:
     Asked of sqlglot's generator rather than tested against a dialect name, so a
     dialect whose grammar differs is followed.
     """
+    if _offset_requires_rows(dialect):
+        return " ROWS"
+    # Optional elsewhere (Postgres, Snowflake): kept when the statement wrote it.
+    tokens = source_tokens(dialect)
+    writes_rows = any(a[0] == "OFFSET" and c[0] == "ROWS"
+                      for a, c in zip(tokens, tokens[2:], strict=False))
+    return " ROWS" if writes_rows else ""
+
+
+@functools.cache
+def _offset_requires_rows(dialect: str) -> bool:
     rendered = sqlglot.parse_one(
         "SELECT a FROM t ORDER BY a OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY",
         dialect=dialect).sql(dialect).upper()
-    return " ROWS" if "OFFSET 1 ROWS" in rendered else ""
+    return "OFFSET 1 ROWS" in rendered
 
 
 def _fetch_tail(fetch, dialect):
@@ -139,8 +156,9 @@ def order_limit_lines(select, anchor, dialect, width):
             offset = None
         lines.append(Line(*_clause_line("FETCH", _fetch_tail(limit, dialect), anchor)))
         limit = None
-    if limit is not None and dialect != "tsql":
-        # T-SQL has no LIMIT: the row count is `SELECT TOP n`, emitted by
+    if limit is not None and not limit_as_top(dialect):
+        # T-SQL has no LIMIT, and a Snowflake statement that writes TOP keeps
+        # it (`limit_as_top`): the row count is `SELECT TOP n`, emitted by
         # select.py into the SELECT head instead. Emitting LIMIT here produced
         # SQL that SQL Server rejects, and the AST safety net could not see it
         # (sqlglot parses both spellings to the same Limit node): see

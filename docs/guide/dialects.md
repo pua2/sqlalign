@@ -345,10 +345,9 @@ and `DATE_TRUNC('month', …)` keeps the unit's case.
 
 Each of these is left as written, cased only or untouched, never rewritten:
 
-- **`SELECT TOP n`, `FETCH NEXT … ROWS`, `MINUS`:** cased only. `LIMIT`,
-  `OFFSET` and `EXCEPT` are laid out.
-- **`x NOT IN (subquery)`:** cased only. sqlglot reads it as `x <> ALL (…)`,
-  which matches Snowflake's own semantics, and the layout keeps what you wrote.
+- **A statement that writes both `TOP` and `LIMIT`:** cased only. Each alone
+  is laid out as written, as are `MINUS`, `OFFSET … ROWS FETCH NEXT …` and
+  `x NOT IN (subquery)` (which sqlglot reads as `x <> ALL (…)`).
 - **Semi-structured paths (`payload:user.name::string`) with `LATERAL FLATTEN`:**
   passed through. sqlglot cannot round-trip them yet.
 - **`CREATE … CLONE` and `CREATE TRANSIENT TABLE`:** passed through.
@@ -402,21 +401,24 @@ WHERE o.created_at > CURRENT_TIMESTAMP() - INTERVAL 1 HOUR
 QUALIFY ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY o.total DESC) = 1;
 ```
 
-A `$$ … $$` Python function body is kept whole: the file is not split at its
-`;`, and keyword casing does not reach inside it. The `CREATE FUNCTION` itself
-is passed through as written (see below).
+`LATERAL VIEW` rows take a line each after the `FROM` block, and `INSERT
+OVERWRITE TABLE t PARTITION (…)` is laid out like `INSERT INTO`. `CREATE
+FUNCTION` puts `RETURNS`, `COMMENT` and `LANGUAGE` on lines of their own; a
+Python `$$ … $$` body is copied byte for byte, and keyword casing does not
+reach inside it.
 
 ### What Databricks declines
 
 Each of these is left as written, cased only or untouched, never rewritten:
 
 - **`NOT RLIKE` and `named_struct`/`array`/`map` literals:** cased only.
-- **`LATERAL VIEW explode(...)`, `INSERT OVERWRITE`, `OPTIMIZE … ZORDER BY`:**
-  passed through.
+- **`OPTIMIZE … ZORDER BY`, a comment on a `LATERAL VIEW` line:** passed
+  through.
 - **`CREATE TABLE … OPTIONS (...)`, `STORED AS`, two `TBLPROPERTIES` clauses:**
   passed through or cased only.
-- **`CREATE FUNCTION`**, Python (`AS $$ … $$`) and SQL (`RETURN …`) alike:
-  passed through.
+- **A function clause other than `RETURNS`, `COMMENT` and `LANGUAGE`**
+  (`DETERMINISTIC`, …), or a Python body with an apostrophe in it (sqlglot
+  cannot tokenize it): passed through.
 
 ## SQL Server (T-SQL)
 

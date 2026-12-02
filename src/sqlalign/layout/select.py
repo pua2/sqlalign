@@ -48,6 +48,7 @@ from sqlalign.layout import (
     clause_head,
     column_alias,
     guard_args,
+    limit_as_top,
     select_item_col,
     table_alias,
     table_hints,
@@ -77,6 +78,11 @@ _ALLOWED_ARGS = {
     # block. Redshift and Snowflake have it; Postgres does not, but the
     # author wrote it, so preserving it is not the same as introducing it.
     "qualify",
+    # Hive/Databricks `LATERAL VIEW [OUTER] explode(...) alias AS cols`: each
+    # takes a line of its own after the FROM block (`_lateral_view_lines`).
+    # Only that form: a bare `LATERAL (subquery)` with no comma before it lands
+    # in this arg too, and is declined in `_guard`.
+    "laterals",
     # `WINDOW w AS (...)`: a named spec that `OVER w` refers to.
     "windows",
     # `FOR UPDATE [OF t] [SKIP LOCKED|NOWAIT]` and the SHARE variants: a
@@ -120,7 +126,7 @@ def layout_select(select, dialect, width, anchor=0):
     # from where the first item happens to start.
     head_extra = _distinct_text(select, dialect)
     top_text = None
-    if dialect == "tsql":
+    if limit_as_top(dialect):
         # Only an `exp.Limit` becomes TOP. `OFFSET n ROWS FETCH NEXT m ROWS
         # ONLY` also lands in the `limit` arg, as an `exp.Fetch` whose count is
         # in `count` rather than `expression`; it is T-SQL's own paging syntax
@@ -140,7 +146,7 @@ def layout_select(select, dialect, width, anchor=0):
             if select.args.get("offset") is not None:
                 # `SELECT TOP n ... OFFSET m` is not valid T-SQL: paging is
                 # spelled OFFSET/FETCH, which is the branch above.
-                raise Unsupported("tsql: TOP with OFFSET")
+                raise Unsupported(f"{dialect}: TOP with OFFSET")
     # DISTINCT precedes TOP: `SELECT DISTINCT TOP 10 ...`.
     head_extra = " ".join(p for p in (head_extra, top_text) if p) or None
     lines = list(select_items(select, f"sel@{tag}", anchor, dialect, width, head_extra))
@@ -158,6 +164,8 @@ def layout_select(select, dialect, width, anchor=0):
         lines += from_join_lines(select, anchor, dialect, width)
     elif frm is not None:
         lines += _from_lines(frm, anchor, dialect, tag, width)
+
+    lines += _lateral_view_lines(select, anchor, dialect)
 
     where = select.args.get("where")
     if where is not None:
@@ -379,12 +387,25 @@ def _from_body(frm, anchor, dialect, tag, width):
     return [Line(kw_anchor, segs)]
 
 
+def _lateral_view_lines(select, anchor, dialect):
+    """One line per `LATERAL VIEW`, under the FROM block in the order written.
+
+    sqlglot prints each whole (`LATERAL VIEW OUTER EXPLODE(m) mm AS k, v`), and
+    a `LATERAL VIEW` row is read like a join row, so it takes the join rows'
+    column: the margin, or the far side of a river."""
+    indent, _keyword = clause_head("LATERAL VIEW", anchor, hang=True)
+    return [Line(indent, [Seg(render_expr(lateral, dialect))])
+            for lateral in select.args.get("laterals") or []]
+
+
 def _guard(select, anchor, dialect, width):
     for name, value in select.args.items():
         if value in (None, [], False):
             continue
         if name not in _ALLOWED_ARGS:
             raise Unsupported(f"select arg: {name}")
+    if any(not lateral.args.get("view") for lateral in select.args.get("laterals") or []):
+        raise Unsupported("select arg: laterals")
 
     frm = select.args.get("from_")
     # A derived table (`FROM (SELECT ...) d`) is laid out by subquery.py, the

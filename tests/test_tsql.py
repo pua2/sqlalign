@@ -82,12 +82,14 @@ def test_collapsed_types_keep_their_spelling(sql, spelt):
     assert "ROWVERSION" not in result.text and "VARCHAR(MAX)" not in result.text
 
 
-def test_real_and_float_in_one_statement_are_not_merged():
-    """Two spellings of one sqlglot type in one statement cannot each be matched
-    to its node; the token census then falls back to casing the source."""
-    sql = "create table t (a real, b float);"
-    result = _fmt(sql)
-    assert "REAL" in result.text and "FLOAT" in result.text
+def test_real_and_float_in_one_statement_each_keep_their_own():
+    """`real` and `float` are one sqlglot type and NOT synonyms (FLOAT(24) vs
+    FLOAT(53)), so a swapped pair would pass every check: the AST and the token
+    counts are the same either way. Each column is pinned to its own (#187)."""
+    result = _fmt("create table t (a real, b float, c float(24), d ntext, e text);")
+    assert result.outcomes == ("formatted",)
+    assert result.text == ("CREATE TABLE t (\n    a REAL\n  , b FLOAT\n  , c FLOAT(24)\n"
+                           "  , d NTEXT\n  , e TEXT\n);")
 
 
 def test_synonym_types_still_format():

@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.6.0
+
+1.6 lays out much of what 1.5 left alone. One change reaches files 1.5
+already formatted: a blank line now separates two multi-line statements when
+the first ends with a same-line comment (`...; -- note`). Of the 33 golden
+samples, one moves: #31 gains that blank line.
+
+### Newly formatted
+
+- **Comments inside a CTE, an `INSERT ... SELECT` or a `CREATE TABLE ... AS`.**
+  A comment anywhere in those passed the whole statement through. Each query
+  now gets the same comment rows a top-level SELECT has. A comment between two
+  CTEs, or in an `INSERT` column list, still passes through.
+- **One type spelled two ways in a statement** (`decimal` and `numeric`, `int`
+  and `integer`, T-SQL `real` and `float`): each keeps its own spelling.
+- **`NOW()`, `GETDATE()`, `SYSTIMESTAMP()`, `SYSDATETIME()`** print as written in
+  every dialect. Postgres `NOW()` had come out `CURRENT_TIMESTAMP`, and T-SQL
+  `SYSDATETIME()` as `GETDATE()`.
+- **`OFFSET n ROWS FETCH NEXT m ROWS ONLY`** in Postgres and Snowflake.
+- **`IN (subquery)` in a `JOIN ... ON`**, when it is short enough to stay on its
+  row.
+- **Snowflake:** `SELECT TOP n`, `MINUS`, and `x NOT IN (subquery)`.
+- **Databricks:** `LATERAL VIEW`, `INSERT OVERWRITE` and `INSERT INTO TABLE`,
+  and `CREATE FUNCTION` (SQL `RETURN` and Python `AS $$ ... $$`, its body kept
+  byte for byte).
+
+### Fixed
+
+- A comment inside a subquery's `WHERE` could be attached to the outer
+  `WHERE` and printed on its row. The clause finders now look only at the
+  query's own level, and such a comment passes through.
+- A comment after `RETURNING`, `ON CONFLICT` or `WITH [NO] DATA` now passes the
+  statement through rather than moving onto the query's last row.
+- A table alias before `PIVOT` or `TABLESAMPLE` declines as unsupported rather
+  than as a sqlalign bug.
+
 ## 1.5.0
 
 Two new dialects: `--dialect snowflake` and `--dialect databricks`. Output for
