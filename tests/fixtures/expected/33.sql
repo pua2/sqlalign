@@ -17,9 +17,7 @@ SELECT DATE_TRUNC('MONTH', created_at) AS month
 FROM orders
 GROUP BY 1;
 
-INSERT INTO summary
-(  d
- , n)
+INSERT INTO summary (d, n)
 SELECT CURRENT_DATE()
      , COUNT(*)
 FROM orders

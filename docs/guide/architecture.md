@@ -60,12 +60,14 @@ The modules:
 | `splitter.py` | cuts a file into statements; string-, comment-, dollar-quote- and `GO`-aware |
 | `formatter.py` | orchestration, the AST safety check, the decline handling, inter-statement blank lines |
 | `templating.py` | masks `{{ }}` / `{% %}` / `{# #}` with same-width placeholders |
-| `plpgsql.py` | dollar-quoted body scanning, body statement splitting, plpgsql skeleton layout |
+| `plpgsql.py` | dollar-quoted body scanning, body statement splitting, the plpgsql body read statement by statement (`BEGIN`/`END`, `IF`/`ELSIF`/`ELSE`) |
+| `bodyindent.py` | moving a body statement under its structure without touching a line inside a literal; shared by the plpgsql and T-SQL bodies |
 | `layout/` | one module per node family (select, fromjoin, conditions, case, window, cte, subquery, setop, dml, ddl, expr, grouporder) plus the comment engine |
 | `ir.py` | `Seg`, `Line`, and the set of right-aligned kinds |
 | `commas.py` | comma position, applied to the IR |
 | `align.py` | align-target filtering, the fixpoint column resolver, and `render` |
 | `casing.py` | `render_expr` and the ambient render style (`neq_style`, `decimal_style`) |
+| `written.py` | spellings sqlglot erases at parse time (typed literals, function names, `UNION DISTINCT`, `NULLS LAST`, bare `IDENTITY`, `s.p()`, bare aliases), stamped on the node and printed back |
 | `keywordcase.py` | the `lower` keyword pass, driven by the parse tree rather than a word list |
 
 ## Layout and alignment are two passes
@@ -281,9 +283,15 @@ guarantee.
 
 `comments_equal` now compares the comments each statement carries, by text and in
 order, and a statement whose comments would differ is passed through like any
-other. Position is deliberately not compared: the layout MOVES a comment to the
-end of the row above, so where it sits is expected to change and what it says is
-not. A `$$` body is one string literal to the tokenizer, so comments inside one
+other. It also records, per comment, whether it introduces the code after it (it was on
+a line of its own, or only a separator or keyword precedes it on its line) or
+annotates the code before it, and which token it is about, named by its
+position among that spelling's occurrences. A comment that introduces the next
+code and one that annotates the previous code read opposite ways, so output that
+swaps them, or moves a comment to another token, says something different even
+though every word survives. Where a row sits is otherwise not compared: the
+layout MOVES a trailing comment to the end of the row above, so where it sits is
+expected to change and what it says is not. A `$$` body is one string literal to the tokenizer, so comments inside one
 remain outside this check; those statements are compared structurally instead.
 
 None of which replaces `layout/comments.py` recovering each comment's original
@@ -325,8 +333,8 @@ warning, so an expected decline is distinguishable from a bug in stderr:
 
 | Condition | Warning |
 |---|---|
-| sqlglot cannot parse the statement | `passthrough (parse error line N): …` |
-| a layout handler raised `Unsupported` | `unsupported construct, passed through: …` |
+| sqlglot cannot parse the statement | `line N: parse error near 'token', passed through: …`, N being the line it failed on; under the default dialect, T-SQL's `[x]`, `TOP` or a `GO` line add a pointer to `--dialect tsql` |
+| a layout handler raised `Unsupported` | `line N: unsupported construct (…), passed through: …`. A `CREATE` sqlglot kept as raw text is named `unparsed procedure`, `unparsed function` or `unparsed statement`, never `CREATE` |
 | the render would respell the statement, and casing it from source is not possible either | `formatting would respell this statement, passed through unformatted: …` — the first half is usually recoverable (see below); this is what is left |
 | the output would not AST-compare equal | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …` — **a bug report**, not a decline: the renderer emitted something that means a different thing |
 | …and sqlglot cannot round-trip the input either | `sqlglot cannot round-trip this statement, passed through unformatted: …` — the fault is upstream, so no formatter built on sqlglot could satisfy the check |
@@ -349,9 +357,23 @@ its parser does not model, has no such tree. The session, maintenance and
 invocation commands among them (`SET ROLE`, `RESET`, `VACUUM`, `CALL`,
 `EXPLAIN`, `UNLOAD`, `ALTER ... OWNER TO` and a few more, listed in
 `layout._VERBATIM_COMMANDS`) are left exactly as written by decision: no
-warning, no decline, and `--report` counts them as **verbatim**. Any other
+warning, no decline, and `--report` counts them as **verbatim**. So are the
+statements recognised by their opening words (`sqlalign/verbatim.py`), because
+sqlglot cannot parse some of them on every version: `LOCK`, a Postgres `DO`
+block, `ALTER TABLE ... REPLICA IDENTITY`, Redshift's `CREATE EXTERNAL
+FUNCTION`, and T-SQL's `EXEC`, `WAITFOR` and `IF ... DROP` guard. Any other
 Command (`CREATE EXTENSION`) is a gap, and declines with a warning like any
 unsupported construct.
+
+A clause sqlglot cannot parse is carried when the statement is otherwise
+ordinary (`sqlalign/carried.py`): Postgres `TABLESPACE`, `WITH (storage)` and
+`WITH [NO] DATA`, a schema-qualified index name, and T-SQL's `UPDATE TOP`,
+`DELETE ... OUTPUT`, `INSERT ... EXEC`, an unnamed `PRIMARY KEY CLUSTERED` and
+the constraint forms of `ALTER TABLE ... ADD`. It runs only after the ordinary
+path has declined. The clause is taken out, the rest is formatted and checked as
+a statement of its own, and the clause goes back as written with its keywords
+cased; the result must tokenize to the source's tokens, in order, or the
+original decline stands.
 
 The construct in an `unsupported construct (…)` warning is the node type the
 layout engine declined to model, named in SQL where the class name would not
@@ -364,16 +386,15 @@ counts the statement. The library does not touch the logger:
 `sqlalign.format` runs inside someone else's program, where silencing a
 dependency is not a formatter's business.
 
-One decline is file-wide rather than per statement: a template expression too
-short to hold a same-width placeholder (`{{x}}`) fails before splitting, so the
-whole file passes through with `templating not maskable, passed through: …`. It
-has to be — masking runs over the file, not over one statement.
+Declining is per statement, not per file, templates included: an expression no
+same-width placeholder can stand for stays in the text, and only the statement
+holding it passes through, with `templating not maskable, passed through: …`.
 
-Otherwise declining is per statement, not per file:
+Every warning starts with the line it concerns (`line N: …`):
 
 ```console
 $ sqlalign --stdout mixed.sql
-sqlalign: mixed.sql: unsupported construct (CTE column list), passed through: -- a decline next to a formatted stateme
+sqlalign: mixed.sql: line 1: unsupported construct (CTE column list), passed through: -- a decline next to a formatted stateme
 -- a decline next to a formatted statement
 with c(a, b) as (select 1, 2) select a from c;
 SELECT x
@@ -413,8 +434,8 @@ level makes it a passthrough instead of a near miss.
 The same rule governs the edges of the pipeline. The splitter is lossless — its
 parts concatenate back to the input byte for byte — specifically so a declined
 statement can be emitted from its part verbatim. Template masking uses same-width
-placeholders and declines an expression too short to hold one (`{{x}}`), rather
-than approximating a width and shifting every column in the file. A file with lone
+placeholders and declines the statement holding an expression none can stand for,
+rather than approximating a width and shifting every column in the file. A file with lone
 `CR` line endings, which sqlalign does not model, passes through untouched with a
 warning instead of being silently rewritten.
 

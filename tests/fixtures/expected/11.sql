@@ -1,9 +1,5 @@
 -- #11: insert-select and update
-INSERT INTO daily_revenue
-(  report_date
- , channel
- , revenue
- , order_count)
+INSERT INTO daily_revenue (report_date, channel, revenue, order_count)
 SELECT order_date
      , channel
      , SUM(total)

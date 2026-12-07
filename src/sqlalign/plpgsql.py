@@ -4,16 +4,20 @@ sqlglot parses a `CREATE FUNCTION … AS $$ … $$` as an `exp.Create` whose
 `expression` is one opaque `exp.Heredoc` string: it does not look inside the
 body. This module formats that body: the `CREATE` header is rebuilt from the
 AST (signature, `RETURNS`, `LANGUAGE`), while the body between the `$$` tags is
-split into plpgsql statements and laid out per §3.5: `DECLARE`/`BEGIN`/`END`
-skeleton, `IF … THEN … [ELSE …] END IF` geometry, embedded SQL statements
-routed back through the main engine, and `RAISE`/`GET DIAGNOSTICS`/`:=`/`RETURN`
-as plain keyword-cased statements. Anything unmodeled raises `Unsupported`, so
-the whole statement degrades to a byte-identical passthrough.
+cut at its `;`, its control words (`DECLARE`/`BEGIN`/`END`, `IF … THEN … ELSIF …
+ELSE … END IF`) are read as structure, and every statement between them goes
+through the pipeline a top-level statement does, checks included
+(`formatter.attempt_statement`), as a T-SQL procedure's does (`tsqlbody`). A
+statement the engine cannot lay out stays exactly as written in a body that is
+otherwise laid out, and is reported under its own name. What is not SQL
+(`RAISE`, `:=`, `RETURN`, `GET DIAGNOSTICS`) is keyword-cased in the author's
+layout. A structure this reader does not know raises `Unsupported`, so the whole
+statement degrades to a byte-identical passthrough.
 
 To avoid an import cycle, this module never imports `formatter` at module
 scope: the safety helpers (`split_body`, `body_clauses`, `norm_skeleton`,
 `strip_struct`) are pure text functions `formatter.ast_equal` calls, and the
-one place that needs the main engine (`_render_sql_stmt`) imports it lazily.
+one place that needs the main engine (`_attempt`) imports it lazily.
 """
 import re
 from functools import cache
@@ -21,9 +25,10 @@ from functools import cache
 import sqlglot
 from sqlglot import exp
 
-from sqlalign.casing import render_expr, reset_source, set_source
+from sqlalign.bodyindent import indented
+from sqlalign.casing import render_expr
 from sqlalign.layout import Unsupported
-from sqlalign.splitter import DOLLAR_TAG, _region_end, scan_rules, split_statements
+from sqlalign.splitter import DOLLAR_TAG, regions, scan_rules, split_statements
 
 # `DOLLAR_TAG` is imported, not re-declared: this module and the splitter cut the
 # same bodies, so a drift between two copies of the tag pattern would split a
@@ -33,10 +38,18 @@ from sqlalign.splitter import DOLLAR_TAG, _region_end, scan_rules, split_stateme
 # plpgsql body is a "plain" statement rendered by keyword-casing.
 _SQL_STMT_TYPES = (exp.Select, exp.Insert, exp.Update, exp.Delete, exp.Merge, exp.SetOperation)
 
+# What a body statement can be and still go through the engine as a top-level
+# statement does: the queries and DML above, and the DDL a procedure builds its
+# working tables with. A statement of any other kind (`RAISE`, `RETURN`, `CALL`,
+# an assignment) is a plain statement, keyword-cased.
+_ENGINE_TYPES = (*_SQL_STMT_TYPES, exp.Create, exp.Drop, exp.Alter, exp.TruncateTable)
+
 # plpgsql keywords sqlglot's tokenizer does not list as single-word keywords
 # (verified against pinned v30.14); union'd with the tokenizer set for casing.
 _PLPGSQL_KW = {"RETURN", "RAISE", "NOTICE", "WARNING", "EXCEPTION", "INFO", "LOG",
-               "DEBUG", "GET", "DIAGNOSTICS", "PERFORM", "ASSERT"}
+               "DEBUG", "GET", "DIAGNOSTICS", "PERFORM", "ASSERT", "IF", "ELSIF", "ELSEIF", "LOOP",
+               "RECORD", "CONSTANT", "ROWTYPE", "QUERY", "TO",
+               "TYPE", "WHEN", "OTHERS"}
 
 # Create args this module models; any other truthy arg declines to passthrough.
 _CREATE_FN_OK = {"this", "kind", "replace", "expression", "properties"}
@@ -60,6 +73,7 @@ def split_body(stmt: str, dialect: str):
     rules = scan_rules(dialect)
     if rules.dollar != "tagged":
         return None
+    opaque = regions(stmt, rules)
     i, n = 0, len(stmt)
     while i < n:
         if stmt[i] == "$" and (m := DOLLAR_TAG.match(stmt, i)):
@@ -67,7 +81,7 @@ def split_body(stmt: str, dialect: str):
             if close == -1:
                 return None
             return stmt[:m.end()], stmt[m.end():close], stmt[close:]
-        end = _region_end(stmt, i, rules)
+        end = opaque.get(i)
         i = i + 1 if end is None else end
     return None
 
@@ -98,6 +112,19 @@ def is_dollar_create(node, dialect: str) -> bool:
     return (isinstance(node, exp.Create)
             and (node.args.get("kind") or "").upper() in ("FUNCTION", "PROCEDURE")
             and isinstance(node.args.get("expression"), exp.Heredoc))
+
+
+def _body_pieces_at(body: str, dialect: str) -> list[tuple[str, int]]:
+    """A plpgsql body cut at its `;` (string/comment/dollar aware, via the shared
+    splitter), each piece stripped, empty ones dropped, with where it begins in
+    `body`. The terminator stays: it is what a statement kept as written is
+    printed with."""
+    out, pos = [], 0
+    for part in split_statements(body, dialect):
+        if piece := part.strip():
+            out.append((piece, pos + len(part) - len(part.lstrip())))
+        pos += len(part)
+    return out
 
 
 def body_clauses(body: str, dialect: str) -> list[str]:
@@ -152,13 +179,140 @@ def norm_skeleton(text: str) -> str:
     return "".join(out).strip()
 
 
-_STRUCT_LEAD = re.compile(r"^(?:declare|begin)\b\s*", re.IGNORECASE)
+_LEAD_WORD = re.compile(r"[^\W\d]\w*")
 
 
-def strip_struct(text: str) -> str:
-    """Drop a leading `DECLARE`/`BEGIN` keyword (the only skeleton words that
-    glue to a following statement) so the remainder can be AST-compared."""
-    return _STRUCT_LEAD.sub("", text, count=1)
+def _skip_trivia(text: str, i: int, dialect: str) -> int:
+    """`i` moved past whitespace and comments."""
+    rules = scan_rules(dialect)
+    while i < len(text):
+        if text[i].isspace():
+            i += 1
+        elif text.startswith(("--", "/*"), i):
+            i = regions(text, rules)[i]
+        else:
+            break
+    return i
+
+
+def _then_at(text: str, start: int, dialect: str) -> int | None:
+    """Where the `THEN` that ends the condition beginning at `start` is: the first
+    one outside strings, comments, parentheses and a `CASE ... END` of its own."""
+    rules = scan_rules(dialect)
+    depth = cases = 0
+    opaque = regions(text, rules)
+    i, n = start, len(text)
+    while i < n:
+        end = opaque.get(i)
+        if end is not None:
+            i = end
+            continue
+        ch = text[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(depth - 1, 0)
+        elif ch.isalpha() or ch == "_":
+            word = _LEAD_WORD.match(text, i)
+            upper = word.group().upper()
+            if upper == "THEN" and not depth and not cases:
+                return i
+            if upper == "CASE":
+                cases += 1
+            elif upper == "END" and cases:
+                cases -= 1
+            i = word.end()
+            continue
+        i += 1
+    return None
+
+
+def _condition_comments(cond: str, dialect: str) -> tuple[list[tuple[int, int]], int]:
+    """The comments in a condition as (start, end) spans, and the index just past
+    its last character of code (0 when it has none)."""
+    opaque = regions(cond, scan_rules(dialect))
+    spans: list[tuple[int, int]] = []
+    last = 0
+    i = 0
+    while i < len(cond):
+        end = opaque.get(i)
+        if end is None:
+            if not cond[i].isspace():
+                last = i + 1
+            i += 1
+        elif cond.startswith(("--", "/*"), i):
+            spans.append((i, end))
+            i = end
+        else:
+            last = end
+            i = end
+    return spans, last
+
+
+def _own_line_tail(cond: str, dialect: str) -> tuple[str, list[str]]:
+    """`cond` as (the condition with the comments that trail its code on the
+    same line, the comments that follow on lines of their own).
+
+    An own-line comment before `THEN` is a line of its own in the author's text;
+    appended to the condition it would become a trailing comment on the `IF` row.
+    """
+    spans, last = _condition_comments(cond, dialect)
+    if not last:
+        return cond, []
+    keep, own, prev, newline = last, [], last, False
+    for start, end in spans:
+        if start < last:
+            continue
+        newline = newline or "\n" in cond[prev:start]
+        if newline:
+            own.append(cond[start:end])
+        else:
+            keep = end
+        prev = end
+    return cond[:keep], own
+
+
+def _ends_in_line_comment(text: str, dialect: str) -> bool:
+    """Whether `text` finishes inside a `--` comment, so nothing may follow it on
+    its line."""
+    spans, _ = _condition_comments(text, dialect)
+    return (bool(spans) and spans[-1][1] == len(text.rstrip())
+            and text[spans[-1][0]:].startswith("--"))
+
+
+def split_heads(text: str, dialect: str = "postgres") -> tuple[str, str]:
+    """`text` as (the control words glued to its front, the statement after them).
+
+    The clause splitter cuts at `;`, so `IF c THEN`, `ELSIF c THEN`, `ELSE`,
+    `BEGIN` and `DECLARE` arrive in front of the statement that follows them:
+    `if x > 1 then delete from a.t` is one clause. The head is compared as text
+    and the rest as a statement; the rest is always a suffix of `text`.
+    """
+    i = 0
+    while True:
+        j = _skip_trivia(text, i, dialect)
+        word = _LEAD_WORD.match(text, j)
+        name = word.group().lower() if word else ""
+        if name in ("if", "elsif", "when"):
+            then = _then_at(text, word.end(), dialect)
+            if then is None:
+                break
+            i = then + len("then")
+        elif name in ("else", "begin", "exception"):
+            i = word.end()
+        elif name == "declare":
+            i = word.end()
+            break
+        else:
+            break
+    rest = text[i:].lstrip()
+    return text[:len(text) - len(rest)], rest
+
+
+def strip_struct(text: str, dialect: str = "postgres") -> str:
+    """The statement in a clause, without the control words glued to its front,
+    so it can be parsed."""
+    return split_heads(text, dialect)[1]
 
 
 # ---- keyword casing for plain statements ----
@@ -171,9 +325,20 @@ def _keywords(dialect: str) -> frozenset[str]:
     return frozenset(k for k in Tokenizer(dialect=dialect).KEYWORDS if " " not in k) | _PLPGSQL_KW
 
 
+def _dollar_end(text: str, start: int) -> int | None:
+    """Where the dollar-quoted string opening at `start` ends, or None when none
+    opens there (`$1` is a parameter)."""
+    tag = DOLLAR_TAG.match(text, start)
+    if tag is None:
+        return None
+    close = text.find(tag.group(0), tag.end())
+    return len(text) if close == -1 else close + len(tag.group(0))
+
+
 def _ws_pieces(text: str) -> list[str]:
     """`text` cut into whitespace runs and the tokens between them, treating a
-    quoted span as opaque (never split inside it). Joined, they are `text`."""
+    quoted or dollar-quoted span as opaque (never split inside it). Joined, they
+    are `text`."""
     pieces, cur, i, n = [], [], 0, len(text)
     while i < n:
         ch = text[i]
@@ -185,6 +350,9 @@ def _ws_pieces(text: str) -> list[str]:
             while i < n and text[i].isspace():
                 i += 1
             pieces.append(text[start:i])
+        elif ch == "$" and (end := _dollar_end(text, i)) is not None:
+            cur.append(text[i:end])
+            i = end
         elif ch in ("'", '"'):
             cur.append(ch)
             i += 1
@@ -212,19 +380,73 @@ def _tokenize_ws(text: str) -> list[str]:
     return [p for p in _ws_pieces(text) if not p.isspace()]
 
 
-def _upper_kw(text: str, dialect: str) -> str:
-    """Uppercase keyword tokens (identifiers and string literals preserved),
-    normalizing runs of whitespace to single spaces."""
-    kw = _keywords(dialect)
-    return " ".join(t.upper() if t.upper() in kw else t for t in _tokenize_ws(text))
+_BARE_WORD = re.compile(r"[^\W\d]\w*")
 
 
-def _upper_kw_in_place(text: str, dialect: str) -> str:
-    """`_upper_kw`'s casing with the author's whitespace kept: line breaks,
-    indentation and all. A body statement the engine does not lay out is the
-    author's layout, so it is cased and never re-flowed."""
-    kw = _keywords(dialect)
-    return "".join(p.upper() if p.upper() in kw else p for p in _ws_pieces(text))
+def _quoted_end(token: str, start: int) -> int:
+    """Where the quoted span opening at `start` ends (a doubled quote is escaped)."""
+    quote, i, n = token[start], start + 1, len(token)
+    while i < n:
+        if token[i] == quote:
+            if i + 1 < n and token[i + 1] == quote:
+                i += 2
+                continue
+            return i + 1
+        i += 1
+    return n
+
+
+def _case_token(token: str, keywords: frozenset[str], fold, *, types: bool) -> str:
+    """The keywords of one whitespace-delimited token cased by `fold`. A word is
+    found wherever it stands, so `int,` and `(select` are cased as `int` and
+    `select` are; a quoted span is never entered, and neither is a name qualified
+    with a dot or a number with a suffix. A word right before a `(` is a call to
+    the author's own function, as in `perform cube(1)`, and stays as written,
+    unless it follows `::` or `types` says the text is a declaration (`varchar(10)`)."""
+    out: list[str] = []
+    i, n = 0, len(token)
+    while i < n:
+        ch = token[i]
+        if (end := _dollar_end(token, i) if ch == "$" else None) is not None:
+            out.append(token[i:end])
+            i = end
+        elif ch in ("'", '"'):
+            end = _quoted_end(token, i)
+            out.append(token[i:end])
+            i = end
+        elif ch.isdigit():
+            end = i
+            while end < n and (token[end].isalnum() or token[end] == "_"):
+                end += 1
+            out.append(token[i:end])
+            i = end
+        elif ch.isalpha() or ch == "_":
+            word = _BARE_WORD.match(token, i)
+            text = word.group()
+            after = token[word.end():word.end() + 1]
+            qualified = (i and token[i - 1] == ".") or after == "."
+            call = after == "(" and not types and token[max(i - 2, 0):i] != "::"
+            # `type` is a column name as often as a keyword: only `%type` is one.
+            word_ok = text.upper() in keywords and (
+                text.upper() != "TYPE" or token[max(i - 1, 0):i] == "%")
+            out.append(fold(text) if word_ok and not qualified and not call else text)
+            i = word.end()
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _case_text(text: str, dialect: str, fold, *, keep_layout: bool, types: bool = False) -> str:
+    """Keywords cased, identifiers and string literals preserved. Whitespace runs
+    become single spaces, or with `keep_layout` stay as the author wrote them:
+    a body statement the engine does not lay out is the author's layout, so it
+    is cased and never re-flowed."""
+    keywords = _keywords(dialect)
+    if keep_layout:
+        return "".join(p if p.isspace() else _case_token(p, keywords, fold, types=types)
+                       for p in _ws_pieces(text))
+    return " ".join(_case_token(t, keywords, fold, types=types) for t in _tokenize_ws(text))
 
 
 def _own_line_comments(text: str) -> tuple[list[str], str]:
@@ -243,16 +465,35 @@ def _own_line_comments(text: str) -> tuple[list[str], str]:
     leading: list[str] = []
     lines = text.splitlines()
     index = 0
-    for index, line in enumerate(lines):            # noqa: B007 - index is used after
-        stripped = line.strip()
+    first_block: tuple[int, int] | None = None
+    while index < len(lines):
+        stripped = lines[index].strip()
         if not stripped:
-            continue
-        if stripped.startswith("--"):
+            index += 1
+        elif stripped.startswith("--"):
             leading.append(stripped)
-            continue
-        break
+            index += 1
+        elif stripped.startswith("/*"):
+            # A block comment is its own line only when nothing follows its `*/`.
+            end = index
+            tail = stripped[2:]
+            while "*/" not in tail and end + 1 < len(lines):
+                end += 1
+                tail = lines[end]
+            if "*/" not in tail or not lines[end].rstrip().endswith("*/"):
+                break
+            first_block = first_block or (len(leading), index)
+            leading.append("\n".join([stripped, *[ln.rstrip() for ln in lines[index + 1:end + 1]]]))
+            index = end + 1
+        else:
+            break
     else:
-        return leading, ""
+        if first_block is None:
+            return leading, ""
+        # Comments and nothing else: a block comment here may trail the statement
+        # before it, which this text no longer says, so it stays with the clause.
+        del leading[first_block[0]:]
+        index = first_block[1]
     # Stripped: `_take_comments` writes this back as the clause, and the leading
     # indent left `head[len("if"):]` slicing off two spaces instead of the `IF`.
     return leading, "\n".join(lines[index:]).strip()
@@ -261,7 +502,7 @@ def _own_line_comments(text: str) -> tuple[list[str], str]:
 def _split_comment(text: str) -> tuple[str, str | None]:
     """`text` as (code, trailing comment or None), split outside string literals.
 
-    `_upper_kw` whitespace-tokenizes whatever it is given, so a comment left in
+    the keyword casing whitespace-tokenizes whatever it is given, so a comment left in
     the clause had its words keyword-cased -- `-- log it for the user` shipped
     as `-- LOG it FOR the user;`, semicolon and all, with nothing declining.
     Comments are not code and never go through casing.
@@ -294,10 +535,10 @@ def _split_comment(text: str) -> tuple[str, str | None]:
     return text, None
 
 
-def _render_plain(text: str, dialect: str, *, keep_layout: bool = False) -> str:
+def _render_plain(text: str, dialect: str, fold, *, keep_layout: bool = False) -> str:
     """A clause the engine does not lay out, keyword-cased. Joined onto one line
-    where the caller lays it out (an IF condition, a branch); with `keep_layout`,
-    a statement of its own, it keeps the author's line breaks."""
+    where the caller lays it out (an IF condition); with `keep_layout`, a
+    statement of its own, it keeps the author's line breaks."""
     leading, text = _own_line_comments(text.strip())
     if not text:
         # The clause is nothing but comments -- verbatim, and no terminator:
@@ -305,9 +546,9 @@ def _render_plain(text: str, dialect: str, *, keep_layout: bool = False) -> str:
         return "\n".join(leading)
     text, comment = _split_comment(text.strip())
     if text.lower().startswith("get diagnostics"):
-        rendered = _render_get_diagnostics(text)
+        rendered = _render_get_diagnostics(text, fold)
     else:
-        rendered = (_upper_kw_in_place if keep_layout else _upper_kw)(text, dialect)
+        rendered = _case_text(text, dialect, fold, keep_layout=keep_layout)
     if leading:
         rendered = "\n".join([*leading, rendered]) if rendered else "\n".join(leading)
     if comment is None:
@@ -320,16 +561,16 @@ def _render_plain(text: str, dialect: str, *, keep_layout: bool = False) -> str:
     return f"{rendered} {comment}"
 
 
-def _render_get_diagnostics(text: str) -> str:
+def _render_get_diagnostics(text: str, fold) -> str:
     """`get diagnostics <var> = <item>` → `GET DIAGNOSTICS <var> = <ITEM>`: the
     assignment target is a variable (preserved) but the right side is a
-    diagnostic keyword (uppercased). The two can be the same word (`row_count`
+    diagnostic keyword (cased). The two can be the same word (`row_count`
     vs `ROW_COUNT`), so this cannot go through generic keyword casing."""
     body = text[len("get diagnostics"):].strip()
     if body.count("=") != 1:
         raise Unsupported("plpgsql GET DIAGNOSTICS: unexpected form")
     lhs, rhs = body.split("=")
-    return "GET DIAGNOSTICS " + lhs.strip() + " = " + rhs.strip().upper()
+    return fold("GET DIAGNOSTICS") + " " + lhs.strip() + " = " + fold(rhs.strip())
 
 
 # ---- CREATE header (rebuilt from the AST) ----
@@ -390,10 +631,29 @@ def _header_lines(node, dialect: str, tag: str) -> list[str]:
 
 # ---- body layout ----
 
+class BodyReport:
+    """What laying out a body found: the warnings and declines each of its
+    statements raised, and what became of each (`None` for one kept as written),
+    which is what `--report` adds up."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+        self.declines: list = []
+        self.inner: list[str | None] = []
+        self.kept: set[str] = set()         # words of statements kept as written
+
+    def keep(self, text: str) -> None:
+        """Note a statement kept as written: the whole-procedure keyword pass
+        must not re-case it."""
+        self.kept.update(_BARE_WORD.findall(text))
+
+
 def _first_word(clause: str) -> str:
-    """The clause's leading keyword, lowercased (`""` for a blank clause)."""
-    words = clause.split(None, 1)
-    return words[0].lower() if words else ""
+    """The clause's leading word, lowercased: its first character when it does not
+    open with a word (a comment), `""` for a blank clause."""
+    text = clause.lstrip()
+    word = _LEAD_WORD.match(text)
+    return word.group().lower() if word else text[:1]
 
 
 def _norm(clause: str) -> str:
@@ -402,37 +662,16 @@ def _norm(clause: str) -> str:
     return " ".join(clause.lower().split())
 
 
-def _render_sql_stmt(raw: str, dialect: str, style) -> str:
-    """Route an embedded SQL statement through the main engine (identical
-    formatting to top level). A construct the engine declines passes through
-    verbatim per §6 — the whole body's safety check still validates it.
-
-    Comments come off first, for the same reason `_terminate` takes them off:
-    `raw + ";"` put the terminator INSIDE a trailing comment, so
-    `select 1 -- why` shipped as `SELECT 1 -- why;` and the statement was no
-    longer terminated. Nothing caught it until `comment_text` learned to look
-    inside a body.
-    """
-    from sqlalign.formatter import _format_statement  # lazy: breaks import cycle
-
-    leading, code = _own_line_comments(raw.strip())
-    if not code:
-        return "\n".join(leading)
-    code, comment = _split_comment(code)
-    code = code.rstrip().rstrip(";").rstrip()
-    # The body statement is its own source: a spelling is restored from the
-    # statement it was written in (`casing.set_source`), and a `$$` body is one
-    # opaque token to the statement around it.
-    source = set_source(code + ";", dialect)
+def _engine_statement(code: str, dialect: str) -> bool:
+    """Whether `code` is a statement the engine lays out as it does at top level."""
     try:
-        rendered = _format_statement(code + ";", dialect, style)
-    except Unsupported:
-        rendered = code + ";"
-    finally:
-        reset_source(source)
-    if comment:
-        rendered = f"{rendered} {comment}"
-    return _above(leading, rendered)
+        node = sqlglot.parse_one(code, read=dialect)
+    except (sqlglot.errors.ParseError, sqlglot.errors.TokenError):
+        return False
+    if isinstance(node, exp.Create) and str(node.args.get("kind") or "").upper() in (
+            "FUNCTION", "PROCEDURE"):
+        return False
+    return isinstance(node, _ENGINE_TYPES)
 
 
 def _is_sql(raw: str, dialect: str) -> bool:
@@ -443,132 +682,49 @@ def _is_sql(raw: str, dialect: str) -> bool:
     return isinstance(node, _SQL_STMT_TYPES)
 
 
-def _render_stmt(raw: str, dialect: str, style) -> str:
-    # A non-SQL statement is keyword-cased as a plain statement. An unmodeled
-    # control construct (e.g. `FOR … LOOP`) is plain-rendered here but declined
-    # downstream: its `END LOOP`/etc. fails the bare-END / END-IF structural
-    # guards, so the whole body degrades to passthrough (and the safety net is
-    # the final backstop). No fixture exercises those constructs.
-    if _is_sql(raw, dialect):
-        return _render_sql_stmt(raw, dialect, style)
-    return _terminate(_render_plain(raw, dialect, keep_layout=True))
+def _attempt(code: str, dialect: str, style, line: int):
+    """One body statement through the pipeline a top-level statement goes
+    through, checks included. The statement is its own source: a spelling is
+    restored from the statement it was written in, and a `$$` body is one opaque
+    token to the statement around it."""
+    from sqlalign.formatter import attempt_statement  # lazy: breaks import cycle
+
+    return attempt_statement(code, dialect, style, line)
 
 
-def _terminate(rendered: str) -> str:
-    """`rendered` with its `;` in the right place: after the code, before any
-    trailing comment, and not at all when the clause is only a comment --
-    anything after `--` is part of the comment, including a semicolon.
-
-    Leading own-line comments are set aside first. They are already rendered by
-    this point, and re-reading them as "a comment with code after it" is what
-    made an ordinary commented statement decline.
-    """
-    leading, rendered = _own_line_comments(rendered)
-    if not rendered:
-        return "\n".join(leading)
-    code, comment = _split_comment(rendered)
-    if leading:
-        joined = _terminate_one(code, comment)
-        return "\n".join([*leading, joined])
-    return _terminate_one(code, comment)
-
-
-def _terminate_one(code: str, comment: str | None) -> str:
-    """One line of code plus its trailing comment, terminated."""
-    if not code:
-        return comment or ""
-    if not code.endswith(";"):
-        code += ";"
-    return f"{code} {comment}" if comment else code
-
-
-def _render_branch(raw: str, dialect: str) -> str:
-    """A THEN/ELSE branch body: a single plain statement on the same line as
-    the keyword. A SQL statement there (multi-line geometry) is declined."""
-    if _is_sql(raw, dialect):
-        raise Unsupported("plpgsql IF branch: SQL statement")
-    return _terminate(_render_plain(raw, dialect))
-
-
-def _render_declare(decls: list[str], dialect: str) -> str:
+def _render_declare(decls: list[str], dialect: str, fold) -> str:
     """One declaration rides the DECLARE line (`DECLARE n INT;`). Several are a
     block: DECLARE alone, then each declaration on its own line, two in, with
     its own-line comments above it."""
+    word = fold("DECLARE")
     if len(decls) == 1 and not decls[0].lstrip().startswith("--"):
-        return "DECLARE " + _declare_entry(decls[0], dialect)
+        return word + " " + _declare_entry(decls[0], dialect, fold)
     # A comment leading a declaration (even the only one) cannot share the
     # DECLARE line, so a commented declaration takes the block form.
     entries = []
     for decl in decls:
         leading, decl = _own_line_comments(decl)
-        entries += [*leading, *([_declare_entry(decl, dialect)] if decl else [])]
-    return "\n".join(["DECLARE", *("  " + entry for entry in entries)])
+        entries += [*leading, *([_declare_entry(decl, dialect, fold)] if decl else [])]
+    return "\n".join([word, *("  " + entry for entry in entries)])
 
 
-def _declare_entry(decl: str, dialect: str) -> str:
+def _declare_entry(decl: str, dialect: str, fold) -> str:
     """`name type [:= value];` with its trailing comment, keywords cased."""
     parts = decl.split(None, 1)
     if len(parts) != 2:
         raise Unsupported("plpgsql DECLARE: unrecognized declaration")
     name, rest = parts
     # The comment comes off before casing, exactly as `_render_plain` does it.
-    # Without this, `_upper_kw` whitespace-tokenized the comment along with the
+    # Without this, the casing whitespace-tokenized the comment along with the
     # declaration -- `-- count from the source table` shipped as
-    # `-- count FROM the source TABLE`, and `_terminate`'s `;` landed inside it.
+    # `-- count FROM the source TABLE`, and `;` landed inside it.
     rest, comment = _split_comment(rest.strip())
     # The clause splitter keeps a trailing comment with the statement it follows,
     # so the terminator arrives here in the middle: `int; -- note`. It is dropped
     # and re-added after the code, which is where it belongs.
     rest = rest.rstrip().rstrip(";").rstrip()
-    declared = f"{name} {_upper_kw(rest, dialect)};"
+    declared = f"{name} {_case_text(rest, dialect, fold, keep_layout=False, types=True)};"
     return f"{declared} {comment}" if comment else declared
-
-
-def _consume_if(stmts: list[str], j: int, dialect: str):
-    """Parse an `IF … THEN … [ELSE …] END IF` starting at `stmts[j]`; return
-    the rendered block and the index just past `END IF`.
-
-    Takes no `style`: every branch body here is a plain (non-SQL) statement --
-    a SQL statement inside a branch is declined by `_render_branch`: so
-    nothing in a rendered IF block goes back through the layout engine.
-    """
-    head = stmts[j]
-    mt = re.search(r"\bthen\b", head, re.IGNORECASE)
-    if not mt:
-        raise Unsupported("plpgsql IF: no THEN")
-    cond = head[len("if"):mt.start()].strip()
-    first = head[mt.end():].strip()
-    then_stmts = [first] if first else []
-    j += 1
-    m = len(stmts)
-    while j < m and _first_word(stmts[j]) not in ("else", "elsif", "end"):
-        then_stmts.append(stmts[j])
-        j += 1
-    else_stmts = []
-    if j < m and _first_word(stmts[j]) == "else":
-        rest = stmts[j][len("else"):].strip()
-        if rest:
-            else_stmts.append(rest)
-        j += 1
-        while j < m and _first_word(stmts[j]) not in ("elsif", "end"):
-            else_stmts.append(stmts[j])
-            j += 1
-    if j < m and _first_word(stmts[j]) == "elsif":
-        raise Unsupported("plpgsql ELSIF")
-    if j >= m or _norm(stmts[j]) != "end if":
-        raise Unsupported("plpgsql IF: no END IF")
-    j += 1
-    if len(then_stmts) != 1 or len(else_stmts) > 1:
-        raise Unsupported("plpgsql IF: multi-statement branch")
-    for s in then_stmts + else_stmts:
-        if _first_word(s) in ("if", "begin", "declare"):
-            raise Unsupported("plpgsql: nested block in IF")
-    lines = ["IF " + _render_plain(cond, dialect),
-             "  THEN " + _render_branch(then_stmts[0], dialect)]
-    if else_stmts:
-        lines.append("  ELSE " + _render_branch(else_stmts[0], dialect))
-    lines.append("END IF;")
-    return "\n".join(lines), j
 
 
 def _take_comments(clauses: list[str], k: int) -> tuple[int, list[str]]:
@@ -602,74 +758,472 @@ def _above(comments: list[str], element: str) -> str:
     return "\n".join([*comments, element]) if comments else element
 
 
-def _parse_body_elements(body: str, dialect: str, style, language="plpgsql") -> list[str]:
-    cls = body_clauses(body, dialect)
-    if language == "sql":
-        # A `LANGUAGE sql` body is a statement list and nothing else: no
-        # DECLARE, no BEGIN, no END. Each statement goes through the same
-        # renderer a plpgsql body's statements do, so the two cannot drift.
-        return [_render_stmt(c, dialect, style) for c in cls]
-    elements: list[str] = []
-    i, n = 0, len(cls)
-    i, comments = _take_comments(cls, i)
-    if i < n and _first_word(cls[i]) == "declare":
-        decls = [cls[i][len("declare"):].strip()]
-        i += 1
-        # Past any comments glued to it: `-- setup` above BEGIN made the BEGIN
-        # clause read as one more declaration.
-        while i < n and _first_word(_own_line_comments(cls[i])[1]) != "begin":
-            decls.append(cls[i].strip())
-            i += 1
-        elements.append(_above(comments, _render_declare(decls, dialect)))
-        comments = []
-    i, more = _take_comments(cls, i)
-    comments += more
-    if i >= n or _first_word(cls[i]) != "begin":
-        raise Unsupported("plpgsql: expected BEGIN")
-    elements.append(_above(comments, "BEGIN"))
-    begin_rest = cls[i][len("begin"):].strip()
-    i += 1
-    stmts = ([begin_rest] if begin_rest else []) + cls[i:]
-    j, m = 0, len(stmts)
-    while True:
-        j, comments = _take_comments(stmts, j)
-        if j >= m or _first_word(stmts[j]) == "end":
-            break
-        if _first_word(stmts[j]) == "if":
-            block, j = _consume_if(stmts, j, dialect)
-            elements.append(_above(comments, block))
+def _peel_trail(rest: str, block: bool = True) -> tuple[str, str]:
+    """A comment on the same line as the keyword just read, and what follows it.
+    A `/* */` counts when it ends the line, `block` allowing it."""
+    pattern = r"[ \t]*(--[^\n]*|/\*(?:(?!\*/)[^\n])*\*/[ \t]*)(?:\n|$)" if block \
+        else r"[ \t]*(--[^\n]*)(?:\n|$)"
+    found = re.match(pattern, rest)
+    return (found.group(1).rstrip(), rest[found.end():]) if found else ("", rest)
+
+
+def _after(comment: str) -> str:
+    """A same-line comment, with the space that sets it off."""
+    return " " + comment if comment else ""
+
+
+class _Stmt:
+    """One statement as the engine (or the casing) left it. `whole`: laid out by
+    the engine, indented all through. `dedent`: in the author's layout, moved with
+    the column its first line began at taken off the lines below it."""
+
+    __slots__ = ("column", "comments", "mode", "text")
+
+    def __init__(self, comments: list[str], text: str, mode: str, column: int = 0) -> None:
+        self.comments, self.text, self.mode, self.column = comments, text, mode, column
+
+    def one_line(self) -> bool:
+        return not self.comments and "\n" not in self.text
+
+    def render(self, col: int) -> list[str]:
+        return [" " * col + c for c in self.comments] + indented(
+            self.text, col, "postgres", self.mode, self.column)
+
+
+class _Arm:
+    """`IF c THEN`, `ELSIF c THEN` or `ELSE`, with the statements under it.
+    `lead` is the comments above the keyword, `trail` one after it, `before_then`
+    the own-line comments between the condition and its `THEN`."""
+
+    def __init__(self, word: str, cond: str, lead: list[str], trail: str, body: list,
+                 before_then: list[str] | None = None) -> None:
+        self.word, self.cond, self.lead, self.trail, self.body = word, cond, lead, trail, body
+        self.before_then = before_then or []
+
+
+class _If:
+    def __init__(self, arms: list[_Arm], other: _Arm | None, end_lead: list[str],
+                 end_trail: str) -> None:
+        self.arms, self.other, self.end_lead, self.end_trail = arms, other, end_lead, end_trail
+
+
+class _Block:
+    """`[DECLARE ...] BEGIN ... END;`. `lead_declare` and `lead_begin` are the
+    comments above those two words."""
+
+    def __init__(self) -> None:
+        self.lead_declare: list[str] = []
+        self.declare: str | None = None
+        self.lead_begin: list[str] = []
+        self.begin_trail = ""
+        self.body: list = []
+        self.handler_lead: list[str] = []
+        self.handlers: list[_Arm] = []
+        self.end_lead: list[str] = []
+        self.end_trail = ""
+
+
+# The words that close or continue a construct. One that turns up where nothing is
+# open is a body this reader does not understand, and declines it by name.
+_CLOSERS = frozenset(("else", "elsif", "elseif", "end"))
+
+
+class _Reader:
+    """A plpgsql body read and laid out statement by statement.
+
+    The splitter cuts at `;`, so a control word arrives glued to the statement
+    after it (`if x then delete from t`). Reading peels it off, puts the rest back
+    and goes on, so the structure is `BEGIN`/`END`, `IF`/`ELSIF`/`ELSE`/`END IF`
+    and every statement between, each one through the engine and its checks
+    exactly as at top level (`sqlalign.formatter.attempt_statement`). A statement
+    the engine cannot lay out stays as written, and is reported under its own
+    name. A construct this reader does not know (`FOR ... LOOP`, a labelled
+    block) is not a statement that can be kept: it declines the body.
+    """
+
+    def __init__(self, pieces: list[tuple[str, int]], body: str, dialect: str, style,
+                 report: BodyReport, line: int) -> None:
+        self.p, self.i = [piece for piece, _ in pieces], 0
+        self.src = list(self.p)                    # as cut, to find where a piece now begins
+        self.start = [at for _, at in pieces]
+        self.body = body
+        self.dialect, self.style, self.report, self.line = dialect, style, report, line
+        self.fold = str.lower if style is not None and style.keyword_case == "lower" else str.upper
+        self.spaced = style is None or style.body_blank_lines > 0
+
+    # -- reading --
+
+    def take(self) -> list[str]:
+        """The own-line comments in front of the next clause."""
+        self.i, comments = _take_comments(self.p, self.i)
+        return comments
+
+    def word(self) -> str:
+        return _first_word(self.p[self.i]) if self.i < len(self.p) else ""
+
+    def put(self, rest: str) -> None:
+        """Leave what follows a control word in the clause it was glued to."""
+        rest = rest.strip()
+        if rest:
+            self.p[self.i] = rest
         else:
-            elements.append(_above(comments, _render_stmt(stmts[j], dialect, style)))
-            j += 1
-    if j >= m or _norm(stmts[j]) != "end":     # bare END only (no label/args)
-        raise Unsupported("plpgsql: expected END")
-    j, trailing = _take_comments(stmts, j + 1)
-    if j != m:
-        raise Unsupported("plpgsql: statements after END")
-    elements.append(_above(comments, "END;"))
-    if trailing:
-        # A comment written after END stays after END. Folding it into that
-        # element would read better with `body_blank_lines` set, and would move
-        # a comment past the statement it follows, which is not a formatter's
-        # call to make.
-        elements.append("\n".join(trailing))
-    return elements
+            del self.p[self.i], self.src[self.i], self.start[self.i]
+
+    def column(self, i: int) -> int:
+        """The column piece `i` now begins at in the source, 0 when something
+        else shares its line (the statement is then not at the margin)."""
+        at = self.start[i] + len(self.src[i]) - len(self.p[i])
+        line = self.body.rfind("\n", 0, at) + 1
+        return at - line if not self.body[line:at].strip() else 0
+
+    def sequence(self, stops: frozenset[str]) -> tuple[list, list[str]]:
+        """Nodes up to a clause that starts with one of `stops`, and the comments
+        in front of that clause."""
+        nodes: list = []
+        while True:
+            comments = self.take()
+            word = self.word()
+            if not word or word in stops:
+                return nodes, comments
+            if word in _CLOSERS:
+                raise Unsupported(f"plpgsql: {word.upper()} without its block")
+            if word == "if":
+                nodes.append(self.read_if(comments))
+            elif word in ("begin", "declare"):
+                nodes.append(self.read_block(comments))
+            else:
+                nodes.append(self.read_statement(comments))
+
+    def closer(self) -> tuple[str, str]:
+        """The clause that ends a construct (`end`, `end if`) as normalised words,
+        and the comment after it."""
+        code, comment = _split_comment(self.p[self.i])
+        self.i += 1
+        return _norm(code.rstrip().rstrip(";")), comment or ""
+
+    def head(self, word: str) -> tuple[str, str, list[str]]:
+        """Read `IF c THEN` or `ELSIF c THEN` off the front of the clause: the
+        condition, a comment on the `THEN` line, and the own-line comments
+        between the condition and `THEN`."""
+        clause = self.p[self.i]
+        lead = _LEAD_WORD.match(clause)
+        then = _then_at(clause, lead.end(), self.dialect)
+        if then is None:
+            raise Unsupported(f"plpgsql {word.upper()}: no THEN")
+        trail, rest = _peel_trail(clause[then + len("then"):])
+        cond, before_then = _own_line_tail(clause[lead.end():then].rstrip(), self.dialect)
+        self.put(rest)
+        return cond, trail, before_then
+
+    def read_if(self, lead: list[str]) -> _If:
+        word = "if"
+        stops = frozenset(_CLOSERS)
+        arms: list[_Arm] = []
+        other = None
+        while True:
+            if word == "else":
+                trail, rest = _peel_trail(self.p[self.i][len("else"):])
+                self.put(rest)
+                cond, before_then = "", []
+            else:
+                cond, trail, before_then = self.head(word)
+            body, after = self.sequence(stops)
+            arm = _Arm(word, cond, lead, trail, body, before_then)
+            if word == "else":
+                other = arm
+            else:
+                arms.append(arm)
+            lead, word = after, self.word()
+            if word == "end":
+                found, trail = self.closer()
+                if found != "end if":
+                    raise Unsupported("plpgsql IF: no END IF")
+                return _If(arms, other, lead, trail)
+            if word not in ("elsif", "elseif", "else") or other is not None:
+                raise Unsupported("plpgsql IF: no END IF")
+
+    def read_block(self, lead: list[str]) -> _Block:
+        block = _Block()
+        block.lead_declare = lead
+        if self.word() == "declare":
+            decls = [self.p[self.i][len("declare"):].strip()]
+            self.i += 1
+            # Past any comments glued to it: `-- setup` above BEGIN made the
+            # BEGIN clause read as one more declaration.
+            while (self.i < len(self.p)
+                   and _first_word(_own_line_comments(self.p[self.i])[1]) != "begin"):
+                decls.append(self.p[self.i].strip())
+                self.i += 1
+            block.declare = _render_declare(decls, self.dialect, self.fold)
+            block.lead_begin = self.take()
+        else:
+            block.lead_declare, block.lead_begin = [], lead
+        if self.word() != "begin":
+            raise Unsupported("plpgsql: expected BEGIN")
+        block.begin_trail, rest = _peel_trail(self.p[self.i][len("begin"):])
+        self.put(rest)
+        block.body, block.end_lead = self.sequence(frozenset(("end", "exception")))
+        if self.word() == "exception":
+            self.read_handlers(block)
+        if self.word() != "end":
+            raise Unsupported("plpgsql: expected END")
+        found, block.end_trail = self.closer()
+        if found != "end":                       # bare END only (no label/args)
+            raise Unsupported("plpgsql: expected END")
+        return block
+
+    def read_handlers(self, block: _Block) -> None:
+        """`EXCEPTION WHEN cond THEN statements ...`, each arm's statements under it."""
+        block.handler_lead = block.end_lead
+        trail, rest = _peel_trail(self.p[self.i][len("exception"):], block=False)
+        if trail:
+            raise Unsupported("plpgsql EXCEPTION: comment after the keyword")
+        self.put(rest)
+        lead = self.take()
+        stops = frozenset(("when", "end"))
+        while self.word() == "when":
+            cond, trail, before_then = self.head("when")
+            body, after = self.sequence(stops)
+            block.handlers.append(_Arm("when", cond, lead, trail, body, before_then))
+            lead = after
+        if not block.handlers:
+            raise Unsupported("plpgsql EXCEPTION: no WHEN")
+        block.end_lead = lead
+
+    def read_statement(self, comments: list[str]) -> _Stmt:
+        piece = self.p[self.i]
+        column = self.column(self.i)
+        self.i += 1
+        text, mode = self.statement(piece, comments)
+        return _Stmt(comments, text, mode, column)
+
+    # -- one statement --
+
+    def record(self, result) -> None:
+        self.report.warnings.extend(result.warnings)
+        self.report.declines.extend(result.declines)
+        self.report.inner.append(result.outcome)
+
+    def statement(self, piece: str, comments: list[str]) -> tuple[str, str]:
+        """A statement's text and how to indent it. Comments come off first, for
+        the same reason a terminator goes after them: `raw + ";"` put the
+        terminator INSIDE a trailing comment, so `select 1 -- why` shipped as
+        `SELECT 1 -- why;`, no longer terminated."""
+        from sqlalign.formatter import _SKIP_RE, Decline
+
+        if _SKIP_RE.search(piece) or any(_SKIP_RE.search(c) for c in comments):
+            self.report.keep(piece)
+            self.report.declines.append(Decline("skipped", "-- sqlalign: skip"))
+            self.report.inner.append(None)
+            return piece.strip(), "dedent"
+        try:
+            code, comment = _split_comment(piece)
+        except Unsupported:
+            return self.kept(piece)
+        code = code.rstrip().rstrip(";").rstrip()
+        if not code:
+            return ";" + (f" {comment}" if comment else ""), "first"
+        if _engine_statement(code, self.dialect):
+            result = _attempt(code + ";", self.dialect, self.style, self.line)
+            self.record(result)
+            text = result.text.strip()
+            mode = "whole" if result.outcome == "formatted" else "dedent"
+            if result.outcome is None:
+                self.report.keep(text)
+        elif _first_word(code) == "execute" and "into" in map(str.lower, _tokenize_ws(code)):
+            # sqlglot reads `EXECUTE ... INTO` as a command holding the rest as one
+            # string, so casing its INTO reads as a respelling of that string.
+            return self.decline(code + ";" + (f" {comment}" if comment else ""),
+                                "EXECUTE ... INTO")
+        else:
+            if code.lower().startswith("get diagnostics"):
+                text = _render_get_diagnostics(code, self.fold) + ";"
+            else:
+                text = _case_text(code, self.dialect, self.fold, keep_layout=True) + ";"
+            self.report.inner.append("cased" if text != code + ";" else "unchanged")
+            mode = "dedent"
+        return (f"{text} {comment}" if comment else text), mode
+
+    def decline(self, text: str, reason: str) -> tuple[str, str]:
+        """A statement this reader leaves exactly as written, under a name."""
+        from sqlalign.formatter import Decline, _name
+
+        self.report.keep(text)
+        self.report.warnings.append(f"line {self.line}: unsupported construct ({reason}), "
+                                    f"passed through: {_name(text)}")
+        self.report.declines.append(Decline("unsupported", reason))
+        self.report.inner.append(None)
+        return text, "dedent"
+
+    def kept(self, piece: str) -> tuple[str, str]:
+        """A statement with a comment inside it, between its own words. The engine
+        lays it out if it models the comment's place; otherwise, and for any
+        statement it does not run, it stays exactly as written."""
+        code = piece.strip()
+        if _engine_statement(code.rstrip(";"), self.dialect):
+            result = _attempt(code, self.dialect, self.style, self.line)
+            self.record(result)
+            if result.outcome is None:
+                self.report.keep(result.text)
+            return result.text.strip(), "whole" if result.outcome == "formatted" else "dedent"
+        return self.decline(code, "comment inside a plpgsql statement")
+
+    def condition(self, cond: str) -> str:
+        """An IF condition, keywords cased. One with a comment inside it, or ahead
+        of it, is kept as written, line breaks included, so no comment changes
+        its row; a text that begins with a line break is joined to its keyword
+        with no space. That is layout, not a decline: the rest of the IF is laid
+        out as usual."""
+        try:
+            if _own_line_comments(cond.strip())[0]:
+                raise Unsupported("comment ahead of a plpgsql condition")
+            return _render_plain(cond.strip(), self.dialect, self.fold)
+        except Unsupported:
+            return re.sub(r"^[ \t]+", "", cond.rstrip())
+
+    def keyword_and(self, word: str, cond: str) -> str:
+        """`word` and its condition: a space between, unless the condition was
+        kept as written and starts on a line of its own."""
+        return word + ("" if cond.startswith("\n") else " ") + cond
+
+    # -- laying out --
+
+    def nodes(self, nodes: list, col: int) -> list[str]:
+        """Nodes one under another, with a blank line next to a multi-line one."""
+        lines: list[str] = []
+        before = False
+        for node in nodes:
+            part = self.render(node, col)
+            multi = len(part) > 1
+            if lines and self.spaced and (before or multi):
+                lines.append("")
+            lines += part
+            before = multi
+        return lines
+
+    def render(self, node, col: int) -> list[str]:
+        if isinstance(node, _Stmt):
+            return node.render(col)
+        if isinstance(node, _If):
+            return self.render_if(node, col)
+        return self.render_block(node, col)
+
+    def render_if(self, node: _If, col: int) -> list[str]:
+        pad = " " * col
+        lines: list[str] = []
+        for arm in node.arms:
+            lines += [pad + c for c in arm.lead]
+            lines.append(pad + self.keyword_and(self.fold(arm.word.upper()),
+                                                self.condition(arm.cond)))
+            lines += [pad + c for c in arm.before_then]
+            lines += self.branch(self.fold("THEN"), arm, col + 2)
+        if node.other is not None:
+            other = node.other
+            lines += [pad + c for c in other.lead]
+            lines += self.branch(self.fold("ELSE"), other, col + 2)
+        lines += [pad + c for c in node.end_lead]
+        lines.append(pad + self.fold("END IF") + ";" + _after(node.end_trail))
+        return lines
+
+    def branch(self, label: str, arm: _Arm, col: int) -> list[str]:
+        """`THEN stmt;` when the branch is one statement of one line (the layout
+        the goldens fix), else the keyword alone with its statements under it."""
+        pad = " " * col
+        body = arm.body
+        if len(body) == 1 and isinstance(body[0], _Stmt) and body[0].one_line() and not arm.trail:
+            return [f"{pad}{label} {body[0].text}"]
+        return [pad + label + _after(arm.trail), *self.nodes(body, col + 2)]
+
+    def render_block(self, node: _Block, col: int) -> list[str]:
+        pad = " " * col
+        lines = [pad + c for c in node.lead_declare]
+        if node.declare is not None:
+            lines += indented(node.declare, col, self.dialect, "whole")
+        lines += [pad + c for c in node.lead_begin]
+        lines.append(pad + self.fold("BEGIN") + _after(node.begin_trail))
+        lines += self.nodes(node.body, col + 2)
+        lines += self.render_handlers(node, col)
+        lines += [pad + c for c in node.end_lead]
+        lines.append(pad + self.fold("END") + ";" + _after(node.end_trail))
+        return lines
+
+    def render_handlers(self, node: _Block, col: int) -> list[str]:
+        """`EXCEPTION` at the column of its block, each `WHEN` two in, its
+        statements two further."""
+        if not node.handlers:
+            return []
+        pad = " " * col
+        lines = [pad + c for c in node.handler_lead]
+        lines.append(pad + self.fold("EXCEPTION"))
+        for arm in node.handlers:
+            lines += ["  " + pad + c for c in arm.lead]
+            cond = self.condition(arm.cond)
+            when = pad + "  " + self.keyword_and(self.fold("WHEN"), cond)
+            then = self.fold("THEN") + _after(arm.trail)
+            if arm.before_then or _ends_in_line_comment(cond, self.dialect):
+                # THEN cannot follow a line comment on its own row.
+                lines += [when, *[f"{pad}  {c}" for c in arm.before_then], f"{pad}    {then}"]
+            else:
+                lines.append(f"{when} {then}")
+            lines += self.nodes(arm.body, col + 4)
+        return lines
+
+    def elements(self) -> list[str]:
+        """The top-level body: each element at column 1, one blank-line rhythm
+        between them (the body's indentation is the goldens', not the nesting's)."""
+        block = self.read_block(self.take())
+        self.i, trailing = _take_comments(self.p, self.i)
+        if self.i != len(self.p):
+            raise Unsupported("plpgsql: statements after END")
+        out: list[str] = []
+        if block.declare is not None:
+            out.append(_above(block.lead_declare, block.declare))
+        begin = self.fold("BEGIN") + _after(block.begin_trail)
+        out.append(_above(block.lead_begin, begin))
+        out += ["\n".join(self.render(node, 0)) for node in block.body]
+        if block.handlers:
+            out.append("\n".join(self.render_handlers(block, 0)))
+        end = self.fold("END") + ";" + _after(block.end_trail)
+        out.append(_above(block.end_lead, end))
+        if trailing:
+            # A comment written after END stays after END. Folding it into that
+            # element would read better with `body_blank_lines` set, and would move
+            # a comment past the statement it follows, which is not a formatter's
+            # call to make.
+            out.append("\n".join(trailing))
+        return out
+
+    def statements(self) -> list[str]:
+        """A `LANGUAGE sql` body: a statement list and nothing else, each through
+        the renderer a plpgsql body's statements go through."""
+        out: list[str] = []
+        while True:
+            comments = self.take()
+            if self.i >= len(self.p):
+                if comments:
+                    out.append("\n".join(comments))
+                return out
+            out.append("\n".join(self.render(self.read_statement(comments), 0)))
 
 
-def layout_body(body: str, dialect: str, style, language="plpgsql") -> str:
+def layout_body(body: str, dialect: str, style, language="plpgsql",
+                report: BodyReport | None = None, line: int = 1) -> str:
     """Format a plpgsql body: elements at column 1, `body_blank_lines` between.
 
     The body has its own vertical rhythm, separate from the one BETWEEN
     statements: `blank_lines_between_statements` never reached in here, so this
     was a hardcoded single blank line whatever that was set to.
     """
+    reader = _Reader(_body_pieces_at(body, dialect), body, dialect, style,
+                     report or BodyReport(), line)
     separator = "\n" + "\n" * max(style.body_blank_lines, 0) if style else "\n\n"
-    return separator.join(_parse_body_elements(body, dialect, style, language))
+    return separator.join(reader.statements() if language == "sql" else reader.elements())
 
 
-def format_create(stmt: str, node, dialect: str, style) -> str:
+def format_create(stmt: str, node, dialect: str, style, line: int = 1):
     """Format a whole `CREATE FUNCTION/PROCEDURE … $$body$$;` statement,
-    preserving any leading comment/whitespace prefix and trailing whitespace."""
+    preserving any leading comment/whitespace prefix and trailing whitespace.
+    Returns the text and the `BodyReport` of its statements."""
     from sqlalign.formatter import _split_prefix  # lazy: breaks import cycle
     prefix, rest = _split_prefix(stmt)
     core_stmt = rest.rstrip()
@@ -680,6 +1234,7 @@ def format_create(stmt: str, node, dialect: str, style) -> str:
     tag = DOLLAR_TAG.match(parts[2]).group(0)
     _, body_raw, _tail = parts
     header = "\n".join(_header_lines(node, dialect, tag))
-    body = layout_body(body_raw, dialect, style, body_language(node) or "plpgsql")
+    report = BodyReport()
+    body = layout_body(body_raw, dialect, style, body_language(node) or "plpgsql", report, line)
     core = f"{header}\n\n{body}\n{tag};"
-    return prefix + core + trailing_ws
+    return prefix + core + trailing_ws, report

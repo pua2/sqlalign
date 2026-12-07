@@ -127,7 +127,7 @@ def test_report_does_not_suppress_formatting(tmp_path):
 # ---- the gate ------------------------------------------------------------
 
 def test_max_declines_fails_when_exceeded(tmp_path, capsys):
-    assert main(["--check", "--max-declines", "0", _file(tmp_path)]) == 1
+    assert main(["--check", "--max-declines", "0", _file(tmp_path)]) == 3
     assert "over the --max-declines limit of 0" in capsys.readouterr().err
 
 

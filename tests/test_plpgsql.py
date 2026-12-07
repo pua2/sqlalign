@@ -161,7 +161,8 @@ BEGIN
     id int,
     name varchar(10)
   );
-  raise info 'done';
+  raise info 'done: %',
+        1;
 END;
 $$ LANGUAGE plpgsql;
 """
@@ -169,11 +170,14 @@ $$ LANGUAGE plpgsql;
 
 @pytest.mark.parametrize("dialect", ["postgres", "redshift"])
 def test_a_body_statement_the_engine_does_not_lay_out_keeps_its_line_breaks(dialect):
+    """A statement the engine runs (the CTAS) is laid out as it is at top level;
+    one it does not (`RAISE`) is cased and keeps the author's lines."""
     result = format_sql(LAYOUT_BODY, dialect)
     assert result.declines == ()
-    assert ("CREATE TEMP TABLE t AS (\n    SELECT a,\n           b\n    FROM src\n"
-            "    WHERE a > 1\n  );") in result.text
-    assert "CREATE TABLE u (\n    id int,\n    name varchar(10)\n  );" in result.text
+    assert ("CREATE TEMP TABLE t AS (\n  SELECT a\n       , b\n  FROM src\n"
+            "  WHERE a > 1\n);") in result.text
+    assert "CREATE TABLE u (\n    id   INT\n  , name VARCHAR(10)\n);" in result.text
+    assert "RAISE INFO 'done: %',\n      1;" in result.text, "continuation lost its indent"
     assert format_sql(result.text, dialect).text == result.text
 
 

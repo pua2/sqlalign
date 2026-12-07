@@ -5,7 +5,10 @@ after the first); the CTE body is a full statement, laid out via
 `layout_statement` at `anchor=2`; the closing `)` returns to column 0. A blank
 line follows every CTE's `)` -- both the ones before the next `, name AS (` and
 the one before the final query, which is itself a full statement laid out via
-`layout_statement` at `anchor=0` on a `with_`-stripped copy of `node`.
+`layout_statement` at `anchor=0` on a `with_`-stripped copy of `node`. The one
+before the final query is dropped (`blank_before_query=False`) where the WITH
+belongs to a CREATE ... AS or an INSERT: there the query is the statement's
+body, and a blank line would make one statement read as two.
 
 `layout_with` lays out from column 0 and takes no anchor of its own:
 `layout_statement` moves its lines to the caller's anchor. So a WITH nested
@@ -22,7 +25,8 @@ from sqlalign.layout import Unsupported, cte_name
 _BODY_ANCHOR = 2
 
 
-def layout_with(node: exp.Expression, dialect: str, width) -> list[Line]:
+def layout_with(node: exp.Expression, dialect: str, width,
+                blank_before_query: bool = True) -> list[Line]:
     from sqlalign.layout import layout_statement
 
     with_ = node.args["with_"]
@@ -60,7 +64,8 @@ def layout_with(node: exp.Expression, dialect: str, width) -> list[Line]:
         lines += layout_statement(cte.this, dialect, width, anchor=_BODY_ANCHOR)
         close = ")" + ("," if trailing and i < len(with_.expressions) - 1 else "")
         lines.append(Line(0, [Seg(close)]))
-        lines.append(Line(0, []))
+        if blank_before_query or i < len(with_.expressions) - 1:
+            lines.append(Line(0, []))
 
     query = node.copy()
     query.set("with_", None)

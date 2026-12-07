@@ -138,9 +138,29 @@ $$;
 `--no-format-bodies` leaves every `$$` body byte-identical if you would rather it
 did not.
 
-Unmodelled plpgsql constructs — cursors, `FOR` loops, `EXCEPTION` blocks — pass
-through per statement inside the body, so the rest of the procedure still
-formats.
+A body is laid out statement by statement, each one through the same checks as a
+statement at top level. One the engine cannot lay out (a comment inside it, a
+construct without a layout) stays exactly as written and is reported by name, and
+the rest of the procedure still formats. `IF` takes any number of statements per
+branch, `ELSIF` arms and nested `BEGIN ... END` blocks; a branch of one
+single-line statement stays on its `THEN` line, and any other puts `THEN` alone
+with its statements one level in:
+
+```sql
+IF x > 1
+  THEN
+    DELETE FROM a.t;
+
+    INSERT INTO a.t
+    SELECT 1;
+ELSIF x > 0
+  THEN RAISE NOTICE 'b';
+  ELSE RAISE NOTICE 'c';
+END IF;
+```
+
+A structure the layout does not read — `FOR` and `WHILE` loops, a labelled block,
+a `CASE` statement — declines the procedure by name.
 
 `LANGUAGE sql` bodies format too. They are a bare statement list rather than a
 DECLARE/BEGIN/END block, so they get their own branch — but each statement goes
@@ -155,13 +175,12 @@ Anything without a layout handler passes through byte-identical with a warning.
 
 ```console
 $ sqlalign --stdout declines.sql
-sqlalign: declines.sql: unsupported construct (PIVOT: this dialect has no such syntax), passed through: select * from t pivot (sum(x) for y in (
+sqlalign: declines.sql: line 1: unsupported construct (PIVOT: this dialect has no such syntax), passed through: select * from t pivot (sum(x) for y in (
 select * from t pivot (sum(x) for y in (1, 2)) p;
 INSERT INTO staging
 VALUES (1, 2);
 
-INSERT INTO staging
-(  a)
+INSERT INTO staging (a)
 SELECT a
 FROM source;
 ```
@@ -474,59 +493,63 @@ T-SQL than anywhere else.
 
 ### `BEGIN`/`END` procedures
 
-A procedure body is ordinary T-SQL — there is no dollar quoting — so it goes
-through the main engine. Statements sit at column 1 inside the block, separated
-by blank lines:
+sqlglot has no grammar for most of a procedure body (`IF` / `ELSE`, `TRY` /
+`CATCH`, `WHILE`, a body with no `BEGIN`), so sqlalign does not parse the
+procedure whole. The header is read as a tree; the body is cut into statements
+the way a script is (with or without `;`), and each statement goes through the
+same engine, and the same safety checks, as a statement at the top level:
 
 ```console
 $ sqlalign --stdout --dialect tsql refresh_daily.sql
-CREATE PROCEDURE refresh_daily @target DATE
-AS
+CREATE PROCEDURE refresh_daily @target DATE AS
 BEGIN
+  DELETE FROM daily_revenue
+  WHERE report_date = @target;
 
-DELETE FROM daily_revenue
-WHERE report_date = @target;
-
-INSERT INTO daily_revenue
-(  report_date
- , channel
- , revenue)
-SELECT order_date
-     , channel
-     , SUM(total)
-FROM orders
-WHERE order_date = @target
-GROUP BY order_date
-       , channel;
-
-END;
+  INSERT INTO daily_revenue (report_date, channel, revenue)
+  SELECT order_date
+       , channel
+       , SUM(total)
+  FROM orders
+  WHERE order_date = @target
+  GROUP BY order_date
+         , channel;
+END
 ```
 
-The splitter keeps the whole routine as one statement rather than cutting at the
-semicolons inside it. It does that with a small stack that records what opened
-each block, so a `CASE … END` inside the body does not look like the end of the
-procedure, and `BEGIN TRANSACTION` — which never gets a matching `END` — does not
-open one.
+The layout follows what you wrote:
 
-sqlalign closes the block with `END;` whichever way the source spells it — with
-or without a terminating semicolon:
+- `AS` stays where it was. `WITH EXECUTE AS ...` and `WITH RECOMPILE` take a line
+  of their own before it.
+- `PROC` stays `PROC`, `PROCEDURE` stays `PROCEDURE`, and `CREATE OR ALTER` is
+  kept.
+- `BEGIN` and `END` are lines of their own with the body one level in. A body
+  with no `BEGIN` gains none, and neither does the `END` gain a `;`: it keeps the
+  terminator you gave it. `BEGIN TRY` / `END TRY` and `BEGIN CATCH` / `END CATCH`
+  are blocks like any other.
+- `IF`, `ELSE IF`, `ELSE` and `WHILE` are lines of their own. A one-statement
+  body sits one level under them; a `BEGIN` block under one starts on its own
+  line at the same level. A condition is kept as written, with `AND`, `OR`,
+  `NOT`, `IS`, `NULL`, `IN`, `EXISTS`, `LIKE` and `BETWEEN` cased (a condition
+  holding a subquery is left exactly as written).
+- A comment after `AS`, between statements, before an `ELSE` or at the end of a
+  `BEGIN` / `END` line stays where it is.
+- A blank line separates a multi-line statement from its neighbour; two
+  one-line statements stay together, and a blank line you wrote stays.
+- `SET NOCOUNT ON` and the other `SET <option> ON|OFF` statements are cased
+  whole.
 
-```console
-$ sqlalign --stdout --dialect tsql proc.sql
-CREATE PROCEDURE refresh_daily @target DATE
-AS
-BEGIN
+A body statement sqlalign cannot lay out (`PRINT`, a cursor, a statement
+sqlglot cannot parse) stays exactly as you wrote it, inside a body that is
+otherwise formatted, and `--report` counts it as a decline under its own name.
+`EXEC` and `WAITFOR` stay as written too, but by decision: they are counted as
+verbatim, not as declines. A
+body whose structure cannot be read (an `END` with no `BEGIN`, an `IF` with no
+statement under it, a comment inside the header) declines the whole procedure,
+byte for byte, and says which.
 
-DELETE FROM daily_revenue
-WHERE report_date = @target;
-
-END;
-```
-
-A source that wrote `END;` used to decline here, which this guide described as a
-sharp edge. It was a bug, not an edge: the layout owns that semicolon, and the
-statement emitter appended the source's own on top of it, producing `END;;` —
-which re-parses differently, so the safety net stopped it. Fixed.
+Under a Postgres `$$` body the layout is unchanged: statements at column 1,
+separated by blank lines.
 
 ### `GO` batches
 
@@ -539,9 +562,7 @@ independently, and passes the `GO` line through verbatim:
 $ sqlalign --stdout --dialect tsql batches.sql
 TRUNCATE TABLE staging;
 GO
-INSERT INTO staging
-(  a
- , b)
+INSERT INTO staging (a, b)
 SELECT a
      , b
 FROM source

@@ -6,7 +6,8 @@ engine declines is emitted from its part verbatim, so a part that lost
 a character would corrupt the passthrough.
 """
 import re
-from functools import cache
+from functools import cache, lru_cache
+from itertools import pairwise
 from typing import NamedTuple
 
 import sqlglot
@@ -138,9 +139,10 @@ def go_lines(text: str) -> list[tuple[int, int]]:
     does not.
     """
     spans: list[tuple[int, int]] = []
+    opaque = regions(text, scan_rules("tsql"))
     i, n = 0, len(text)
     while i < n:
-        end = _region_end(text, i, scan_rules("tsql"))
+        end = opaque.get(i)
         if end is not None:
             i = end
             continue
@@ -171,11 +173,304 @@ def _split_tsql_batch(batch: str) -> list[str]:
     """
     start = _routine_start(batch)
     if start is None:
-        return _split_on_semicolons(batch, rules=scan_rules("tsql"))
-    before = _split_on_semicolons(batch[:start], rules=scan_rules("tsql"))
+        return _split_unterminated(_split_on_semicolons(batch, rules=scan_rules("tsql")))
+    before = _split_unterminated(_split_on_semicolons(batch[:start], rules=scan_rules("tsql")))
     if before and not _has_semicolon(before[-1]):
         start -= len(before.pop())   # only comments: they lead the routine
     return [*before, batch[start:]]
+
+
+# Words that start a T-SQL statement, so one with no `;` before it can be cut there.
+_TSQL_LEAD = frozenset([
+    "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "DECLARE", "SET", "IF",
+    "WHILE", "EXEC", "EXECUTE", "PRINT", "RAISERROR", "THROW", "RETURN", "BEGIN", "END",
+    "TRUNCATE", "DROP", "CREATE", "ALTER", "COMMIT", "ROLLBACK",
+])
+_TSQL_DML = frozenset(("SELECT", "INSERT", "UPDATE", "DELETE", "MERGE"))
+# A word right after one of these continues the statement, because a statement
+# cannot end on it: `UNION SELECT`, `CURSOR FOR SELECT`, `AFTER INSERT`,
+# `THEN UPDATE`, `AS SELECT`, `ELSE BEGIN`. (`ALL` and `ON` can end one and are
+# handled where they are used.)
+_TSQL_CONTINUES = frozenset([
+    "UNION", "EXCEPT", "INTERSECT", "AS", "FOR", "OF", "AFTER", "INSTEAD", "THEN",
+    "WHEN", "CASE", "BULK", "FROM", "JOIN", "INTO", "BY", "TO", "AND", "OR", "NOT",
+    "IN", "IS", "LIKE", "BETWEEN", "EXISTS", "ANY", "SOME", "WHERE", "HAVING", "TOP",
+    "DISTINCT", "WITH", "INNER", "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "GRANT",
+    "DENY", "REVOKE",
+])
+_TSQL_OPERATORS = frozenset(",=.+-/<>%&|^~!")
+_TSQL_WORD = re.compile(r"[@#]*\w[\w$@#]*")
+# `WITH name [(cols)] AS (`: a CTE, as opposed to `WITH (NOLOCK)`, `WITH CHECK`.
+_CTE_START = re.compile(
+    r"WITH\s+(?:\[[^\]]*\]|\"[^\"]*\"|\w+)\s*(?:\([^)]*\))?\s*AS\s*\(", re.IGNORECASE)
+_VIEW_START = re.compile(r"(?:CREATE|ALTER)\s+(?:OR\s+ALTER\s+)?VIEW\b", re.IGNORECASE)
+
+
+class _Statement:
+    """What the T-SQL scanner knows about the statement it is inside, so a
+    leading word can be told from the same word in the middle of one."""
+
+    def __init__(self) -> None:
+        self.first = ""
+        self.no_split = False         # MERGE, CREATE/ALTER VIEW: one statement to the end
+        self.with_pending = False     # a CTE list is open: its DML is the statement's own
+        self.insert_pending = False   # INSERT ... SELECT / EXEC is the same statement
+        self.expect_set = False       # UPDATE ... SET
+        self.body_pending = False     # IF / WHILE / ELSE: the next statement is its body
+
+    def starts(self, word: str, prev: str, prev2: str, text: str, i: int) -> bool:
+        """Whether `word` (upper-cased) begins a statement here, by its context."""
+        if word not in _TSQL_LEAD or prev in _TSQL_CONTINUES or prev in _TSQL_OPERATORS:
+            return False
+        if prev == "ALL" and prev2 in ("UNION", "EXCEPT", "INTERSECT"):
+            return False
+        if (prev == "ON" and word in ("INSERT", "UPDATE", "DELETE")
+                and self.first in ("CREATE", "ALTER")):
+            return False                      # ON DELETE CASCADE
+        if word == "WITH" and not _CTE_START.match(text, i):
+            return False
+        if self.first == "ALTER" and word in ("ALTER", "DROP", "SET", "IF", "TRUNCATE"):
+            return False                      # ALTER TABLE t ALTER COLUMN / DROP COLUMN
+        return not (self.first == "DROP" and word == "IF")   # DROP TABLE IF EXISTS
+
+    def cut(self, word: str, text: str, i: int) -> bool:
+        """Whether to cut before `word`, a statement start that follows code; notes
+        what it opens. Words that continue the statement are exempt, once."""
+        exempt = self.no_split
+        if not exempt and self.body_pending:
+            self.body_pending = False
+            exempt = True
+        elif not exempt and self.with_pending and word in _TSQL_DML:
+            self.with_pending = False
+            exempt = True
+        elif not exempt and self.insert_pending and word in ("SELECT", "EXEC", "EXECUTE"):
+            self.insert_pending = False
+            exempt = True
+        elif not exempt and self.expect_set and word == "SET":
+            self.expect_set = False
+            exempt = True
+        if not exempt:
+            self.__init__()
+        self.open(word, text, i)
+        return not exempt
+
+    def else_branch(self) -> None:
+        """`ELSE` ends the `IF` body before it; the word after it opens the next."""
+        self.with_pending = self.insert_pending = self.expect_set = False
+        self.body_pending = True
+
+    def open(self, word: str, text: str, i: int) -> None:
+        self.first = self.first or word
+        if word in ("IF", "WHILE"):
+            self.body_pending = True
+        elif word == "WITH":
+            self.with_pending = True
+        elif word == "INSERT":
+            self.insert_pending = True
+        elif word == "UPDATE":
+            self.expect_set = True
+        elif word == "MERGE" or (word in ("CREATE", "ALTER") and _VIEW_START.match(text, i)):
+            self.no_split = True
+
+
+def _split_unterminated(parts: list[str]) -> list[str]:
+    """T-SQL needs no `;`: cut each part again where a statement starts."""
+    return [piece for part in parts for piece in _split_at_leading_words(part)]
+
+
+def _split_at_leading_words(text: str) -> list[str]:
+    """Cut one `;`-free run of T-SQL before each statement-leading word at
+    nesting depth 0, outside strings, names and comments. Lossless.
+
+    A wrong cut costs a decline, never a wrong format: each piece is parsed,
+    formatted and checked alone. So every doubt (a word that may belong to the
+    statement before it) is resolved as "no cut".
+    """
+    rules = scan_rules("tsql")
+    cuts: list[int] = []
+    stmt = _Statement()
+    depth = case_depth = 0
+    code_end = 0          # just past the last code token, 0 before any
+    prev = prev2 = ""
+    opaque = regions(text, rules)
+    i, n = 0, len(text)
+    while i < n:
+        end = opaque.get(i)
+        if end is not None:
+            if not text.startswith(("--", "/*"), i):
+                prev, prev2 = '"', prev
+                code_end = end
+            i = end
+            continue
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+            continue
+        match = _TSQL_WORD.match(text, i)
+        if not match:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(depth - 1, 0)
+            prev, prev2 = ch, prev
+            i += 1
+            code_end = i
+            continue
+        raw = match.group()
+        word = raw.upper() if raw[0] not in "@#" else ""
+        if word == "ELSE" and depth == 0 and not case_depth:
+            stmt.else_branch()
+        elif word == "CASE":
+            case_depth += 1
+        elif word == "END" and case_depth:
+            case_depth -= 1
+        elif depth == 0 and word in ("VALUES", "DEFAULT"):
+            stmt.insert_pending = False
+        elif depth == 0 and word in _TSQL_LEAD:
+            if stmt.starts(word, prev, prev2, text, i):
+                if code_end and stmt.cut(word, text, i):
+                    cuts.append(min(_cut_point(text, code_end), i))
+                elif not code_end:
+                    stmt.open(word, text, i)
+            elif word == "UPDATE" and prev == "THEN":
+                stmt.expect_set = True
+        if not stmt.first and depth == 0:
+            stmt.first = word or raw
+        prev, prev2 = word or raw, prev
+        i = match.end()
+        code_end = i
+    if not cuts:
+        return [text]
+    bounds = [0, *cuts, n]
+    return [text[a:b] for a, b in pairwise(bounds)]
+
+
+# Words that start a statement and are not in `_TSQL_LEAD` because a bare run of
+# statements is never cut before them, but that can be an `IF` or `WHILE` body.
+_TSQL_BODY_LEAD = _TSQL_LEAD | frozenset([
+    "BREAK", "CONTINUE", "GOTO", "WAITFOR", "OPEN", "CLOSE", "FETCH", "DEALLOCATE",
+    "USE", "GRANT", "DENY", "REVOKE", "BACKUP", "RESTORE", "DBCC", "KILL", "SAVE",
+    "ENABLE", "DISABLE", "CHECKPOINT", "RECONFIGURE", "REVERT", "RECEIVE", "SEND", "BULK",
+    "SHUTDOWN", "SETUSER", "READTEXT", "WRITETEXT", "UPDATETEXT", "DUMP", "LOAD", "OPENROWSET",
+])
+# Words that continue a condition after an operand. Any other word right after
+# one cannot belong to the condition, and is a statement this module does not
+# know: `condition_end` then gives up rather than guess where the body begins.
+_CONDITION_AFTER_OPERAND = frozenset([
+    "AND", "OR", "IS", "NOT", "IN", "LIKE", "BETWEEN", "ESCAPE", "COLLATE", "CONTAINS",
+])
+# Words after which an operand is still to come.
+_CONDITION_OPENS_OPERAND = _CONDITION_AFTER_OPERAND | frozenset([
+    "EXISTS", "ALL", "ANY", "SOME", "CASE", "WHEN", "THEN", "ELSE",
+])
+
+
+def tsql_pieces(body: str) -> list[str]:
+    """The statements of a T-SQL body (`;` or not), lossless: what the splitter
+    would cut a script into, for a body that is not itself a routine."""
+    return _split_unterminated(_split_on_semicolons(body, rules=scan_rules("tsql")))
+
+
+def condition_end(text: str, start: int) -> int | None:
+    """Where the condition of an `IF` or `WHILE` ends in `text`, which holds the
+    condition from `start` and then its statement: the index of the first word
+    at nesting depth 0 that begins a statement, or None when there is none, or
+    when a word that is not an operator follows a complete operand and is not a
+    statement this knows (`IF @a = 1 DISABLE TRIGGER ...`).
+
+    The statement after a condition has no separator, so this is the same
+    judgement the splitter makes for any statement: a leading word that does not
+    continue what comes before it. A condition is never empty.
+    """
+    rules = scan_rules("tsql")
+    stmt = _Statement()
+    depth = case_depth = 0
+    seen = operand = False
+    prev = prev2 = ""
+    opaque = regions(text, rules)
+    i, n = start, len(text)
+    while i < n:
+        end = opaque.get(i)
+        if end is not None:
+            if not text.startswith(("--", "/*"), i):
+                prev, prev2, seen, operand = '"', prev, True, True
+            i = end
+            continue
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+            continue
+        match = _TSQL_WORD.match(text, i)
+        if not match:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth = max(depth - 1, 0)
+            prev, prev2, seen, operand = ch, prev, True, ch == ")" or ch.isdigit()
+            i += 1
+            continue
+        raw = match.group()
+        word = raw.upper() if raw[0] not in "@#" else ""
+        if word == "CASE":
+            case_depth += 1
+        elif word == "END" and case_depth:
+            case_depth -= 1
+        elif (seen and depth == 0 and not case_depth and word in _TSQL_BODY_LEAD
+              and (word not in _TSQL_LEAD or stmt.starts(word, prev, prev2, text, i))
+              and prev not in _TSQL_CONTINUES and prev not in _TSQL_OPERATORS):
+            return i
+        elif (word and operand and depth == 0 and not case_depth
+              and word not in _CONDITION_AFTER_OPERAND):
+            return None
+        prev, prev2, seen = word or raw, prev, True
+        operand = word not in _CONDITION_OPENS_OPERAND
+        i = match.end()
+    return None
+
+
+def else_start(text: str) -> int | None:
+    """Where an `ELSE` that belongs to an `IF` begins in `text`: a word at
+    nesting depth 0 outside strings, names, comments and a `CASE`."""
+    rules = scan_rules("tsql")
+    depth = case_depth = 0
+    opaque = regions(text, rules)
+    i, n = 0, len(text)
+    while i < n:
+        end = opaque.get(i)
+        if end is not None:
+            i = end
+            continue
+        ch = text[i]
+        match = _TSQL_WORD.match(text, i) if not ch.isspace() else None
+        if match:
+            raw = match.group()
+            word = raw.upper() if raw[0] not in "@#" else ""
+            if word == "CASE":
+                case_depth += 1
+            elif word == "END" and case_depth:
+                case_depth -= 1
+            elif word == "ELSE" and depth == 0 and not case_depth:
+                return i
+            i = match.end()
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(depth - 1, 0)
+        i += 1
+    return None
+
+
+def _cut_point(text: str, code_end: int) -> int:
+    """Where the statement that ended at `code_end` stops: after its trailing
+    spaces and its same-line `--` comment (newline included), as a `;` does."""
+    i = code_end
+    while i < len(text) and text[i] in " \t":
+        i += 1
+    if text.startswith("--", i):
+        nl = text.find("\n", i)
+        return len(text) if nl == -1 else nl + 1
+    return i
 
 
 def _routine_start(batch: str) -> int | None:
@@ -187,9 +482,10 @@ def _routine_start(batch: str) -> int | None:
     is not one, and neither is the phrase inside a comment or a string.
     """
     at_start = True
+    opaque = regions(batch, scan_rules("tsql"))
     i, n = 0, len(batch)
     while i < n:
-        end = _region_end(batch, i, scan_rules("tsql"))
+        end = opaque.get(i)
         if end is not None:
             if not batch.startswith(("--", "/*"), i):
                 at_start = False   # a string or quoted name is statement text
@@ -208,9 +504,10 @@ def _routine_start(batch: str) -> int | None:
 
 def _has_semicolon(text: str) -> bool:
     """Whether `text` holds a `;` outside strings, quoted names and comments."""
+    opaque = regions(text, scan_rules("tsql"))
     i, n = 0, len(text)
     while i < n:
-        end = _region_end(text, i, scan_rules("tsql"))
+        end = opaque.get(i)
         if end is not None:
             i = end
         elif text[i] == ";":
@@ -218,6 +515,30 @@ def _has_semicolon(text: str) -> bool:
         else:
             i += 1
     return False
+
+
+# Every character a region can open on: `_region_end` answers None for any other,
+# so these are the only positions worth asking about.
+_OPENERS = re.compile(r"""['"`\[$/-]""")
+_OPENERS_RAW = re.compile(r"""['"`\[$/-]|[rR](?=['"])""")
+
+
+@lru_cache(maxsize=256)
+def regions(text: str, rules: ScanRules) -> dict[int, int]:
+    """Where every opaque region in `text` opens, as `{start: end}`: the
+    whole of `_region_end`'s answers, asked once per opening character instead
+    of once per character per pass.
+
+    Every position a region can open on is asked, including one inside another
+    region, so a scan that lands anywhere gets the answer `_region_end` would
+    have given it. Callers must not modify the dict.
+    """
+    found: dict[int, int] = {}
+    for match in (_OPENERS_RAW if rules.raw_strings else _OPENERS).finditer(text):
+        end = _region_end(text, match.start(), rules)
+        if end is not None:
+            found[match.start()] = end
+    return found
 
 
 def _region_end(text: str, i: int, rules: ScanRules) -> int | None:
@@ -320,9 +641,10 @@ def _split_on_semicolons(text: str, rules: ScanRules) -> list[str]:
     parts: list[str] = []
     start = i = 0
     n = len(text)
+    opaque = regions(text, rules)
     while i < n:
         ch = text[i]
-        opaque_end = _region_end(text, i, rules)
+        opaque_end = opaque.get(i)
         if opaque_end is not None:
             i = opaque_end
         elif ch == ";":

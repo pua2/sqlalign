@@ -11,8 +11,8 @@ It reformats presentation and nothing else: identifiers, string literals, type
 names, cast form (`::` vs `CAST`), `GROUP BY` references, comments, and alias
 choices all survive exactly as written. A few spellings collapse at parse time,
 so sqlalign has to print one of them, and each is a setting rather than an
-accident: `!=` against `<>` (`neq_style`) and `AS` before a table alias
-(`table_alias_style`). `decimal_style` can make `decimal` and `numeric` uniform
+accident: `!=` against `<>` (`neq_style`, which can also keep each as written)
+and `AS` before a table alias (`table_alias_style`). `decimal_style` can make `decimal` and `numeric` uniform
 if you want that; by default they stay as you wrote them.
 
 It formats *inside* dollar-quoted (`$$`) plpgsql procedure and function bodies,
@@ -213,9 +213,9 @@ WHERE ord.order_date >= '2026-07-01'
 
 ```yaml
 # .pre-commit-config.yaml                    # GitHub Actions
-repos:                                       - uses: pua2/sqlalign@v1.5.0
+repos:                                       - uses: pua2/sqlalign@v1.7.0
   - repo: https://github.com/pua2/sqlalign   #   defaults to --check: a gate,
-    rev: v1.5.0                              #   not a formatter
+    rev: v1.7.0                              #   not a formatter
     hooks:
       - id: sqlalign          # or sqlalign-check to report only
 ```
@@ -240,9 +240,11 @@ FROM {{ ref('orders') }}    o
 JOIN {{ ref('customers') }} c ON c.id = o.customer_id
 ```
 
-`{{ … }}`, `{% … %}` and `{# … #}` are recognised. An expression too short to hold
-a unique placeholder (`{{x}}`) makes the file pass through untouched rather than be
-approximated. Turn it off with `--no-protect-templating`.
+`{{ … }}`, `{% … %}` and `{# … #}` are recognised, and so are Python-format
+placeholders (`{table}`) and sqlmesh macros (`@this_model`, `@start_date`; a leading
+`MODEL (…)` or `AUDIT (…)` block is carried through as written). A template inside a
+string literal or a comment is left alone. One that cannot be masked costs its own
+statement, never the file. Turn it off with `--no-protect-templating`.
 
 ## Configuration
 
@@ -264,7 +266,7 @@ protect_templating        = true       # mask Jinja/dbt before formatting
 exclude                   = ["vendor/*", "*.gen.sql"]
 # blank_lines_between_statements = 1   # unset = one blank line only between
 #                                      # two multi-line statements
-neq_style                 = "!="           # or "<>"
+neq_style                 = "!="           # or "<>" / "preserve"
 decimal_style             = "preserve"     # or "NUMERIC" / "DECIMAL"
 keyword_case              = "upper"        # or "lower"
 table_alias_style         = "bare"         # or "as" -> FROM orders AS o
@@ -329,14 +331,14 @@ would otherwise mean a team believes it has a setting it doesn't have.
 | `--on-placement {inline,own_line}` | `inline` | whether a JOIN's `ON` rides the table line or drops below it |
 | `--no-format-bodies` | off | leave dollar-quoted (`$$`) procedure/function bodies untouched |
 | `--no-protect-templating` | off | don't mask Jinja/dbt template expressions |
-| `--neq-style {!=,<>}` | `!=` | spelling for the not-equal operator |
+| `--neq-style {!=,<>,preserve}` | `!=` | spelling for the not-equal operator: always one, or as written |
 | `--decimal-style {preserve,NUMERIC,DECIMAL}` | `preserve` | spelling for the NUMERIC/DECIMAL type: as written, or always one |
 | `--table-alias-style {bare,as}` | `bare` | print a table alias as `t a` or `t AS a` |
 | `--select-placement {inline,own_line}` | `inline` | whether the first select item rides the `SELECT` line |
 | `--select-indent N` | `2` | columns the select list indents when it starts below `SELECT` |
 | `--clause-keyword-align {left,river}` | `left` | right-align root clause keywords to a gutter |
 | `--river-gutter N` | `6` | the column a river aligns them to |
-| `--keyword-case {upper,lower}` | `upper` | case for keywords, function names and types |
+| `--keyword-case {upper,lower}` | `upper` | case for keywords, built-in function names and types |
 | `--preset {compact,dbt,gitlab,house,river,trailing}` | `house` | named starting point (flags and config keys layer on top) |
 | `--config PATH` | discovered | use a specific config file |
 | `--isolated` | off | ignore any config file |
@@ -347,8 +349,8 @@ would otherwise mean a team believes it has a setting it doesn't have.
 | `--body-blank-lines N` | `1` | blank lines between the elements of a `$$` body |
 | `--gui` | — | *(experimental)* open a settings panel with a live preview, and exit |
 | `--report` | off | print a coverage summary: how many statements formatted, and what the rest declined on. Adds output without changing the mode — pair with `--check` to survey without writing |
-| `--max-declines N` | — | exit 1 if more than N statements pass through unformatted (implies `--report`) |
-| `--show-config` | off | print effective settings as TOML and exit |
+| `--max-declines N` | — | exit `3` if more than N statements pass through unformatted (implies `--report`) |
+| `--show-config` | off | print effective settings as TOML and exit (no file needed: it reads the current directory) |
 | `--init` | — | write a starter `.sqlalign.toml` beside the file and exit |
 | `--no-strict-config` | off | warn on unknown config keys instead of failing |
 
@@ -357,9 +359,17 @@ each of those pairs to a single node, so a spelling has to be chosen when
 printing. Type names collapse too, but sqlalign prints the one you wrote;
 `--decimal-style` only makes `decimal`/`numeric` uniform when you ask for it.
 
-`--check` and `--stdout` are mutually exclusive. Exit codes: `0` success (or
-`--check` clean); `1` a `--check` file differs; `2` an unreadable file or a
-safety abort (other files in the same run still process).
+`--check` and `--stdout` are mutually exclusive.
+
+| Code | Meaning |
+|---|---|
+| `0` | Success, including `--check`/`--diff` finding nothing to change, and including statements that passed through untouched with a warning. A file that only has parse errors exits `0` unless `--max-declines` says otherwise. |
+| `1` | `--check` or `--diff` found a file that would change, or `--lint` reported findings. |
+| `2` | A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, or sqlalign hit an internal error on a statement (`internal formatter error` on stderr: a bug, please report it). |
+| `3` | More statements were declined than `--max-declines` allows. New in 1.7: this was `1`. |
+| `141` | The reader closed the pipe (`sqlalign - \| head`); not an error. |
+
+When several apply the run returns `2`, then `3`, then `1`: a malfunction outranks a gate, and a decline gate outranks a file that would change.
 
 ## Linting inside `$$` bodies
 

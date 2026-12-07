@@ -125,8 +125,8 @@ error (see [Unknown keys](#unknown-keys-are-an-error)).
 | `clause_keyword_align` | `"left"` \| `"river"` | `"left"` | Root clause keywords flush left, or right-aligned so their last character lands on the gutter. |
 | `river_gutter` | integer | `6` | The column a river aligns them to. 6 is the width of `SELECT`. |
 | `table_alias_style` | `"bare"` \| `"as"` | `"bare"` | `FROM orders o` or `FROM orders AS o`. sqlglot destroys the distinction at parse time, so sqlalign must pick one. |
-| `keyword_case` | `"upper"` \| `"lower"` | `"upper"` | Case for keywords, function names and type names. Your identifiers and string literals are never touched. |
-| `neq_style` | `"!="` \| `"<>"` | `"!="` | Spelling for the not-equal operator. |
+| `keyword_case` | `"upper"` \| `"lower"` | `"upper"` | Case for keywords, built-in function names and type names. Your own functions, identifiers and string literals are never touched. |
+| `neq_style` | `"!="` \| `"<>"` \| `"preserve"` | `"!="` | Spelling for the not-equal operator: always one of the two, or as each statement wrote it. |
 | `decimal_style` | `"preserve"` \| `"NUMERIC"` \| `"DECIMAL"` | `"preserve"` | Spelling for the `NUMERIC`/`DECIMAL` type: as written, or always one of the two. |
 | `body_blank_lines` | integer | `1` | Blank lines between the elements of a dollar-quoted body (`DECLARE`, `BEGIN`, each statement, `END`). Separate from `blank_lines_between_statements`, which never reaches inside a body. `0` packs the body tight. |
 | `format_dollar_bodies` | boolean | `true` | Format inside dollar-quoted (`$$`) procedure and function bodies. `false` passes the whole `CREATE FUNCTION` through byte-identical. |
@@ -136,7 +136,8 @@ error (see [Unknown keys](#unknown-keys-are-an-error)).
 | `exclude` | list of glob strings (a bare string is also accepted) | none | Skip matching files when a directory is expanded. Selects files, not style — see [Excluding files](#excluding-files). |
 
 `neq_style` and `table_alias_style` exist because the parser collapses each of
-those pairs to a single node, so a spelling has to be chosen when printing.
+those pairs to a single node, so a spelling has to be chosen when printing;
+`neq_style = "preserve"` reads it from the statement instead.
 Type names are not among them: sqlglot collapses those too (`int` and `integer`,
 `decimal` and `numeric`), but the renderer puts back the spelling the statement
 used. `decimal_style` exists to make `decimal`/`numeric` uniform if you want it.

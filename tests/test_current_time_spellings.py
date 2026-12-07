@@ -19,9 +19,10 @@ def test_current_time_as_written(dialect, written):
     assert r.text.startswith(f"SELECT {written.upper()}\n")
 
 
-def test_two_spellings_fall_back_to_cased():
+def test_two_spellings_each_print_as_written():
     r = format_sql("select current_timestamp(), getdate() from t;\n", "snowflake")
-    assert r.outcomes == ("cased",)
+    assert r.outcomes == ("formatted",)
+    assert r.text == "SELECT CURRENT_TIMESTAMP()\n     , GETDATE()\nFROM t;\n"
 
 
 def test_two_call_spellings_offer_neither():

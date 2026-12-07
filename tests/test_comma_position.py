@@ -81,10 +81,17 @@ def test_group_by_geometry():
     assert "GROUP BY a,\n         b;" in out
 
 
-def test_insert_column_list_keeps_its_paren():
+def test_a_short_insert_column_list_has_no_comma_to_move():
     out = format_sql(load_pair("11")[0], "postgres", TRAILING).text
-    assert "(  report_date,\n   channel," in out
-    assert "order_count)" in out          # closing paren still tucked
+    assert "INSERT INTO daily_revenue (report_date, channel, revenue, order_count)\n" in out
+
+
+def test_a_long_insert_column_list_takes_trailing_commas_in_the_block():
+    cols = [f"column_number_{n}_with_a_long_name" for n in range(5)]
+    out = format_sql(f"insert into t ({', '.join(cols)}) select 1;", "postgres", TRAILING).text
+    assert out.startswith("INSERT INTO t (\n    column_number_0_with_a_long_name,\n"
+                          "    column_number_1_with_a_long_name,\n")
+    assert "    column_number_4_with_a_long_name\n)\nSELECT 1;" in out
 
 
 def test_update_set_alignment_survives():

@@ -25,6 +25,7 @@ written. The property asserted here is the one that matters either way: what
 comes out is never a respelling of what went in.
 """
 import pytest
+import sqlglot
 
 from sqlalign.formatter import format_sql, spelling_equal
 from sqlalign.spelling import token_census
@@ -108,12 +109,15 @@ def test_an_identifier_that_looks_like_a_keyword_is_left_alone(sql):
 
 
 @pytest.mark.parametrize("dialect,sql", [
-    ("postgres", "select a from t group by rollup(a, b), c;"),
+    pytest.param("postgres", "select a from t group by rollup(a, b), c;", marks=pytest.mark.xfail(
+        tuple(int(n) for n in sqlglot.__version__.split(".")[:2]) < (30, 36),
+        reason="sqlglot before 30.36 loses ROLLUP order; the token guard declines")),
     ("tsql", "SELECT a FROM t WHERE NOT b IS NULL;"),
 ])
 def test_a_reordering_is_not_a_respelling(dialect, sql):
-    """Order belongs to the tree check. Comparing it here too would decline
-    normalisations that are provably meaning-preserving."""
+    """The census compares no order, and the token guard allows only the moves
+    the layout documents (a NOT that moves onto its operator). Past 30.36 the
+    tree keeps ROLLUP's place, so nothing moves."""
     assert not format_sql(sql, dialect).declines
 
 

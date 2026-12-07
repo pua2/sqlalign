@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.6 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -379,13 +379,13 @@ error (see <a href="#unknown-keys-are-an-error">Unknown keys</a>).</p>
 <td><code>keyword_case</code></td>
 <td><code>&quot;upper&quot;</code> | <code>&quot;lower&quot;</code></td>
 <td><code>&quot;upper&quot;</code></td>
-<td>Case for keywords, function names and type names. Your identifiers and string literals are never touched.</td>
+<td>Case for keywords, built-in function names and type names. Your own functions, identifiers and string literals are never touched.</td>
 </tr>
 <tr>
 <td><code>neq_style</code></td>
-<td><code>&quot;!=&quot;</code> | <code>&quot;&lt;&gt;&quot;</code></td>
+<td><code>&quot;!=&quot;</code> | <code>&quot;&lt;&gt;&quot;</code> | <code>&quot;preserve&quot;</code></td>
 <td><code>&quot;!=&quot;</code></td>
-<td>Spelling for the not-equal operator.</td>
+<td>Spelling for the not-equal operator: always one of the two, or as each statement wrote it.</td>
 </tr>
 <tr>
 <td><code>decimal_style</code></td>
@@ -432,7 +432,8 @@ error (see <a href="#unknown-keys-are-an-error">Unknown keys</a>).</p>
 </tbody>
 </table>
 <p><code>neq_style</code> and <code>table_alias_style</code> exist because the parser collapses each of
-those pairs to a single node, so a spelling has to be chosen when printing.
+those pairs to a single node, so a spelling has to be chosen when printing;
+<code>neq_style = &quot;preserve&quot;</code> reads it from the statement instead.
 Type names are not among them: sqlglot collapses those too (<code>int</code> and <code>integer</code>,
 <code>decimal</code> and <code>numeric</code>), but the renderer puts back the spelling the statement
 used. <code>decimal_style</code> exists to make <code>decimal</code>/<code>numeric</code> uniform if you want it.</p>

@@ -51,7 +51,7 @@ _MAPPINGS = (
     # defaults to `consistent`, which is satisfied either way, but stating it
     # means a hand-written statement that disagrees is reported.
     ("neq_style", "convention.not_equal", "preferred_not_equal_style",
-     {"!=": "c_style", "<>": "ansi"}),
+     {"!=": "c_style", "<>": "ansi", "preserve": "consistent"}),
     ("keyword_case", "capitalisation.keywords", "capitalisation_policy",
      {"upper": "upper", "lower": "lower"}),
     ("keyword_case", "capitalisation.functions", "extended_capitalisation_policy",

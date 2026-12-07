@@ -84,13 +84,14 @@ def _fetch_tail(fetch, dialect):
 
 
 def _comment_pairs(nodes):
-    """`[(lead, trail)]` per node, from the comment engine's annotations.
+    """`[(lead, trail, above)]` per node, from the comment engine's annotations.
 
     These clauses are laid out from rendered TEXT rather than from nodes, so the
     pairs have to be lifted off here and handed to `comma_clause`, which is
     exactly why comments in GROUP BY / ORDER BY declined until now.
     """
-    return [(n.meta.get("sqlalign_lead"), n.meta.get("sqlalign_trail")) for n in nodes]
+    return [(n.meta.get("sqlalign_lead"), n.meta.get("sqlalign_trail"),
+             n.meta.get("sqlalign_above", ())) for n in nodes]
 
 
 def group_lines(select, anchor, dialect):
@@ -122,7 +123,7 @@ def group_lines(select, anchor, dialect):
         # reproduces a comment faithfully or declines; it never guesses.
         # A SINGLE term is not this case: it is one term on one row, which
         # `comma_clause` places a comment against exactly as ORDER BY does.
-        if any(c for pair in pairs for c in pair):
+        if any(c for triple in pairs for c in triple):
             raise Unsupported("comment: positional GROUP BY is one line")
         kw_anchor, kw_text = clause_head("GROUP BY", anchor)
         return [Line(kw_anchor, [Seg(kw_text), Seg(", ".join(texts))])]
@@ -176,3 +177,12 @@ def order_limit_lines(select, anchor, dialect, width):
     return lines
 
 
+def option_lines(select, anchor, dialect):
+    """T-SQL's `OPTION (hint, hint)`: one line after everything else, its hints
+    each spelled by sqlglot and joined as written."""
+    options = select.args.get("options")
+    if not options:
+        return []
+    kw_anchor, kw_text = clause_head("OPTION", anchor)
+    hints = ", ".join(render_expr(option, dialect) for option in options)
+    return [Line(kw_anchor, [Seg(f"{kw_text} ({hints})")])]

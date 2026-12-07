@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.6 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -269,7 +269,11 @@ equality of the masked forms is equality of the originals.</p>
 </tr>
 <tr>
 <td><code>plpgsql.py</code></td>
-<td>dollar-quoted body scanning, body statement splitting, plpgsql skeleton layout</td>
+<td>dollar-quoted body scanning, body statement splitting, the plpgsql body read statement by statement (<code>BEGIN</code>/<code>END</code>, <code>IF</code>/<code>ELSIF</code>/<code>ELSE</code>)</td>
+</tr>
+<tr>
+<td><code>bodyindent.py</code></td>
+<td>moving a body statement under its structure without touching a line inside a literal; shared by the plpgsql and T-SQL bodies</td>
 </tr>
 <tr>
 <td><code>layout/</code></td>
@@ -290,6 +294,10 @@ equality of the masked forms is equality of the originals.</p>
 <tr>
 <td><code>casing.py</code></td>
 <td><code>render_expr</code> and the ambient render style (<code>neq_style</code>, <code>decimal_style</code>)</td>
+</tr>
+<tr>
+<td><code>written.py</code></td>
+<td>spellings sqlglot erases at parse time (typed literals, function names, <code>UNION DISTINCT</code>, <code>NULLS LAST</code>, bare <code>IDENTITY</code>, <code>s.p()</code>, bare aliases), stamped on the node and printed back</td>
 </tr>
 <tr>
 <td><code>keywordcase.py</code></td>
@@ -491,9 +499,15 @@ the next one. Both were found by the preset matrix, which is luck rather than a
 guarantee.</p>
 <p><code>comments_equal</code> now compares the comments each statement carries, by text and in
 order, and a statement whose comments would differ is passed through like any
-other. Position is deliberately not compared: the layout MOVES a comment to the
-end of the row above, so where it sits is expected to change and what it says is
-not. A <code>$$</code> body is one string literal to the tokenizer, so comments inside one
+other. It also records, per comment, whether it introduces the code after it (it was on
+a line of its own, or only a separator or keyword precedes it on its line) or
+annotates the code before it, and which token it is about, named by its
+position among that spelling's occurrences. A comment that introduces the next
+code and one that annotates the previous code read opposite ways, so output that
+swaps them, or moves a comment to another token, says something different even
+though every word survives. Where a row sits is otherwise not compared: the
+layout MOVES a trailing comment to the end of the row above, so where it sits is
+expected to change and what it says is not. A <code>$$</code> body is one string literal to the tokenizer, so comments inside one
 remain outside this check; those statements are compared structurally instead.</p>
 <p>None of which replaces <code>layout/comments.py</code> recovering each comment's original
 style and text from the raw source and re-attaching it by authorial position, or
@@ -534,11 +548,11 @@ warning, so an expected decline is distinguishable from a bug in stderr:</p>
 <tbody>
 <tr>
 <td>sqlglot cannot parse the statement</td>
-<td><code>passthrough (parse error line N): …</code></td>
+<td><code>line N: parse error near 'token', passed through: …</code>, N being the line it failed on; under the default dialect, T-SQL's <code>[x]</code>, <code>TOP</code> or a <code>GO</code> line add a pointer to <code>--dialect tsql</code></td>
 </tr>
 <tr>
 <td>a layout handler raised <code>Unsupported</code></td>
-<td><code>unsupported construct, passed through: …</code></td>
+<td><code>line N: unsupported construct (…), passed through: …</code>. A <code>CREATE</code> sqlglot kept as raw text is named <code>unparsed procedure</code>, <code>unparsed function</code> or <code>unparsed statement</code>, never <code>CREATE</code></td>
 </tr>
 <tr>
 <td>the render would respell the statement, and casing it from source is not possible either</td>
@@ -573,9 +587,21 @@ its parser does not model, has no such tree. The session, maintenance and
 invocation commands among them (<code>SET ROLE</code>, <code>RESET</code>, <code>VACUUM</code>, <code>CALL</code>,
 <code>EXPLAIN</code>, <code>UNLOAD</code>, <code>ALTER ... OWNER TO</code> and a few more, listed in
 <code>layout._VERBATIM_COMMANDS</code>) are left exactly as written by decision: no
-warning, no decline, and <code>--report</code> counts them as <strong>verbatim</strong>. Any other
+warning, no decline, and <code>--report</code> counts them as <strong>verbatim</strong>. So are the
+statements recognised by their opening words (<code>sqlalign/verbatim.py</code>), because
+sqlglot cannot parse some of them on every version: <code>LOCK</code>, a Postgres <code>DO</code>
+block, <code>ALTER TABLE ... REPLICA IDENTITY</code>, Redshift's <code>CREATE EXTERNAL FUNCTION</code>, and T-SQL's <code>EXEC</code>, <code>WAITFOR</code> and <code>IF ... DROP</code> guard. Any other
 Command (<code>CREATE EXTENSION</code>) is a gap, and declines with a warning like any
 unsupported construct.</p>
+<p>A clause sqlglot cannot parse is carried when the statement is otherwise
+ordinary (<code>sqlalign/carried.py</code>): Postgres <code>TABLESPACE</code>, <code>WITH (storage)</code> and
+<code>WITH [NO] DATA</code>, a schema-qualified index name, and T-SQL's <code>UPDATE TOP</code>,
+<code>DELETE ... OUTPUT</code>, <code>INSERT ... EXEC</code>, an unnamed <code>PRIMARY KEY CLUSTERED</code> and
+the constraint forms of <code>ALTER TABLE ... ADD</code>. It runs only after the ordinary
+path has declined. The clause is taken out, the rest is formatted and checked as
+a statement of its own, and the clause goes back as written with its keywords
+cased; the result must tokenize to the source's tokens, in order, or the
+original decline stands.</p>
 <p>The construct in an <code>unsupported construct (…)</code> warning is the node type the
 layout engine declined to model, named in SQL where the class name would not
 mean anything to the reader (<code>construct_name</code>).</p>
@@ -584,13 +610,12 @@ raises that logger to <code>ERROR</code>: the fallback is expected, and <code>--
 counts the statement. The library does not touch the logger:
 <code>sqlalign.format</code> runs inside someone else's program, where silencing a
 dependency is not a formatter's business.</p>
-<p>One decline is file-wide rather than per statement: a template expression too
-short to hold a same-width placeholder (<code>{{x}}</code>) fails before splitting, so the
-whole file passes through with <code>templating not maskable, passed through: …</code>. It
-has to be — masking runs over the file, not over one statement.</p>
-<p>Otherwise declining is per statement, not per file:</p>
+<p>Declining is per statement, not per file, templates included: an expression no
+same-width placeholder can stand for stays in the text, and only the statement
+holding it passes through, with <code>templating not maskable, passed through: …</code>.</p>
+<p>Every warning starts with the line it concerns (<code>line N: …</code>):</p>
 <pre><code class="language-console">$ sqlalign --stdout mixed.sql
-sqlalign: mixed.sql: unsupported construct (CTE column list), passed through: -- a decline next to a formatted stateme
+sqlalign: mixed.sql: line 1: unsupported construct (CTE column list), passed through: -- a decline next to a formatted stateme
 -- a decline next to a formatted statement
 with c(a, b) as (select 1, 2) select a from c;
 SELECT x
@@ -622,8 +647,8 @@ level makes it a passthrough instead of a near miss.</p>
 <p>The same rule governs the edges of the pipeline. The splitter is lossless — its
 parts concatenate back to the input byte for byte — specifically so a declined
 statement can be emitted from its part verbatim. Template masking uses same-width
-placeholders and declines an expression too short to hold one (<code>{{x}}</code>), rather
-than approximating a width and shifting every column in the file. A file with lone
+placeholders and declines the statement holding an expression none can stand for,
+rather than approximating a width and shifting every column in the file. A file with lone
 <code>CR</code> line endings, which sqlalign does not model, passes through untouched with a
 warning instead of being silently rewritten.</p>
 <p>Two escape hatches exist for SQL that parses fine but that you want left alone:

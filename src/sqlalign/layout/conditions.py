@@ -34,9 +34,11 @@ import itertools
 import sqlglot
 from sqlglot import exp
 
-from sqlalign.casing import active_style, render_expr, source_sql
+from sqlalign import sqlcache
+from sqlalign.casing import active_style, neq_operator, render_expr, source_sql
 from sqlalign.ir import Line, Seg, comment_seg, is_line_comment, split_trailing_comments
-from sqlalign.layout import Unsupported
+from sqlalign.layout import Unsupported, block_item_head
+from sqlalign.written import like_operator
 
 # Binary comparison / pattern operators whose left and right operands both render
 # cleanly via render_expr; the value here is the operator token laid out as the
@@ -57,6 +59,7 @@ _CMP_OP = {
     # wrote an operator and it belongs in the operator column.
     exp.SimilarTo: "SIMILAR TO", exp.RegexpLike: "~", exp.RegexpILike: "~*",
 }
+_SCALAR_OPS = frozenset({exp.EQ, exp.NEQ, exp.GT, exp.GTE, exp.LT, exp.LTE})
 _NEGATED_OP = {exp.RegexpLike: "!~", exp.RegexpILike: "!~*"}
 # `~` is Postgres's and Redshift's. Elsewhere a regex match is written
 # `RLIKE`/`REGEXP` (Snowflake, Databricks) or not at all (T-SQL).
@@ -68,7 +71,7 @@ def _regex_word(sql: str, dialect: str) -> str | None:
     """The one infix word `sql` writes for a regex match (`RLIKE` or `REGEXP`),
     or None when it writes none or both. sqlglot reads both as one node and
     prints neither (`REGEXP_LIKE(a, 'x')`), so the source has to say."""
-    words = {t.text.upper() for t in sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+    words = {t.text.upper() for t in sqlcache.tokens(sql, dialect)
              if t.token_type is sqlglot.TokenType.RLIKE}
     return words.pop() if len(words) == 1 else None
 
@@ -108,15 +111,16 @@ def condition_block(keyword, node, scope, anchor, dialect, width):
         # so it takes the END of the row above, which is also where the author
         # wrote it, and the only idempotent spelling.
         lead = cond.meta.get("sqlalign_lead")
+        above = list(cond.meta.get("sqlalign_above", ()))
         if lead is not None and ("\n" in lead or is_line_comment(lead)):
             if lines:
                 lines[-1].segs.append(comment_seg(lead))
             else:
-                lines.append(Line(anchor, [comment_seg(lead)]))
+                above.insert(0, lead)
             lead = None
         head = Seg(kw.rjust(max_kw)) if i == 0 else joiner_head(kw, max_kw, lines[-1].segs)
         row = [head, *([comment_seg(lead)] if lead is not None else []), *segs]
-        lines.append(Line(anchor, row))
+        lines.append(Line(anchor, row, above))
         lines.extend(extra)
         trail = cond.meta.get("sqlalign_trail")
         if trail is not None:
@@ -184,6 +188,145 @@ def _render_condition(cond, scope, body_col, group_counter, dialect, width):
         # goes on the keyword, which is also what keeps the body under its own
         # paren, since the keyword's own width feeds `open_col`.
         return _render_in_subquery(cond.this, body_col, dialect, width, negation="NOT ")
+    for shaped in (_render_scalar_comparison, _render_in_list):
+        rendered = shaped(cond, scope, body_col, dialect, width)
+        if rendered is not None:
+            return rendered
+    return predicate_segs(cond, scope, dialect), []
+
+
+def _render_scalar_comparison(cond, scope, body_col, dialect, width):
+    """`lhs <op> (SELECT ...)` whose one-line row passes the width: the subquery
+    is laid out like any query, one column past its `(`.
+
+        WHERE x = (SELECT MAX(y)
+                   FROM b
+                   WHERE b.k = a.k)
+
+    The operator is deliberately UNTAGGED, for the reason `IN (SELECT ...)`'s is
+    (see `_render_in_subquery`): the body's indents are fixed here, from the
+    natural column of its `(`, so an operator the resolver padded would detach
+    it. Only a subquery on the right of `=`, `!=`, `>`, `>=`, `<` or `<=` is
+    laid out; any other shape, or a subquery the layout declines, keeps its one
+    line. Returns None for those.
+    """
+    from sqlalign.layout.subquery import guard_subquery, subquery_body
+
+    if type(cond) not in _SCALAR_OPS or not isinstance(cond.expression, exp.Subquery):
+        return None
+    subquery = cond.expression
+    op = neq_operator(cond) if isinstance(cond, exp.NEQ) else _CMP_OP[type(cond)]
+    lhs = render_expr(cond.this, dialect)
+    if body_col + len(f"{lhs} {op} {render_expr(subquery, dialect)}") <= width.limit(body_col):
+        return None
+    try:
+        guard_subquery(subquery, allow_alias=False)
+        open_col = body_col + len(lhs) + 1 + len(op) + 1
+        open_segs, trailing = subquery_body(subquery.this, dialect, width, open_col + 1)
+    except Unsupported:
+        return None
+    return [Seg(lhs), Seg(op), *open_segs], trailing
+
+
+def in_list_parts(cond, dialect):
+    """`(lhs, keyword, values)` for a plain `lhs [NOT] IN (a, b, ...)` of two or
+    more values, in the text the generator prints them, or None."""
+    negation = ""
+    node = cond
+    if isinstance(cond, exp.Not) and isinstance(cond.this, exp.In):
+        node, negation = cond.this, "NOT "
+    if (not isinstance(node, exp.In) or node.args.get("query") is not None
+            or any(node.args.get(k) for k in ("unnest", "field"))):
+        return None
+    values = [render_expr(e, dialect) for e in node.args.get("expressions", [])]
+    if len(values) < 2:
+        return None
+    return render_expr(node.this, dialect), negation + "IN", values
+
+
+def stacked_value_rows(values, col):
+    """The values of a stacked list, one per row at `col` (first four in, later
+    ones behind a leading comma), and the closing `)` alone at `col`."""
+    rows = [Line(col, [block_item_head(i), Seg(text)]) for i, text in enumerate(values)]
+    rows.append(Line(col, [Seg(")")]))
+    return rows
+
+
+def _render_in_list(cond, scope, body_col, dialect, width):
+    """`lhs [NOT] IN (a, b, ...)` whose one-line row passes the width: the list
+    is stacked one value per line, the way an INSERT's column list is, so the
+    values hang from the condition and not from the operator column (which the
+    resolver pads later, and would detach them from their own `(`).
+
+        WHERE c IN (
+                  'a'
+                , 'b'
+              )
+
+    The row is judged unpadded, the same estimate every width decision here
+    makes. Returns None when the list fits, has one value, or is not a plain
+    list, which `predicate_segs` then lays out as before.
+    """
+    parts = in_list_parts(cond, dialect)
+    if parts is None:
+        return None
+    lhs, keyword, values = parts
+    if body_col + len(f"{lhs} {keyword} ({', '.join(values)})") <= width.limit(body_col):
+        return None
+    return ([Seg(lhs), Seg(keyword, scope=scope, kind="op"), Seg("(")],
+            stacked_value_rows(values, body_col))
+
+
+def on_condition(cond, scope, col, indent, dialect, width):
+    """`(inline_segs, trailing_rows)` for one condition of a JOIN's ON.
+
+    `predicate_segs`, unless the row passes the width and the condition is a long
+    `IN (...)` list, a scalar subquery or an `IN (SELECT ...)`. The ON column is
+    set by the resolver at render time, so nothing here can hang from the
+    condition's own column: these hang from the row's `indent` instead, the list's
+    values or the subquery's body four columns in from the closing `)`, which is
+    four in from the row.
+
+        JOIN b ON b.k = a.k
+              AND b.x = (
+                      SELECT MAX(y)
+                      FROM c
+                  )
+
+    `col` is where the condition starts unpadded: the estimate the width is judged
+    by. A subquery the layout declines keeps its one line (or, for `IN (SELECT
+    ...)`, declines the statement as before).
+    """
+    from sqlalign.layout import layout_statement
+    from sqlalign.layout.subquery import guard_subquery
+
+    hang = indent + 4
+    limit = width.limit(indent)
+    parts = in_list_parts(cond, dialect)
+    if parts is not None:
+        lhs, keyword, values = parts
+        if col + len(f"{lhs} {keyword} ({', '.join(values)})") > limit:
+            return ([Seg(lhs), Seg(keyword, scope=scope, kind="op"), Seg("(")],
+                    stacked_value_rows(values, hang))
+    subquery, lhs, keyword = None, None, None
+    if type(cond) in _SCALAR_OPS and isinstance(cond.expression, exp.Subquery):
+        subquery, lhs = cond.expression, render_expr(cond.this, dialect)
+        keyword = neq_operator(cond) if isinstance(cond, exp.NEQ) else _CMP_OP[type(cond)]
+        too_long = col + len(f"{lhs} {keyword} {render_expr(subquery, dialect)}") > limit
+    elif isinstance(cond, exp.In) and cond.args.get("query") is not None and not any(
+            cond.args.get(k) for k in ("unnest", "field")):
+        subquery, lhs, keyword = cond.args["query"], render_expr(cond.this, dialect), "IN"
+        too_long = len(f"{lhs} IN {render_expr(subquery, dialect)}") > width.limit(0) // 2
+    if subquery is not None and too_long:
+        try:
+            guard_subquery(subquery, allow_alias=False)
+            body = layout_statement(subquery.this, dialect, width, anchor=hang + 4)
+        except Unsupported:
+            if keyword == "IN":
+                raise
+        else:
+            return ([Seg(lhs), Seg(keyword, scope=scope, kind="op"), Seg("(")],
+                    [*body, Line(hang, [Seg(")")])])
     return predicate_segs(cond, scope, dialect), []
 
 
@@ -205,7 +348,7 @@ def _written_not_in(cond, dialect) -> bool:
             and isinstance(cond.expression.this, exp.Select)
             and _not_in_reads_as_all(dialect)):
         return False
-    tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(source_sql() or "")
+    tokens = sqlcache.tokens(source_sql() or "", dialect)
     kinds = [t.token_type for t in tokens]
     return any(a is sqlglot.TokenType.NOT and b is sqlglot.TokenType.IN
                for a, b in itertools.pairwise(kinds))
@@ -430,10 +573,11 @@ def predicate_segs(cond, scope, dialect):
         # the same treatment an unaliased table gets in the alias column.
         return [Seg(negation + render_expr(cond, dialect))]
     if isinstance(cond, exp.NEQ):
-        op = active_style().neq_style      # `!=` (house) or `<>` -- see casing.py
-    if isinstance(cond, (exp.Like, exp.ILike)) and cond.args.get("negate"):
+        op = neq_operator(cond)             # `!=` (house), `<>` or as written -- see casing.py
+    if isinstance(cond, (exp.Like, exp.ILike)):
         # `x NOT LIKE 'a'` is one node carrying a flag, not a wrapped `Not`.
-        op = "NOT " + op
+        # A symbol spelling (`~~*`, `!~~*`) is printed as written.
+        op = like_operator(cond, "NOT " + op if cond.args.get("negate") else op)
     lhs = render_expr(cond.this, dialect)
     rhs = render_expr(cond.expression, dialect)
     return [Seg(lhs), Seg(op, scope=scope, kind="op"), Seg(rhs)]

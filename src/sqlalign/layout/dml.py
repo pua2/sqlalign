@@ -1,16 +1,19 @@
 """DML layout: INSERT, UPDATE, DELETE, MERGE.
 
-Each statement's clauses start at the anchor column. INSERT/MERGE column and
-VALUES lists use the house paren-list shape (`(  a` / ` , b`, items at
-anchor+3, commas at anchor+1). UPDATE/MERGE `SET` assignments right-align `=`
+Each statement's clauses start at the anchor column. An INSERT or MERGE column
+list (and a MERGE VALUES tuple) stays on one line while it fits the width; a
+longer one takes the CREATE TABLE column block: the paren opens the line, items
+stack with the first at anchor+4 and leading commas at anchor+2, and the closing
+paren sits alone at the anchor. UPDATE/MERGE `SET` assignments right-align `=`
 (`kind="op"`) exactly like a WHERE comparison, with the assignment target at
 anchor+4 (after `SET `) and leading commas at anchor+2. WHERE and the MERGE
 `ON` block reuse `conditions.condition_block`; the SELECT inside an INSERT
-reuses `layout_statement`.
+and every UPDATE ... FROM source reuse `layout_statement` and the SELECT's
+FROM/JOIN block.
 
-Anything outside the modeled shape (ON CONFLICT, RETURNING, UPDATE...FROM,
-DELETE...USING, a conditional `WHEN MATCHED AND ...`, ...) raises `Unsupported`
--> byte-identical passthrough, so the tool never half-renders a DML statement.
+Anything outside the modeled shape (ON CONFLICT, RETURNING, DELETE...USING, a
+conditional `WHEN MATCHED AND ...`, ...) raises `Unsupported` -> byte-identical
+passthrough, so the tool never half-renders a DML statement.
 """
 import itertools
 
@@ -18,12 +21,15 @@ from sqlglot import exp
 
 from sqlalign.casing import render_expr
 from sqlalign.commas import COMMA_KIND
-from sqlalign.ir import Line, Seg
+from sqlalign.ir import Line, Seg, comment_seg
 from sqlalign.layout import (
     Unsupported,
+    attach_comments,
+    block_item_head,
     clause_head,
     comma_clause,
     guard_args,
+    head_comments,
     layout_statement,
     source_tokens,
     table_alias,
@@ -31,10 +37,11 @@ from sqlalign.layout import (
     table_name,
 )
 from sqlalign.layout.conditions import condition_block
+from sqlalign.layout.fromjoin import from_join_lines
 
 _INSERT_OK = {"this", "expression", "conflict", "returning", "default", "overwrite"}
 _UPDATE_OK = {"this", "expressions", "where", "from_", "returning"}
-_DELETE_OK = {"this", "where", "using", "returning"}
+_DELETE_OK = {"this", "where", "using", "returning", "tables"}
 _MERGE_OK = {"this", "using", "on", "whens"}
 
 
@@ -87,41 +94,48 @@ def _table_with_alias(table, dialect):
     return " ".join(part for part in (name, alias, hints) if part is not None)
 
 
-def _paren_list(items_text, anchor, close_own_line):
-    """House column/VALUES list: `(  first` / ` , next`, items at anchor+3.
-    `close_own_line` False tucks `)` after the last item (INSERT columns);
-    True drops `)` to its own line (a MERGE VALUES tuple)."""
-    lines = []
-    last = len(items_text) - 1
-    for i, text in enumerate(items_text):
-        # The head is its own Seg so the separator comma can be relocated by
-        # commas.py; render()'s automatic inter-seg space supplies the gap, so
-        # `Seg("( ")` + space = the house `(  ` and `Seg(" ,")` + space = ` , `.
-        head = Seg("( ") if i == 0 else Seg(" ,", kind=COMMA_KIND)
-        segs = [head, Seg(text)]
-        if i == last and not close_own_line:
-            segs[-1].text += ")"
-        lines.append(Line(anchor, segs))
-    if close_own_line:
-        lines.append(Line(anchor, [Seg(")")]))
+def _paren_list(head, items, indent, anchor, width):
+    """A parenthesised list after `head` (segments already on the row, possibly
+    none): `(a, b)` on that row while the whole row fits the width, otherwise
+    the CREATE TABLE column block.
+
+        INSERT INTO z (
+            id
+          , name
+        )
+
+    `indent` is the head row's own column and `anchor` the column the block's
+    commas and closing paren hang from; they differ only under a river.
+    """
+    inline = "(" + ", ".join(items) + ")"
+    row = " ".join([*(seg.text for seg in head), inline])
+    if indent + len(row) <= width.limit(anchor):
+        return [Line(indent, [*head, Seg(inline)])]
+    lines = [Line(indent, [*head, Seg("(")])]
+    for i, text in enumerate(items):
+        lines.append(Line(anchor, [block_item_head(i), Seg(text)]))
+    lines.append(Line(anchor, [Seg(")")]))
     return lines
 
 
-def _set_lines(eqs, anchor, scope, dialect):
+def _set_lines(eqs, anchor, scope, dialect, *, flush=False):
     """`SET target = value` assignments: target at anchor+4, leading commas at
-    anchor+2, `=` right-aligned across every assignment (`kind="op"`)."""
-    kw_anchor, kw_text = clause_head("SET", anchor)
+    anchor+2, `=` right-aligned across every assignment (`kind="op"`). `flush`
+    keeps `SET` at the anchor under a river too, for a MERGE branch whose other
+    rows sit there."""
+    kw_anchor, kw_text = (anchor, "SET") if flush else clause_head("SET", anchor)
     # The comma keeps sitting two columns before the target, wherever SET put it.
     comma_lead = " " * (kw_anchor + len(kw_text) + 1 - anchor - 2)
     lines = []
     for i, eq in enumerate(eqs):
         head = Seg(kw_text) if i == 0 else Seg(comma_lead + ",", kind=COMMA_KIND)
-        lines.append(Line(kw_anchor if i == 0 else anchor, [
+        row = Line(kw_anchor if i == 0 else anchor, [
             head,
             Seg(render_expr(eq.this, dialect)),
             Seg("=", scope=scope, kind="op"),
             Seg(render_expr(eq.expression, dialect)),
-        ]))
+        ])
+        lines += attach_comments([row], eq, anchor, lines)
     return lines
 
 
@@ -147,9 +161,12 @@ def _insert_lines(node, dialect, width, anchor):
     if table.args.get("partition") is not None:
         # The house space before a keyword's paren, as `PARTITIONED BY (` has.
         target = target.replace(" PARTITION(", " PARTITION (", 1)
-    lines = [_verb_line(_insert_verb(node, dialect), anchor, Seg(target))]
+    verb = _verb_line(_insert_verb(node, dialect), anchor, Seg(target))
     if cols:
-        lines += _paren_list([render_expr(c, dialect) for c in cols], anchor, close_own_line=False)
+        lines = _paren_list(verb.segs, [render_expr(c, dialect) for c in cols],
+                            verb.indent, anchor, width)
+    else:
+        lines = [verb]
     # `INSERT INTO t DEFAULT VALUES`: one row, every column its default. There
     # is no body at all, which is why the body check below rejected it.
     if node.args.get("default"):
@@ -160,7 +177,9 @@ def _insert_lines(node, dialect, width, anchor):
     body = node.expression
     if body is None or not isinstance(body, (exp.Select, exp.SetOperation, exp.Values)):
         raise Unsupported("INSERT body")
-    lines += layout_statement(body, dialect, width, anchor)
+    query = layout_statement(body, dialect, width, anchor, blank_after_ctes=False)
+    head_comments(lines, query, body)
+    lines += query
     conflict = node.args.get("conflict")
     if conflict is not None:
         lines += _conflict_lines(conflict, dialect, anchor)
@@ -234,7 +253,9 @@ def _returning_first(dialect) -> bool:
 def _update_lines(node, dialect, width, anchor):
     guard_args(node, _UPDATE_OK)
     lines = [_verb_line("UPDATE", anchor, Seg(_table_with_alias(node.this, dialect)))]
-    lines += _set_lines(node.expressions, anchor, f"set@{id(node)}", dialect)
+    set_lines = _set_lines(node.expressions, anchor, f"set@{id(node)}", dialect)
+    set_lines[0].above = [*node.meta.get("sqlalign_open_above", ()), *set_lines[0].above]
+    lines += set_lines
     if _returning_first(dialect):
         lines += _returning_lines(node, dialect, anchor)
     # `UPDATE t SET ... FROM u WHERE u.i = t.i`: Postgres's join-in-an-update,
@@ -242,19 +263,56 @@ def _update_lines(node, dialect, width, anchor):
     # references it, which is also where it is written.
     from_ = node.args.get("from_")
     if from_ is not None:
-        lines.append(Line(anchor, [Seg("FROM"),
-                                   Seg(_table_with_alias(from_.this, dialect))]))
+        lines += _update_from_lines(from_, dialect, width, anchor)
     where = node.args.get("where")
     if where is not None:
         lines += condition_block("WHERE", where.this, f"where@{id(node)}", anchor, dialect, width)
+    lines += _below_lines(node, anchor)
     if _returning_first(dialect):
         return lines
     return lines + _returning_lines(node, dialect, anchor)
 
 
+def _below_lines(node, anchor):
+    """Own-line comments after the statement's last row (comments.py): rows of
+    their own, since nothing follows to sit above."""
+    return [Line(anchor, [comment_seg(c)]) for c in node.meta.get("sqlalign_below", ())]
+
+
+def _update_from_lines(from_, dialect, width, anchor):
+    """An UPDATE's FROM: one source stays a plain `FROM t x` row; several
+    sources or a join take the SELECT's FROM/JOIN block, so the aliases, ON
+    columns and join keywords line up exactly as they do in a query.
+
+    sqlglot hangs `FROM a, b` and `FROM a JOIN b` off the first source's own
+    `joins` arg rather than the UPDATE's, so rendering that source whole prints
+    the joins inline and the layout below would lose them. They are moved onto a
+    stand-in SELECT, which is all `from_join_lines` reads.
+    """
+    source = from_.this
+    joins = source.args.get("joins")
+    if not joins and isinstance(source, exp.Table):
+        return [Line(anchor, [Seg("FROM"), Seg(_table_with_alias(source, dialect))])]
+    base = source.copy()
+    base.set("joins", None)
+    stand_in = exp.Select(from_=exp.From(this=base),
+                          joins=[join.copy() for join in joins or []])
+    return from_join_lines(stand_in, anchor, dialect, width)
+
+
 def _delete_lines(node, dialect, width, anchor):
     guard_args(node, _DELETE_OK)
-    lines = [_verb_line("DELETE FROM", anchor, Seg(_table_with_alias(node.this, dialect)))]
+    tables = node.args.get("tables")
+    if tables and dialect != "tsql":
+        raise Unsupported("Delete arg: tables")
+    if tables:
+        # T-SQL's `DELETE t FROM dbo.t t JOIN u ON ...`: the verb names what is
+        # deleted from, and the FROM that follows is the join that finds the rows.
+        names = ", ".join(render_expr(t, dialect) for t in tables)
+        lines = [_verb_line("DELETE", anchor, Seg(names))]
+        lines += _update_from_lines(exp.From(this=node.this.copy()), dialect, width, anchor)
+    else:
+        lines = [_verb_line("DELETE FROM", anchor, Seg(_table_with_alias(node.this, dialect)))]
     # `DELETE FROM t USING u WHERE ...`: Postgres's join-in-a-delete. It is one
     # clause line of table references, the same shape MERGE's USING already had,
     # and it sits between the verb and the WHERE that references it.
@@ -267,13 +325,26 @@ def _delete_lines(node, dialect, width, anchor):
     where = node.args.get("where")
     if where is not None:
         lines += condition_block("WHERE", where.this, f"where@{id(node)}", anchor, dialect, width)
+    lines += _below_lines(node, anchor)
     if _returning_first(dialect):
         return lines
     return lines + _returning_lines(node, dialect, anchor)
 
 
+def _guard_merge_spelling(dialect):
+    """`MERGE t` (no INTO) and `WHEN NOT MATCHED BY TARGET` parse to the same tree
+    as the spellings printed here, so the tree cannot say they were written and
+    printing the other form would respell the statement."""
+    words = [text for _, text in source_tokens(dialect)]
+    if words[:1] == ["MERGE"] and words[1:2] != ["INTO"]:
+        raise Unsupported("MERGE without INTO")
+    if any(a == "BY" and b == "TARGET" for a, b in itertools.pairwise(words)):
+        raise Unsupported("MERGE ... BY TARGET")
+
+
 def _merge_lines(node, dialect, width, anchor):
     guard_args(node, _MERGE_OK)
+    _guard_merge_spelling(dialect)
     lines = [
         _verb_line("MERGE INTO", anchor, Seg(_table_with_alias(node.this, dialect))),
         Line(anchor, [Seg("USING"), Seg(_table_with_alias(node.args["using"], dialect))]),
@@ -286,10 +357,12 @@ def _merge_lines(node, dialect, width, anchor):
         if wh.args.get("source"):
             # Databricks `WHEN NOT MATCHED BY SOURCE`: rows only in the target,
             # the other side of the merge from a bare NOT MATCHED. (A written
-            # `BY TARGET` parses as no qualifier at all; the census keeps it.)
+            # `BY TARGET` parses as no qualifier at all, so it is declined.)
             keyword += " BY SOURCE"
-        lines.append(Line(anchor, [Seg(keyword)]))
         then = wh.args.get("then")
+        # The branch's own keywords share its first row; whatever the action
+        # carries (SET, a column list, VALUES) hangs two columns under it.
+        under = anchor + 2
         if isinstance(then, exp.Update) and not isinstance(then.expressions, list):
             raise Unsupported("MERGE THEN UPDATE without SET")
         if isinstance(then, exp.Update) and any(isinstance(e, exp.Star) for e in then.expressions):
@@ -298,26 +371,32 @@ def _merge_lines(node, dialect, width, anchor):
             if len(then.expressions) != 1:
                 raise Unsupported("MERGE UPDATE SET * with assignments")
             star = render_expr(then.expressions[0], dialect)
-            lines.append(Line(anchor, [Seg(f"THEN UPDATE SET {star}")]))
+            lines.append(Line(anchor, [Seg(f"{keyword} THEN UPDATE SET {star}")]))
         elif isinstance(then, exp.Insert) and isinstance(then.this, exp.Star):
-            lines.append(Line(anchor, [Seg(f"THEN INSERT {render_expr(then.this, dialect)}")]))
+            star = render_expr(then.this, dialect)
+            lines.append(Line(anchor, [Seg(f"{keyword} THEN INSERT {star}")]))
         elif isinstance(then, exp.Update):
-            lines.append(Line(anchor, [Seg("THEN UPDATE")]))
-            lines += _set_lines(then.expressions, anchor, f"mset@{id(wh)}", dialect)
+            lines.append(Line(anchor, [Seg(f"{keyword} THEN UPDATE")]))
+            lines += _set_lines(then.expressions, under, f"mset@{id(wh)}", dialect,
+                                flush=True)
         elif isinstance(then, exp.Insert):
-            lines.append(Line(anchor, [Seg("THEN INSERT")]))
+            lines.append(Line(anchor, [Seg(f"{keyword} THEN INSERT")]))
+            if then.expression is None:
+                # sqlglot reads `INSERT DEFAULT VALUES` as a column named
+                # `default`, so there is no tree to lay out faithfully.
+                raise Unsupported("MERGE INSERT without VALUES")
             cols = then.this.expressions if hasattr(then.this, "expressions") else []
-            lines += _paren_list([render_expr(c, dialect) for c in cols],
-                                 anchor, close_own_line=False)
-            lines.append(Line(anchor, [Seg("VALUES")]))
+            if cols:
+                lines += _paren_list([], [render_expr(c, dialect) for c in cols],
+                                     under, under, width)
             vals = then.expression.expressions
-            lines += _paren_list([render_expr(v, dialect) for v in vals],
-                                 anchor, close_own_line=True)
+            lines += _paren_list([Seg("VALUES")], [render_expr(v, dialect) for v in vals],
+                                 under, under, width)
         elif isinstance(then, exp.Var) and str(then.this).upper() == "DELETE":
             # `WHEN MATCHED THEN DELETE`: the whole action is the keyword, and
             # sqlglot keeps it as a Var carrying the case it was written in, so
             # it needs casing here rather than a render (`THEN delete`).
-            lines.append(Line(anchor, [Seg("THEN DELETE")]))
+            lines.append(Line(anchor, [Seg(f"{keyword} THEN DELETE")]))
         else:
             raise Unsupported("MERGE THEN " + type(then).__name__)
     return lines

@@ -35,6 +35,8 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.tokens import TokenType
 
+from sqlalign import sqlcache
+
 # Tokens that are content by their type alone, whatever the tree says. A quoted
 # identifier is the point: `"Order"` is a name the engine stores case-sensitively
 # and casing it changes which column is meant.
@@ -73,6 +75,54 @@ def misparsed_table_names(node: exp.Expression) -> set[str]:
             if isinstance(table.this, exp.Anonymous) and isinstance(table.this.this, str)}
 
 
+def user_call_names(node: exp.Expression, dialect: str) -> tuple[set[str], set[str]]:
+    """Spellings of the calls in `node` the author owns, as (unqualified,
+    qualified): a schema-qualified call is always the author's, an unqualified
+    one only when it is not a built-in of `dialect`.
+
+    Such a name is a node's bare string rather than an Identifier, so nothing
+    else marks it as the author's.
+    """
+    unqualified: set[str] = set()
+    qualified: set[str] = set()
+    for call in _own_calls(node, dialect):
+        if _is_qualified(call):
+            qualified.add(call.this)
+        else:
+            unqualified.add(call.this)
+    return unqualified, qualified
+
+
+def user_call_spans(sql: str, dialect: str) -> set[tuple[int, int]]:
+    """Where in `sql` each of the author's own calls writes its name, as
+    (start, end) offsets. Position, not spelling, is what protects a name: a
+    call to `dbo.Left(a)` must not shield a `LEFT JOIN`, nor `KEY(1)` a
+    `primary key`."""
+    from sqlalign.casing import parse_dialect
+
+    try:
+        trees = sqlglot.parse(sql, read=parse_dialect(dialect))
+    except (sqlglot.errors.ParseError, sqlglot.errors.TokenError):
+        return set()
+    return {call.meta["sqlalign_name_span"]
+            for tree in trees if tree is not None
+            for call in _own_calls(tree, dialect) if "sqlalign_name_span" in call.meta}
+
+
+def _own_calls(node: exp.Expression, dialect: str):
+    from sqlalign.casing import is_builtin_function
+
+    for call in node.find_all(exp.Anonymous):
+        if isinstance(call.this, str) and (
+                _is_qualified(call) or not is_builtin_function(call.this, dialect)):
+            yield call
+
+
+def _is_qualified(call: exp.Anonymous) -> bool:
+    parent = call.parent
+    return isinstance(parent, exp.Dot) and call is parent.expression
+
+
 def recase(sql: str, node: exp.Expression, dialect: str, keyword_case: str) -> str:
     """`sql` with its grammar words cased, byte-identical everywhere else.
 
@@ -84,14 +134,16 @@ def recase(sql: str, node: exp.Expression, dialect: str, keyword_case: str) -> s
     """
     fold = str.upper if keyword_case == "upper" else str.lower
     words = content_words(node)
-    tokenizer = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class()
+    own_calls = user_call_spans(sql, dialect)
+    tokens = sqlcache.class_tokens(sql, sqlglot.Dialect.get_or_raise(dialect).tokenizer_class)
     out: list[str] = []
     cursor = 0
-    for token in tokenizer.tokenize(sql):
+    for token in tokens:
         out.append(sql[cursor:token.start])
         span = sql[token.start:token.end + 1]
+        own_call = (token.start, token.end + 1) in own_calls
         grammar = (token.token_type not in _CONTENT_TOKENS
-                   and span.casefold() not in words)
+                   and span.casefold() not in words and not own_call)
         out.append(fold(span) if grammar else span)
         cursor = token.end + 1
     out.append(sql[cursor:])

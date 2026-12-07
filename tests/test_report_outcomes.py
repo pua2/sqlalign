@@ -34,7 +34,7 @@ def test_a_declined_statement_has_a_decline_and_no_outcome():
 def test_the_report_names_each_bucket_and_shows_only_those_present():
     line = _report(10, 2, {}, {"formatted": 5, "cased": 2, "verbatim": 1}).splitlines()[0]
     assert line.split("   ") == ["  10 statements", "5 formatted (50.0%)", "2 cased only",
-                                 "1 verbatim", "2 declined"]
+                                 "1 verbatim", "2 declined", "80.0% handled"]
 
 
 def test_a_verbatim_command_does_not_count_against_max_declines(tmp_path, capsys):
@@ -49,14 +49,15 @@ def test_a_verbatim_command_does_not_count_against_max_declines(tmp_path, capsys
 def test_a_warning_names_a_multi_line_statement_on_one_line():
     result = format_sql("select (a,\n       b\n  from t;\n")
     assert [d.kind for d in result.declines] == ["parse"]
-    assert result.warnings == ["passthrough (parse error line 1): select (a, b from t;"]
+    assert result.warnings == ["line 3: parse error near 'from', passed through: "
+                               "select (a, b from t;"]
 
 
 def test_a_semantic_change_warning_asks_for_a_report(monkeypatch):
     monkeypatch.setattr(formatter, "ast_equal", lambda *a: False)
     monkeypatch.setattr(formatter, "_round_trips", lambda *a: True)
     result = format_sql("select a\n  from t;\n")
-    assert result.warnings == ["formatting would change semantics (a sqlalign bug, please "
+    assert result.warnings == ["line 1: formatting would change semantics (a sqlalign bug, please "
                                "report), passed through unformatted: select a from t;"]
 
 
@@ -88,4 +89,4 @@ def test_any_other_command_is_still_a_declined_gap():
     report must keep counting."""
     result = format_sql("create extension if not exists postgis;\n")
     assert result.outcomes == ()
-    assert [d.reason for d in result.declines] == ["CREATE"] and result.warnings
+    assert [d.reason for d in result.declines] == ["unparsed statement"] and result.warnings

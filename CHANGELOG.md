@@ -1,5 +1,564 @@
 # Changelog
 
+## 1.7.0
+
+### Output changes
+
+A file 1.6 formatted can come back different from 1.7. Run `sqlalign --diff` on a
+repository before committing the upgrade. Of the 33 golden samples, 8 move (11, 20,
+22, 28, 29, 30, 32, 33); every other golden is byte for byte what it was. What
+changes output, with the entry below that has the detail:
+
+- **`INSERT` column lists:** one that fits the width stays on the `INSERT INTO` line,
+  a longer one takes the `CREATE TABLE` block (#222).
+- **`MERGE`:** `WHEN ... THEN` actions on one line with `SET`, columns and `VALUES`
+  indented two under it; aliases follow `table_alias_style`, so `a.t AS target` prints
+  `a.t target` by default (#223).
+- **`FROM (VALUES ...)` and `JOIN (VALUES ...)`:** one row per line, alias after the
+  closing paren (#220).
+- **Wrapping at the width:** a select item chain of `AND`, `OR`, arithmetic or `||`
+  over the width breaks one operand per row, a long `IN (...)` list stacks, a scalar
+  subquery after a comparison is laid out as a query, `CREATE INDEX` and `ALTER TABLE`
+  break. Nothing that fits moves (#224, #225, #226, #256).
+- **Blank lines:** none after the last CTE inside `CREATE ... AS` or an `INSERT` (#241).
+- **One statement per line, in every dialect:** `select 1; select 2` on one line is
+  split (#266). Under `--dialect tsql`, statements with no `;` between them are now
+  separate statements, so `--lines` and `--report` count differently (#248).
+- **T-SQL procedures:** body indented one level under `BEGIN`, no `;` added to `END`,
+  `AS` stays where written, no forced blank lines; `SET NOCOUNT ON` is cased whole
+  (#249).
+- **Comments:** an own-line comment stays above the code it leads instead of joining
+  the row before (#213); a comment after a clause keyword goes above that clause's
+  first row, and one after a comma is about the item before it (#233, #271, #272);
+  an `IF` or `ELSIF` comment before the condition or `THEN` keeps its own line.
+- **Spellings are kept, not normalised:** typed literals (`date '2026-09-01'`),
+  function and operator names (`LEN`, `~~`), `NULLS FIRST/LAST`, `UNION DISTINCT`,
+  column alias form (`select 1 x` no longer gains `AS`), T-SQL `"quoted"` identifiers
+  and `TOP (n)` (#217, #218, #219, #247, #255).
+- **User-defined function names keep their case** (`fn_Split` is no longer
+  `FN_SPLIT`) (#245).
+- **Postgres and Redshift `$$` bodies:** keywords and types are cased everywhere in the
+  body, both directions of `keyword_case`; `IF` branches, `ELSIF` and nested blocks are
+  laid out; `create table ... as`, `drop`, `alter`, `truncate` take the top-level layout
+  (#216).
+- **Statements that were left alone are laid out:** T-SQL `alias = expr` lists (#254),
+  `CROSS APPLY`, `SELECT ... INTO`, `UPDATE ... FROM` with joins, set operations with
+  `ORDER BY` / `LIMIT`, Postgres DDL with `tablespace` or `WITH (...)`, T-SQL index and
+  `ALTER TABLE` forms (#215, #229, #232, #257, #260, #261).
+- **A statement can decline that formatted in 1.6:** the token guard (#246) and the
+  T-SQL bare-alias guard (#244) refuse output that changes a token or turns the next
+  statement's first word into an alias; `GROUP BY ROLLUP(...), c` before sqlglot 30.36
+  declines.
+- **Templates:** `{name}` placeholders, sqlmesh `@macros` and `MODEL (...)` /
+  `AUDIT (...)` headers are masked and carried, and a `{{ ... }}` or `{% ... %}`
+  block on its own lines between statements no longer takes the next statement with
+  it, so that statement is now formatted. A template narrower than 12 characters
+  is masked too (#227, #228).
+- **T-SQL:** `SPACE(n)` and `DATEDIFF(...)` print as written instead of passing the
+  statement through; `TOP (n) PERCENT WITH TIES` is laid out and `TOP (expr)` keeps
+  its parentheses (#262, #266).
+- **Alignment counts East Asian wide characters as two columns,** so a column with
+  such text pads differently (#266).
+- **`keyword_case` changes only words in a fixed keyword list (#277):** names such as
+  `name`, `type`, `value`, `level`, `data`, `key`, `role`, `source`, `target` and
+  `count` are not keywords, so a column or variable spelled like one keeps its case;
+  T-SQL `@Variable`s, plpgsql locals, JSON path keys and user type names keep
+  their spelling under `keyword_case = "lower"`.
+- **Exit codes for CI:** `--check --max-declines N` exits `3`, not `1`, when more than
+  N statements declined, and an internal error on a statement exits `2` where it used
+  to exit `0`. A job that matched exit `1` for `--max-declines` must now match `3`
+  (#264).
+- **Warnings** start with `line N:`; `--report` has a `handled` percentage (#239, #265).
+
+### Newly formatted
+
+- **Templates: `{name}` placeholders, sqlmesh `@macros` and `MODEL (...)` headers,
+  and a short template costs its statement (#227, #228).** `where id > {min_id}`
+  and `from {table}` are masked and restored like Jinja. `@this_model`,
+  `@start_date`, `@IF(...)` and `@{schema}_id` are masked the same way (not under
+  `--dialect tsql` or `snowflake`, where `@x` is a variable or a stage), and a
+  `MODEL (...)` or `AUDIT (...)` block is carried through as written, counted as
+  verbatim, with the query after it formatted. A template inside a string literal
+  or a comment is left alone, so `d = '{{ ds }}'` no longer costs the file. A
+  template narrower than the old 12-character floor (`{{ ds }}`, `{% endif %}`)
+  gets a placeholder of its own width; one nothing can stand for passes through
+  just its statement, named `templating not maskable`, where it used to take the
+  whole file. Warnings quote the template, not its placeholder.
+  `a<@b` (contained by) is never read as a macro, and after formatting every
+  template is checked against the input for the operator characters it touched, so a
+  statement whose template sat inside an operator passes through, named.
+  A `{% ... %}` or `{{ ... }}` block on its own lines between statements
+  (`{{ config(...) }}`, `{% set ... %}`, an `{% if %}` around whole statements) is
+  carried as written and the statement after it is formatted, where it used to pass
+  through merged into the block.
+- **Comments inside UPDATE, DELETE, INSERT, CREATE ... AS, CASE and a CTE body
+  keep the row they were written for (#233, #234, #271, #272, #273).**
+  Seven positions that declined are laid out: a comment on a `SET` assignment or
+  a `WHERE` condition of an `UPDATE` or `DELETE`; a comment after an `INSERT`
+  column list or after `CREATE ... AS`, and an own-line comment between that head
+  and its query; a trailing comment on a `WHEN ... THEN` / `ELSE` branch of a
+  `CASE`, and an own-line comment above the `WHEN`, `ELSE` or `END` it precedes;
+  an own-line comment that opens a CTE body; and an own-line comment on the line
+  after `SELECT`, `FROM`, `WHERE`, `GROUP BY`, `ORDER BY` or `SET`, which is
+  printed directly above the clause's first item (where the item shares the
+  keyword's line there is no other place than a line above the keyword; in the
+  presets that put `SELECT` on its own line it stays between the keyword and the
+  item). A comment sqlglot drops from its tree
+  (before `WHEN`, `ELSE`, `END`, `SET`, `SELECT`) is read from the source instead
+  of declining as `comment recovery mismatch`. Anything with no row (inside a
+  `CASE` condition, a nested `CASE`, before `SET` on the `UPDATE` line, inside an
+  `INSERT` column list, `UPDATE ... RETURNING`) still declines by name.
+- **A comment after a comma, or a trailing `AND` / `OR`, is about the item before
+  it, and the trailing-comma presets reach a fixed point (#272).**
+  `select a /* about a */, b` printed `a, /* about a */` in the `trailing`, `dbt`
+  and `gitlab` presets, which the second pass read as leading `b` and moved. A
+  comment that ends its line right after a separator is now read as trailing the
+  row before it, which is what both passes print. The same held for a block
+  comment after a trailing `AND`.
+- **A comment on the keyword line of a clause is a fixed point in every preset
+  (#271).** `from -- note` and `where -- note` under the river, and `select --
+  note` under `dbt` and `gitlab` (in a query under an `INSERT` or `CREATE ...
+  AS`), moved on the second pass; the comment is now printed above the clause
+  keyword's own row, at its column.
+- **A comment before a term after `GROUP BY ROLLUP (...)` is no longer reported
+  as a renderer bug (#273).** Where the installed sqlglot keeps `ROLLUP`, `CUBE`
+  and `GROUPING SETS` terms apart from the plain ones, the layout prints them
+  after the plain terms whatever the order written, so a comment there cannot
+  follow its term; the statement now declines as `comment in a GROUP BY the
+  parser reordered`. With a newer sqlglot the order is kept and the comment is
+  laid out above its term.
+
+- **T-SQL `alias = expr` select lists are laid out, in the form written (#254).**
+  `SELECT Total = a.Amount + a.Tax, Name = RTRIM(a.First) + ' ' + RTRIM(a.Last)`
+  was returned untouched and counted as "unchanged", with nothing on stderr. It
+  now takes one item per line with the `=` signs in a column, the way `AS`
+  aliases align, and is never rewritten to `expr AS alias`: a list mixing
+  `alias = expr`, `expr AS alias` and `expr alias` keeps each item's form. A
+  `CASE`, window or subquery value hangs from the value. `@var = expr` (an
+  assignment) and `a.b = 1` are not aliases and print as written. A comment
+  between the alias and its value is a named decline.
+- **T-SQL statements with no `;` between them are separate statements.**
+  `select a into #g from t` followed by `select a from #g` used to be one
+  statement and one parse error, and `--lines` could not select the second.
+  Under `--dialect tsql` a file is now also cut before `SELECT`, `INSERT`,
+  `UPDATE`, `DELETE`, `MERGE`, `WITH`, `DECLARE`, `SET`, `IF`, `WHILE`, `EXEC`,
+  `EXECUTE`, `PRINT`, `RAISERROR`, `THROW`, `RETURN`, `BEGIN`, `END`,
+  `TRUNCATE`, `DROP`, `CREATE`, `ALTER`, `COMMIT` and `ROLLBACK` at nesting
+  depth 0, outside strings, names and comments. A word is not a cut when it
+  belongs to the statement before it: `SELECT` after `UNION` / `EXCEPT` /
+  `INTERSECT`, `AS`, `FOR` (`DECLARE c CURSOR FOR SELECT`), inside
+  `INSERT ... SELECT` / `INSERT ... EXEC`, after a CTE list; `SET` in
+  `UPDATE ... SET`; `END` closing a `CASE`; `WITH (NOLOCK)` and `WITH CHECK`;
+  `ON DELETE CASCADE`; the body of an `IF`, `WHILE` or `ELSE`; the whole of a
+  `MERGE`, a `CREATE VIEW` and a procedure body. A cut is lossless, so a wrong
+  guess costs a decline, never a wrong format. Other dialects are unchanged.
+  Not cut, so still one statement: two `ALTER TABLE` statements in a row.
+- **T-SQL procedures format statement by statement, with or without
+  `BEGIN` ... `END`.** Most procedures declined, because sqlglot has no grammar
+  for `IF` / `ELSE`, `TRY` / `CATCH`, `WHILE` or a body with no `BEGIN`, and
+  returns the part it cannot read as raw text; one with no `BEGIN` was rewritten
+  with a `BEGIN`, an `END;` and a `;` the source did not have, which the safety
+  check then rejected. The procedure is no longer parsed whole. Its header is
+  read as a tree, its body is cut into statements the way a script is (with or
+  without `;`), and every statement goes through the engine and the same checks
+  as a top-level statement. `BEGIN`, `END`, `IF`, `ELSE IF`, `ELSE`, `WHILE`,
+  `BEGIN TRY` / `END TRY` and `BEGIN CATCH` / `END CATCH` are structural lines
+  and the statements under them keep the block's indentation, with or without
+  semicolons. `CREATE PROC` is handled like `CREATE PROCEDURE` and keeps the
+  spelling you wrote. A comment after `AS`, between statements, before an `ELSE`
+  and on a `BEGIN` / `END` line stays where it is. A statement the engine cannot
+  lay out (`PRINT`, a cursor) stays exactly as written inside a body that
+  is otherwise formatted, and is reported as a decline under its own name. A body
+  whose structure cannot be read (an `END` with no `BEGIN`, an `IF` with no
+  statement) declines the whole procedure by name. An `IF` or `WHILE` condition
+  is kept as written, with only `AND`, `OR`, `NOT`, `IS`, `NULL`, `IN`,
+  `EXISTS`, `LIKE` and `BETWEEN` cased (a condition with a subquery is left
+  exactly as written). (#249)
+- **Postgres and Redshift `$$` bodies format statement by statement (#216, #221,
+  #231, #238).** Each statement of a plpgsql body now goes through the engine and
+  the same checks as a top-level statement, as a T-SQL procedure's does. What it
+  cannot lay out stays exactly as written inside a body that is otherwise laid
+  out, and is reported as a decline under its own name; it no longer passes the
+  whole procedure through.
+  - A comment inside one statement (`select a, b -- keep ...` in a
+    `create table ... as ( ... )`) keeps that statement as written, named, and the
+    rest of the procedure is formatted. So does a statement the check would
+    respell or change (it is cased from its own source when that is possible, as
+    at top level), and a plain statement with a comment inside it (`raise notice
+    /* why */ 'x'`, declined as `comment inside a plpgsql statement`).
+  - `create table ... as select ...`, `drop`, `alter`, `truncate` and `create
+    index` in a body take the top-level layout, parenthesised or not, where they
+    were only keyword-cased and left on the author's lines.
+  - `IF` takes any number of statements per branch, SQL statements in a branch,
+    `ELSIF` (and `ELSEIF`, as written) arms, nested `IF`s and a nested
+    `[DECLARE ...] BEGIN ... END;`. One statement of one line stays on the
+    `THEN` line, as the goldens have it; anything else puts `THEN` / `ELSE` alone
+    and the statements one level in. `ELSIF` sits at the column of its `IF`. A
+    comment after `THEN`, `ELSE`, `BEGIN` or `END IF`, and one above `ELSIF`,
+    `ELSE` or `END IF`, stays where it is. A condition with a comment inside it
+    is kept as written. A `FOR`/`WHILE` loop, a labelled block, a `CASE`
+    statement and `END LOOP` still decline the procedure, named. The body's own
+    indentation is unchanged.
+  - Keywords and types are cased wherever they stand, under `keyword_case` in
+    both directions: `drop table if exists`, `create temp table q (a int, b text)`
+    and `(select ...)` were left half lower case, and under `keyword_case =
+    "lower"` a body written in capitals kept `IF`, `END IF`, `GET DIAGNOSTICS` and
+    `INT`. A word right before `(` is taken to be the author's own call
+    (`perform cube(1)`), except in a declaration (`varchar(10)`) or after `::`;
+    a dollar-quoted string is never entered.
+  - `EXCEPTION WHEN ... THEN` handlers are laid out, each arm's statements under
+    its `WHEN`. `-- sqlalign: skip` is honoured on a body statement. A statement
+    kept as written is byte-identical under `keyword_case = "lower"` too, and
+    moves under its branch as a block. `EXECUTE ... INTO` stays as written,
+    named, and does not decline the procedure.
+  - `--report` counts each statement of a plpgsql body, as it does a T-SQL one.
+- **Statements left exactly as written are verbatim, not declines (#230, #263).**
+  `LOCK`, a Postgres `DO` block, `ALTER TABLE ... REPLICA IDENTITY`, Redshift's
+  `CREATE EXTERNAL FUNCTION`, and T-SQL's `EXEC`, `WAITFOR` and
+  `IF <test> DROP <object>` guard are counted as verbatim with `SET ROLE` and
+  `VACUUM`: no warning, nothing against `--max-declines`, byte for byte as
+  written, in a procedure body too. They are recognised by their first words,
+  so the answer is the same on every sqlglot the range allows (`LOCK` and
+  `WAITFOR` are parse errors on some).
+- **Postgres DDL clauses sqlglot cannot parse are carried through (#229).**
+  `create table ... tablespace x`, `... with (fillfactor = 90)`, `create
+  materialized view ... with [no] data`, a view's `tablespace` / `with (...)`
+  before `AS`, and `create index a.i on ...` (a schema-qualified index name) are
+  laid out, the clause printed as written on its own line with its keywords
+  cased. The rest of the statement goes through the engine and every check; the
+  assembled statement must tokenize to the source's tokens, in order.
+- **T-SQL DML forms.** `CROSS APPLY` and `OUTER APPLY` take the join layout, for a
+  subquery and for a function call (#260). `SELECT ... INTO #tmp` puts `INTO` on
+  its own line after the list, and a trailing `OPTION (...)` takes a line of its
+  own (#260). `DELETE t FROM dbo.t t JOIN ... WHERE ...` is laid out with the
+  `FROM` block a `SELECT` gets. `UPDATE TOP (n)`, `DELETE TOP (n)`, `DELETE ...
+  OUTPUT ...` and `INSERT INTO t EXEC proc ...`, which sqlglot cannot parse, are
+  laid out around the clause, which is carried as written.
+- **T-SQL DDL forms (#261, #257).** `CREATE [UNIQUE] [NON]CLUSTERED INDEX` is
+  laid out; its `WITH (...)` and `ON filegroup` take their own lines when the
+  statement is over the width. An unnamed table-level `PRIMARY KEY CLUSTERED (...)`
+  formats like a named one. SSMS's `ALTER TABLE ... ADD DEFAULT (...) FOR c`,
+  `WITH [NO]CHECK ADD CONSTRAINT ...` and `[NO]CHECK CONSTRAINT c` stay on one
+  line with their keywords cased. In `CREATE TABLE`, `=` in `WITH (...)` index
+  options keeps the spacing it had (`PAD_INDEX = OFF` no longer becomes
+  `PAD_INDEX=OFF`), a constraint row over the width puts its key list, `WITH
+  (...)` and filegroup on rows of their own (the options wrap at their commas),
+  and a column row pushed past the width by the type column moves its
+  constraints (`COLLATE ... NOT NULL`) to a row under the type.
+- **T-SQL `SPACE(n)` and `DATEDIFF(...)` are laid out as written (#262).** They
+  were passed through as "sqlglot cannot round-trip this statement": `SPACE(5)`
+  prints as `REPLICATE(' ', 5)` and `DATEDIFF` swaps its arguments and wraps
+  them in casts. They, and `DATEDIFF_BIG`, are now plain calls by name.
+- **Small T-SQL items (#266).** `SELECT TOP (10) PERCENT WITH TIES a ...` is laid
+  out, and `TOP (n)` keeps the parentheses it was written with (it came back
+  cased only, with no decline). Alignment counts East Asian wide characters as
+  two columns. Two statements written on one line (`select 1; select 2`) are
+  split onto their own lines, in every dialect.
+- **A T-SQL `SET <option> ON|OFF` is cased whole.** `set nocount on` came back
+  `SET nocount on`, because sqlglot reads the option as a column. It is now
+  `SET NOCOUNT ON` at the top level and in a procedure body.
+
+- **`SELECT TOP (expression)` keeps its parentheses, and an empty `SELECT` is
+  declined by name.** sqlglot drops the parentheses of `top (1 + 1)`, so the
+  output read `TOP 1 + 1`, which is not T-SQL, and the semantic check declined
+  it. A `TOP` count that is not a number or a variable is now written inside
+  parentheses (`TOP (@n + 1)`, `TOP (SELECT COUNT(*) FROM u)`). A `SELECT` with
+  no select list was an internal error and is now declined as unsupported.
+
+sqlglot collapses several spellings into one tree and each dialect prints its
+own choice, so a statement that used the other one came back respelt, and was
+passed through as case-only (or, since the token guard, declined). Each of
+these now prints as written, and the statement is laid out.
+
+- **Typed literals** (#217). `date '2026-09-01'`, `timestamp '...'`,
+  `time '...'` came back `'2026-09-01'::DATE` or `CAST('...' AS DATE)`. A
+  literal written `CAST(...)` or `::` keeps that form too.
+- **Function and operator spellings** (#218). `LEN(x)` (Redshift, Snowflake,
+  Databricks) no longer comes back `LENGTH(x)`, `CHAR_LENGTH` and
+  `CHARACTER_LENGTH` keep their names, `LTRIM(x, chars)`, `RTRIM(x, chars)` and
+  `BTRIM(x, chars)` are no longer `TRIM(LEADING ...)`, and `~~`, `~~*`, `!~~`,
+  `!~~*` are no longer `LIKE`/`ILIKE` (`b not ~~ 'x'` still prints `NOT LIKE`
+  and keeps its NOT). A call is printed under the name it was
+  written with whenever that call reads back as the same expression, so the
+  same holds for `NVL`, `IFNULL`, `RLIKE(a, 'x', 'i')` and the like; a call
+  whose arguments the generator also rewrites (`SUBSTR(a, 1)` prints as
+  `SUBSTRING(a FROM 1)`) is still caught and keeps its old behaviour. Two
+  current-time spellings in one statement (`CURRENT_TIMESTAMP()` and
+  `GETDATE()`) each print as written.
+- **DDL and set-operation spellings** (#219). `NULLS FIRST` and `NULLS LAST` in
+  an `ORDER BY` are kept when they say what the dialect does anyway (they were
+  dropped; laying out `CREATE INDEX` is #224), `UNION DISTINCT`,
+  `INTERSECT DISTINCT` and `EXCEPT DISTINCT` are no longer `UNION` and so on, a bare Redshift `IDENTITY` is no
+  longer `AUTO_INCREMENT`.
+- **Column aliases keep the form they were written with** (#255). `select 1 x`
+  stays `1 x` and `select 1 as x` stays `1 AS x`; the layout used to add `AS`.
+  The `AS` before a select-list alias is no longer one of the guard's allowed
+  respellings. A `PIVOT` or `UNPIVOT` alias is a table alias: `table_alias_style`
+  decides its `AS`, where it used to print `AS` whatever the setting said, so a
+  bare one declined.
+
+- **`UPDATE ... FROM` with two sources or a join** (#215). `from a, b` and
+  `from a left join b on ...` declined as "formatting would change semantics":
+  the layout kept only the first source. Every source and join is now laid out
+  with the same block a `SELECT` gets (aliases, `ON` and operator columns), so
+  13 statements in the trial no longer decline a whole procedure.
+- **A set operation with a trailing `ORDER BY`, `LIMIT` or `OFFSET`** (#232).
+  `select a from b union all select a from c order by 1` declined as
+  `setop arg: order`. The clause now follows the last arm at the statement's
+  column. A parenthesised arm keeps its own `ORDER BY` / `LIMIT` inside its
+  parentheses. A combined `FETCH` clause, and any combined `LIMIT` under a
+  dialect that writes the row count as `TOP`, are still declined by name.
+
+### Changed
+
+Output changes, each with its golden (samples 11, 20, 22, 28, 29, 30, 32, 33
+move; every other golden is byte for byte what it was).
+
+- **`keyword_case = "lower"` keeps a T-SQL variable's spelling.** `select @Date from t` was
+  declined as a semantic change because `@Date` was lowered; it formats now.
+- **Faster (#258).** Opaque regions (strings, comments, dollar quotes) are
+  scanned once per text instead of once per character per pass, each distinct
+  text is tokenized once, and the safety check compares trees node by node
+  instead of rendering both to strings (it tells apart exactly what the string
+  comparison did; `tests/test_same_trees.py`). Output is byte for byte what it
+  was over the samples, fixtures, corpus and the field-report repros. CPU
+  seconds, best of two runs, 500-file benchmark tree (`tools/benchmark.py`) and
+  a 2,000-line routine: `--check` 5.33 s to 4.16 s, plpgsql function 3.10 s to
+  2.50 s, T-SQL procedure 2.46 s to 2.12 s (about 20 percent less). That is not
+  back to 1.3 speed: parse trees are not cached (a copy costs as much as a parse
+  for a text parsed once or twice, and it measured slower), so the remaining time
+  is sqlglot's own tokenizing and parsing. A process pool for multi-file runs is
+  the next step.
+- **The token guard's keyword list is fixed (#277).** `keyword_case` may change
+  a word only when it is in `src/sqlalign/keywords.py`, generated by
+  `tools/gen_keywords.py` (790 to 898 words per dialect, down from 911 to 1,080
+  scraped from sqlglot's parser source at run time), so it no longer moves with
+  the sqlglot version or needs its `.py` files. Common names (`name`, `type`,
+  `value`, `level`, `data`, `key`, `role`, `source`, `target`, `count`) are not
+  keywords. Variables (`@Date`, plpgsql locals), JSON path keys (`v:name`) and
+  user type names (`cast(a as Name)`) are compared case-sensitively by the token
+  check alone.
+
+- **`INSERT` column lists** (#222). A list that fits the width stays on the
+  `INSERT INTO` line (`INSERT INTO z (id, name, created_at)`), a single column
+  included. A longer one takes the `CREATE TABLE` block: the paren ends the
+  first line, the first column is indented four, the rest lead with `  , `, and
+  `)` sits alone. The old `(  id` / ` , name)` shape, 291 lines in 183 trial
+  files, is gone.
+- **`MERGE`** (#223). `WHEN ... THEN <action>` is one line, and the action's
+  `SET`, column list and `VALUES` are indented two under it; the `INSERT` column
+  list and the `VALUES` tuple follow the `INSERT` rule above. Aliases follow
+  `table_alias_style` exactly as in a `SELECT` or an `UPDATE`, so `a.t AS target`
+  prints `a.t target` by default and `a.t AS target` with `--table-alias-style as`.
+  A `MERGE` written without `INTO`, with `BY TARGET`, or with `INSERT DEFAULT VALUES`
+  (which sqlglot reads as a column named `default`) is declined by name; the first
+  two came back respelt. Under a river, a branch's `SET` stays two columns in with
+  its column list and `VALUES`.
+- **`FROM (VALUES ...)` and `JOIN (VALUES ...)`** (#220). One row per line with
+  the leading comma `INSERT ... VALUES` uses, the closing paren on its own line
+  followed by the alias, which keeps the form `table_alias_style` gives it (bare
+  by default). A single row stays on one line. A `VALUES` join source, which
+  declined as `join: non-table`, is laid out. A derived `VALUES` with a bare
+  alias no longer declines under Postgres.
+- **No blank line after the last CTE inside `CREATE ... AS` or an `INSERT`**
+  (#241). The blank line made one statement read as two there. A top-level
+  `WITH ... SELECT` keeps it, as does the blank line between two CTEs and a
+  `WITH` before an `UPDATE` or `DELETE`.
+- **Two statements on one line are split onto their own lines, in every dialect** (#266).
+  This is an output change for files 1.6 formatted: a file with `select 1; select 2` on
+  one line now comes back with the second statement on its own line.
+  `select a from t; select b from u` kept `; select` on the first statement's
+  last line; it now breaks there, under the same blank-line rule as any two
+  statements. The break happens only when at least one of the two statements is laid
+  out; between statements the tool leaves as written (verbatim, declined, skipped,
+  case only) the text stays exactly as it was, so `--check` still passes on them.
+  No golden moves: none wrote two statements on a line.
+
+Long rows now wrap at the width (#224, #225, #226, #256). Nothing that already
+fit moves, and no golden changes; width `0` still never breaks for length.
+
+- **A chain of one operator in a select item** (`AND`, `OR`, `+ - * / %`, `||`)
+  that passes the width breaks before each operator, one operand to a row, the
+  operators hanging to the left of the operands and ending under the leading
+  comma. A `CASE` operand over the width takes the multi-line `CASE` layout, as
+  does a call around a single `CASE`. The alias goes on the last row, so the
+  alias column is no longer set by the length of the whole chain. Trial case S4
+  (`S4a`, `S4b`, `S4d`, `S4e`): 389 lines over 160 columns, one of 9,379. An item
+  that carries a comment, and a chain the generator spells differently from
+  `operand operator operand`, stay on one row.
+- **A long `IN (...)` list in `WHERE`, `HAVING`, `QUALIFY`, a JOIN `ON` or a select
+  item** stacks one value per line, the way an `INSERT` column list does (`S4c`).
+- **A scalar subquery to the right of `=`, `!=`, `>`, `>=`, `<` or `<=`** in
+  `WHERE`, `HAVING` or `QUALIFY` is laid out like a query when the row passes the
+  width (#256). In a JOIN `ON`, a long `IN (...)` list, a scalar subquery and an `IN (SELECT ...)` hang from the row
+  instead, since the ON column is not known until alignment.
+- **`CREATE INDEX`** breaks before `ON` when the head passes the width, stacks
+  the column list when the `ON` row still does, and puts `INCLUDE`, `WITH` and a
+  partial index's `WHERE` on lines of their own (`S4f`, and `N6g`, which is laid out and no longer
+  only cased). With the width off the `WHERE` no longer drops to its own line.
+- **`ALTER TABLE` with one action** that passes the width puts the action under
+  the head, as several actions already did.
+
+- **`--check --max-declines N` exits `3`, not `1`, when more than N statements
+  declined. This changes what a CI job sees (#264).** Exit `1` now means only "a
+  file would change" (or `--lint` found something), so a step that tells "needs
+  formatting" from "cannot format" can finally do it. A job that gated on
+  `--max-declines` and treated any non-zero code alike keeps failing; one that
+  matched exit `1` for it must match `3`. An internal error on a statement
+  (`internal formatter error` on stderr) now exits `2`, where it used to exit `0`.
+  When several apply the run returns `2`, then `3`, then `1`. A file whose only
+  problem is a parse error still exits `0` without `--max-declines`: that is the
+  documented contract. The README and the CLI guide carry the full table.
+- **Every warning names a line (#265).** `line N: ...` starts each one, and a
+  parse error gives the line and token sqlglot failed on, not the statement's
+  first line. A `CREATE` sqlglot kept as raw text is named `unparsed procedure`,
+  `unparsed function` or `unparsed statement` in the warning and in `--report`,
+  not `CREATE`, and is no longer offered as a construct to ask for. Under the
+  default dialect, a statement with `[x]`, `TOP n` or a `GO` line that fails to
+  parse says `try --dialect tsql`.
+- **`--report` adds a `handled` percentage (#239):** everything except a decline,
+  which is what `--max-declines` measures. The four buckets are unchanged.
+- **`--show-config` runs without a file** and reports the current directory (#239).
+
+- **T-SQL procedure layout (output-changing).** The body is indented one level
+  under `BEGIN`, `END` gains no `;` (it keeps the terminator you wrote), `AS`
+  stays on the line you wrote it on instead of always moving to its own line, no
+  blank line is forced after `BEGIN` or around every statement (a blank line
+  separates a multi-line statement from its neighbours, and a blank line you
+  wrote stays), and a `WITH EXECUTE AS` / `WITH RECOMPILE` line is followed by
+  `AS` on the same line when you wrote it so. Golden 28 changes with it. A
+  Postgres `$$` body is unchanged. (#249)
+  `RETURN`, `THROW`, `BREAK` and `CONTINUE` are kept as written (keyword cased)
+  and no longer counted as declines; `--report` counts a procedure's body
+  statements. A comment on the `AS` line still passes the procedure through,
+  named.
+
+### Decided
+
+- **An alignment column is not capped.** Both field reports asked to limit how far
+  the house alignment pushes text right. It stays uncapped: over the corpus (48
+  files, 5 dialects) only 4 of the 396 lines over 100 columns come from alignment
+  padding alone; the rest are unformatted input (330) or long calls, strings,
+  JOIN ON conditions and windows. Wrapping the long item (above) is what shortens
+  the column.
+
+### Added
+
+- **`neq_style = "preserve"`** (`--neq-style preserve`) keeps `<>` or `!=` as
+  each statement wrote it, like `decimal_style = "preserve"` does for the
+  fixed-point type (#240). The default stays `!=`. Each comparison keeps its own
+  spelling, also when one statement writes both. `--print-sqlfluff-config` maps it to sqlfluff's `consistent`.
+
+### Fixed
+
+- **A comment beside a plpgsql `IF` / `ELSIF` condition keeps its row (#242).** An
+  own-line comment before `THEN` was joined onto the `IF` row as a trailing comment
+  (`if p > 1` / `-- only when big` / `then` came back `IF p > 1 -- only when big`),
+  and a comment before the condition went onto the `IF` row too. Both stay on a
+  line of their own. A condition with a comment ahead of it or inside it is written
+  as it was, line breaks included, and the rest of the `IF` is laid out as usual:
+  it is no longer reported as a decline. A `/* */` comment that ends the line after
+  `THEN`, `ELSE` or `BEGIN` stays on that row, as a `--` comment already did, and an
+  own-line `/* */` comment above a body statement stays above it instead of
+  declining the statement. A `WHEN` handler condition is treated the same, and
+  `THEN` no longer lands on the row of a line comment.
+- **A T-SQL string on the left of `=` in a select list is an alias.** `SELECT
+  [My Col] = a, N'x' = c` left `N'x' = c` out of the `=` column, and `'x' = c` as
+  a comparison. A comparison cannot stand alone in a T-SQL select list, so both
+  are `alias = expr` and join the column.
+- **A `CASE`, window or subquery that is the first select item after `DISTINCT` or
+  `TOP n` hangs from where it starts.** Its later rows hung from the item column,
+  as if the head were not there (`SELECT DISTINCT TOP 5 CASE WHEN ...` put the
+  second `WHEN` 15 columns left of the first).
+- **A doubled quote in a Redshift string, and a `; --` inside a string.**
+  `comment on view a.b is 'Today''s snapshot'` came back as `'Today\'s snapshot'`
+  under `--dialect redshift`, which the token check declined, and a string whose
+  respelling the file check caught passed the whole file through. A Redshift
+  literal holding `''` now keeps it. When the file check fires it now passes
+  through only the statement whose output changed a literal or comment, and
+  names it, instead of the whole file. A `; -- x` inside a string literal
+  (`update t set note = 'x; -- y'`) was cut as a trailing comment and raised an
+  internal error; the trailing comment is now found with the splitter's scanner,
+  which knows strings, quoted names and comments. A T-SQL computed column
+  (`[Calc] AS ([Amt]*(2)) PERSISTED`) is declined by name instead of raising
+  `AttributeError`.
+- **T-SQL identifiers keep the delimiters they were written with.**
+  `select c from t where c = "hello"` came back `WHERE c = [hello]`. Under
+  `SET QUOTED_IDENTIFIER OFF` `"hello"` is a string, so the output compared the
+  column to a different thing. `"x"` stays `"x"`, `[x]` stays `[x]` and an
+  unquoted name stays unquoted, in every position, with escapes (`"a""b"`,
+  `[a]]b]`) as written. Other dialects are unchanged. (#247)
+- **A user-defined function keeps its case.** `fn_Split(@list, ',')` came back
+  `FN_SPLIT(...)`, `Split(@s, ',')` came back `SPLIT(...)`, and
+  `dbo.udf_GetTotal(...)` in a T-SQL `Total = ...` select list came back
+  `dbo.UDF_GETTOTAL(...)`, which no longer resolves on a case-sensitive or
+  binary collation. A function name is now cased (upper, or lower under
+  `--keyword-case lower`) only when it is a built-in, and never when it is
+  schema-qualified. Under `--dialect tsql` a name is a built-in only if it is in
+  Microsoft's list of Transact-SQL functions. Under Postgres, Redshift,
+  Snowflake and Databricks it is a built-in if sqlglot's parser knows it for the
+  dialect or the vendor's function reference lists it (`jsonb_build_object`,
+  `nextval`, `from_json`, `stack`, ...), so the output no longer depends on the
+  installed sqlglot. Procedure bodies follow the same rule. Only the call itself
+  is protected: `dbo.Left(a, 1)` no longer stops a `LEFT JOIN` or a built-in
+  `count(*)` in the same statement from being cased. The safety check that
+  compares input and output now sees a changed case in a user function's name,
+  so a formatter bug there declines the statement instead of shipping it.
+- **A comment that leads the next code stays above it.** A comment on its own
+  line, or after only a `,`, `AND`, `OR` or a clause or join keyword on its line
+  (`, -- about b`), introduces the code after it, but was re-attached to the
+  end of the row before, so it annotated the wrong code
+  (`WHERE c = 1 -- next filter explained here`). It now prints on a line of its
+  own directly above the row it leads, at that row's indent: before a condition,
+  a join, a select item, a `FROM`, `WHERE`, `GROUP BY`, `HAVING` or `ORDER BY`
+  clause, and after the last line of a statement. Where there is no row to put
+  it above, the statement passes through unchanged: an own-line comment right
+  after a clause keyword or inside a join clause head, before `LIMIT`, at the
+  end of a CTE body, or before the terminating `;`.
+- **The comment check now compares position.** Per comment it records whether
+  the comment leads the next code or trails the previous, and which token it is
+  about, and a statement whose output changes either passes through. Comments
+  inside `$$` bodies are outside this check, so they are still compared by
+  text only.
+- **A bare alias that is the next statement's first word is declined (T-SQL).**
+  T-SQL does not require `;`, so `select @rc = 0` followed by a line starting
+  `delete from t` was read as `0` aliased `delete`, and written back as
+  `SELECT @rc = 0 AS delete`, which does not compile. The same happened to a
+  table alias: `FROM t` followed by `commit` became `FROM t AS commit`. Under
+  `--dialect tsql`, a bare column or table alias (no `AS`) now declines the
+  statement, byte-identical with a warning, when it is spelled as one of
+  Microsoft's documented T-SQL reserved keywords (or `GO`, `THROW`) or sits on a
+  later line than the expression it follows. It applies inside procedure
+  bodies, after `UNION`, in subqueries and CTEs. Statements without a `;` are
+  now cut before they reach the guard (next entry), so at the top level it
+  mostly fires for a word the splitter does not know and inside a procedure
+  body, which is kept whole. Known limit: a bare alias wrapped onto its own line
+  is still declined, because the guard cannot tell it from such a word. Other
+  dialects require `;`, so they are not affected.
+- **A statement whose tokens change is declined.** After a statement is laid
+  out, its tokens are compared with the input's, one for one and in order,
+  case-sensitively, ignoring whitespace and comments. The only differences
+  allowed are the ones a setting or a documented behaviour asks for: the case of
+  a dialect keyword, a built-in type name or a built-in function called as a
+  function (`keyword_case`; any other name, such as a type of your own, a window
+  name, a collation or a JSON key, must keep its case, except a name spelled
+  like a dialect keyword, which only the tree comparison checks), the letter
+  before a
+  literal's quote, `<>` against `!=` (`neq_style`, unless it is `preserve`),
+  `numeric` against `decimal` (`decimal_style`), `AS` before a table alias
+  (`table_alias_style`), a `NOT` that
+  moves onto the operator it negates (`NOT x IS NULL` printed `x IS NOT NULL`),
+  the fixed property order of a `$$` function header, the upper-case item of a
+  body's `GET DIAGNOSTICS`, and one `;` added at the end of a statement that had
+  none. The `AS` rule applies only where the input has the table alias bare, by
+  position. Anything else declines the statement with a message naming the first
+  pair, such as `token changed: '"hello"' -> '[hello]'`. The check reads inside
+  `$$` bodies. It closes the gaps the tree comparison leaves: a user function's
+  case swapped between two calls, a body's grammar word cased as a user call,
+  and a double-quoted name printed in brackets under T-SQL.
+  What now declines that formatted in 1.6: `GROUP BY ROLLUP(...), c` under
+  sqlglot before 30.36, which reorders the grouping sets.
+
 ## 1.6.0
 
 1.6 lays out much of what 1.5 left alone. One change reaches files 1.5

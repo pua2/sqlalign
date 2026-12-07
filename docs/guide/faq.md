@@ -7,7 +7,7 @@ reproduce exactly is emitted **byte-identical** rather than approximated:
 
 ```console
 $ sqlalign --stdout mixed.sql
-sqlalign: mixed.sql: unsupported construct (CTE column list), passed through: with c(a, b) as (select 1, 2) select a f
+sqlalign: mixed.sql: line 1: unsupported construct (CTE column list), passed through: with c(a, b) as (select 1, 2) select a f
 with c(a, b) as (select 1, 2) select a from c;
 SELECT x
      , y
@@ -24,17 +24,17 @@ expected decline from a bug:
 
 | Warning | What it means | What to do |
 |---|---|---|
-| `passthrough (parse error line N): …` | sqlglot could not parse it. Usually a genuine syntax error, sometimes vendor syntax the parser does not know | Fix the SQL, or leave it — it is safe either way |
-| `unsupported construct, passed through: …` | It parsed, but no layout handler models it | Nothing to do. File an issue if it is common in your codebase |
+| `line N: parse error near 'token', passed through: …` | sqlglot could not parse it, and failed at that line and token. Usually a genuine syntax error, sometimes vendor syntax the parser does not know. Under the default dialect it may say `which looks like T-SQL: try --dialect tsql` | Fix the SQL, pass the right `--dialect`, or leave it: it is safe either way |
+| `line N: unsupported construct (…), passed through: …` | It parsed, but no layout handler models it. `unparsed procedure`, `unparsed function` and `unparsed statement` mean sqlglot could not parse a `CREATE` at all | Nothing to do. File an issue if it is common in your codebase |
 | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …` | The output would not AST-compare equal to the input. The safety net caught a sqlalign bug before it reached your file | Your file is intact. Please report it |
-| `templating not maskable, passed through: …` | A Jinja expression is too short to mask (see below) | Pad the expression, or accept the passthrough |
+| `line N: templating not maskable, passed through: …` | A template expression in that statement could not be given a placeholder (see below) | Accept the passthrough |
 | `internal formatter error, passed through (please report): …` | A bug in sqlalign. Your file is still intact | Please report it |
 
 A syntax error partway through a file does not stop the rest of it:
 
 ```console
 $ sqlalign --stdout syntaxerr.sql
-sqlalign: syntaxerr.sql: passthrough (parse error line 2): selct oops from t;
+sqlalign: syntaxerr.sql: line 2: parse error near 'oops', passed through: selct oops from t;
 SELECT a
      , b
 FROM t
@@ -55,10 +55,12 @@ The declines you are most likely to meet in ordinary Postgres SQL:
 |---|---|
 | Cursors, `FOR` loops, `EXCEPTION` blocks in a `$$` body | declines per statement inside the body, so the rest of the procedure still formats |
 | T-SQL `IF`/`WHILE` inside a procedure body | sqlglot leaves part of the body unparsed, so there is no tree to lay out — see [Dialects](dialects.md) |
-| A comment buried inside an expression, in a positional `GROUP BY 1, 2`, or between two CTEs | the whole statement passes through rather than the comment being moved or restyled. Every clause that gets one row per term — the select list, `FROM`, `WHERE`/`HAVING`/`QUALIFY`, `GROUP BY`, `ORDER BY` — is modelled, in the main query, in each CTE body, and in the query under an `INSERT` or a `CREATE TABLE ... AS` |
+| A comment buried inside an expression (a `CASE` condition or a nested `CASE` included), in a positional `GROUP BY 1, 2`, or between two CTEs; a comment before `LIMIT`, at the end of a CTE body, or before the terminating `;`; in an `INSERT` column list or before `SET`'s keyword on the `UPDATE` line | the whole statement passes through rather than the comment being moved or restyled. A comment on its own line elsewhere stays on its own line, directly above the row it preceded, and one on the line after a clause keyword goes above that clause's first row. Every clause that gets one row per term — the select list, `FROM`, `WHERE`/`HAVING`/`QUALIFY`, `GROUP BY`, `ORDER BY`, an `UPDATE`'s `SET` — and each `WHEN` / `ELSE` branch of a `CASE` is modelled, in the main query, in each CTE body, in the query under an `INSERT` or a `CREATE TABLE ... AS`, and in an `UPDATE` or `DELETE` |
 | Single-line DDL with a spelling sqlglot does not keep — `ALTER COLUMN x TYPE t`, `DROP FUNCTION f()`, `COPY … WITH CSV HEADER` | reported as `would respell this statement`; see below |
 
 Per-dialect decline lists are on the [Dialects](dialects.md) page.
+
+A comment written after `as $$` (`as $$ -- setup`) is printed on its own line above `begin` or `declare`: the text after `$$` is the body, so there is no row for it to trail. Nothing is lost.
 
 ### Why "would respell this statement"?
 
@@ -97,7 +99,7 @@ Every one of those changes the AST, and a changed AST means the statement is
 passed through untouched. The two knobs where sqlalign does pick a spelling for
 you — `--neq-style` and `--decimal-style` — exist only because sqlglot's parser
 collapses each of those pairs to a single node, so a form has to be chosen when
-printing. Both are configurable.
+printing. Both are configurable, and both can keep what you wrote (`preserve`).
 
 Linting is sqlfluff's job. The two are designed to run together.
 
@@ -291,23 +293,21 @@ join {{ ref('customers') }} c on c.id = o.customer_id
 where o.status = 'complete';
 ```
 
-`{{ … }}`, `{% … %}` and `{# … #}` are all recognised. `--no-protect-templating`
-turns the masking off.
+`{{ … }}`, `{% … %}` and `{# … #}` are all recognised, and so are the other two
+ways a query gets parameterised:
 
-Three limits, all of which degrade to a passthrough rather than a wrong render:
+- Python-format placeholders, as Airflow DAG queries use them: `where id > {min_id}`,
+  `from {schema}.{table}`.
+- sqlmesh macros: `@this_model`, `@start_date`, `@IF(…)`, `@{schema}_id`. Not under
+  `--dialect tsql` or `snowflake`, where `@x` is a variable or a stage. A leading
+  `MODEL (…)` or `AUDIT (…)` block is carried through exactly as written (it is
+  counted as verbatim) and the query after it is formatted.
 
-**A template expression shorter than 12 characters cannot be masked.** The
-placeholder needs room for a unique stem, and approximating a width would shift
-every column in the file. So `{{ ref('orders') }}` (19 characters) is fine, and
-`{{ this }}` (10) and `{% endif %}` (11) are not:
+A template inside a string literal or a comment is left alone: nothing in a
+literal is laid out, so it needs no mask. `--no-protect-templating` turns the
+masking off.
 
-```console
-$ sqlalign --stdout incremental.sql
-sqlalign: incremental.sql: templating not maskable, passed through: template expression too short to mask: '{{ this }}'
-```
-
-Padding the expression to 12 characters (`{{  this  }}`) gets past that specific
-check, at the cost of writing SQL that looks odd.
+One limit degrades to a passthrough rather than a wrong render:
 
 **Block tags that wrap SQL clauses make the statement unparseable.** Take the
 standard incremental pattern:
@@ -320,27 +320,23 @@ where a > (select max(a) from {{ this }})
 ;
 ```
 
-Padding every tag out to 12 characters gets past the masking check, and the
-statement still does not format — a masked placeholder standing where a `WHERE`
-clause should be is not valid SQL:
+The tags are masked, and the statement still does not format: a masked
+placeholder standing where a `WHERE` clause should be is not valid SQL:
 
 ```console
 $ sqlalign --stdout incremental.sql
-sqlalign: incremental.sql: passthrough (parse error line 1): select a,   b from t
-_sqla_tpl_0_xxxxxxx
+sqlalign: incremental.sql: line 4: parse error near '{% endif %}', passed through: select a, b from t _sqla_tpl_0_xxxxxxxxx
 ```
 
 The masking trick substitutes for *expressions*, not for control flow. Jinja that
 decides which clauses exist is beyond it.
 
-**A leading `{{ config(...) }}` block merges with the query that follows it.**
-There is no semicolon between them, so the two become one statement, and the
-masked form does not parse:
-
-```console
-$ sqlalign --stdout model.sql
-sqlalign: model.sql: passthrough (parse error line 1): _sqla_tpl_0_xxxxxxxxxxxxxxxxxxxxxx
-```
+Not a limit: a block that stands on its own lines between statements is carried as written.
+`{{ config(...) }}`, `{% set ... %}` (also over several lines), and an `{% if %}` ...
+`{% endif %}` that wraps whole statements are kept exactly, and the statement after
+each is formatted. This holds only where nothing but a `;`, a comment or another such
+block comes before it. A tag inside a statement (between two clauses) is masked as an
+expression, and a statement that needs a clause chosen by Jinja is still passed through.
 
 In practice: sqlalign formats dbt models whose Jinja is `ref`/`source`/`var`
 substitution inside an otherwise ordinary query. Models built out of Jinja control
@@ -457,12 +453,15 @@ sqlalign itself emits is prefixed `sqlalign: <file>:`.
 | Code | Meaning |
 |---|---|
 | `0` | Success. Also the code when statements were declined — a passthrough is not an error |
-| `1` | `--check` or `--diff` found a file that would change |
-| `2` | An unreadable file, or a broken config file. Other files in the same run still process |
+| `1` | `--check` or `--diff` found a file that would change, or `--lint` reported findings |
+| `2` | An unreadable file, a broken config file, or an internal error on a statement. Other files in the same run still process |
+| `3` | More statements were declined than `--max-declines` allows (new in 1.7: it was `1`) |
 
-Declines do not affect the exit code. A file consisting entirely of statements
-sqlalign cannot format is reported clean by `--check`, because it is: nothing
-would change.
+Declines do not affect the exit code unless you set `--max-declines`. A file
+consisting entirely of statements sqlalign cannot format is reported clean by
+`--check`, because it is: nothing would change. If CI should fail on a decline,
+`--check --max-declines 0` exits `3` for it, which tells a "cannot format" apart
+from the `1` of "needs formatting".
 
 ## See also
 

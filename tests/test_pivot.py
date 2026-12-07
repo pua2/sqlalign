@@ -34,14 +34,14 @@ def fmt(sql, dialect, style=None):
 
 @pytest.mark.parametrize("dialect", ["redshift", "tsql"])
 def test_pivot_on_a_table(dialect):
-    assert fmt("select * from t pivot (sum(x) for y in (1, 2)) p;", dialect) == (
-        "SELECT *\nFROM t PIVOT(SUM(x) FOR y IN (1, 2)) AS p;")
+    assert fmt("select * from t pivot (sum(x) for y in (1, 2)) as p;", dialect) == (
+        "SELECT *\nFROM t PIVOT(SUM(x) FOR y IN (1, 2)) p;")
 
 
 @pytest.mark.parametrize("dialect", ["redshift", "tsql"])
 def test_unpivot_on_a_table(dialect):
-    assert fmt("select * from t unpivot (x for y in (a, b)) u;", dialect) == (
-        "SELECT *\nFROM t UNPIVOT(x FOR y IN (a, b)) AS u;")
+    assert fmt("select * from t unpivot (x for y in (a, b)) as u;", dialect) == (
+        "SELECT *\nFROM t UNPIVOT(x FOR y IN (a, b)) u;")
 
 
 def test_a_pivoted_derived_table():
@@ -49,34 +49,34 @@ def test_a_pivoted_derived_table():
     The subquery keeps its own geometry and the pivot is a suffix on the closing
     line, next to the alias."""
     assert fmt("select * from (select a, b, c from src) s "
-               "pivot (avg(c) for b in (1, 2)) p;", "redshift") == (
+               "pivot (avg(c) for b in (1, 2)) as p;", "redshift") == (
         "SELECT *\n"
         "FROM (SELECT a\n"
         "           , b\n"
         "           , c\n"
         "      FROM src\n"
-        "     ) s PIVOT(AVG(c) FOR b IN (1, 2)) AS p;"
+        "     ) s PIVOT(AVG(c) FOR b IN (1, 2)) p;"
     )
 
 
 def test_a_pivoted_derived_table_in_join_position():
     out = fmt("select * from t join (select a, b from src) s "
-              "pivot (avg(b) for a in (1, 2)) p on p.x = t.x;", "redshift")
-    assert out.endswith("     ) s PIVOT(AVG(b) FOR a IN (1, 2)) AS p ON p.x = t.x;"), out
+              "pivot (avg(b) for a in (1, 2)) as p on p.x = t.x;", "redshift")
+    assert out.endswith("     ) s PIVOT(AVG(b) FOR a IN (1, 2)) p ON p.x = t.x;"), out
 
 
 def test_tsql_bracket_quoting_survives():
     """Each dialect spells its own form — that was the divergence the old
     decision worried about, and it is sqlglot's job, not this layer's."""
     assert "IN ([x], [y])" in fmt(
-        "select * from t pivot (sum(c) for b in ([x],[y])) p;", "tsql")
+        "select * from t pivot (sum(c) for b in ([x],[y])) as p;", "tsql")
 
 
 # ---- and declines where it does not ---------------------------------------
 
 @pytest.mark.parametrize("sql", [
-    "select * from t pivot (sum(x) for y in (1, 2)) p;",
-    "select * from t unpivot (x for y in (a, b)) u;",
+    "select * from t pivot (sum(x) for y in (1, 2)) as p;",
+    "select * from t unpivot (x for y in (a, b)) as u;",
 ])
 def test_postgres_declines_explicitly(sql):
     result = format_sql(sql, "postgres")
@@ -90,7 +90,7 @@ def test_the_postgres_generator_really_does_drop_it():
     true, the detection unblocks postgres on its own and this test says so."""
     import sqlglot
 
-    tree = sqlglot.parse_one("select * from t pivot (sum(x) for y in (1, 2)) p",
+    tree = sqlglot.parse_one("select * from t pivot (sum(x) for y in (1, 2)) as p",
                              read="postgres")
     assert "PIVOT" not in tree.sql("postgres").upper(), (
         "postgres renders PIVOT now; this decline should have lifted itself")
@@ -119,9 +119,9 @@ def test_the_decline_is_detected_not_hardcoded():
 # ---- invariants -----------------------------------------------------------
 
 SHAPES = [
-    "select * from t pivot (sum(x) for y in (1, 2)) p;",
-    "select * from t unpivot (x for y in (a, b)) u;",
-    "select * from (select a, b, c from src) s pivot (avg(c) for b in (1, 2)) p;",
+    "select * from t pivot (sum(x) for y in (1, 2)) as p;",
+    "select * from t unpivot (x for y in (a, b)) as u;",
+    "select * from (select a, b, c from src) s pivot (avg(c) for b in (1, 2)) as p;",
 ]
 
 
@@ -142,6 +142,24 @@ def test_they_compose_with_the_presets(sql, preset):
 
 
 def test_keyword_case_reaches_it():
-    out = fmt("select * from t pivot (sum(x) for y in (1, 2)) p;", "redshift",
+    out = fmt("select * from t pivot (sum(x) for y in (1, 2)) as p;", "redshift",
               Style(keyword_case="lower"))
-    assert out.endswith("from t pivot(sum(x) for y in (1, 2)) as p;"), out
+    assert out.endswith("from t pivot(sum(x) for y in (1, 2)) p;"), out
+
+
+# ---- the alias is a table alias: table_alias_style decides its AS (#255) ----
+
+@pytest.mark.parametrize("dialect", ["redshift", "tsql"])
+@pytest.mark.parametrize("written", ["p", "as p"])
+def test_a_pivot_alias_follows_table_alias_style(dialect, written):
+    sql = f"select * from t pivot (sum(x) for y in (1, 2)) {written};"
+    assert fmt(sql, dialect, Style(table_alias_style="bare")).endswith(") p;")
+    assert fmt(sql, dialect, Style(table_alias_style="as")).endswith(") AS p;")
+
+
+@pytest.mark.parametrize("dialect", ["redshift", "tsql", "snowflake"])
+@pytest.mark.parametrize("written", ["u", "as u"])
+def test_an_unpivot_alias_follows_table_alias_style(dialect, written):
+    sql = f"select * from t unpivot (x for y in (a, b)) {written};"
+    assert fmt(sql, dialect, Style(table_alias_style="bare")).endswith(") u;")
+    assert fmt(sql, dialect, Style(table_alias_style="as")).endswith(") AS u;")

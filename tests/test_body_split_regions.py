@@ -23,7 +23,7 @@ def test_a_tag_in_a_string_is_not_the_body():
 
 def test_a_function_after_a_comment_naming_dollars_is_laid_out():
     r = format_sql("-- was $$ quoted\n" + FN, "postgres")
-    assert r.outcomes == ("formatted",)
+    assert r.outcomes == ("formatted", "cased")     # the function, then its one statement
 
 
 @pytest.mark.parametrize("dialect", ["snowflake", "databricks", "tsql"])

@@ -11,20 +11,23 @@ than a flag typed into an editor's tool settings and never looked at again, and
 the only way one editor action can serve a Postgres project and a Redshift
 project without the user picking correctly every time.
 
-Discriminating SQL throughout: a quoted identifier renders `[like this]` under
-T-SQL and `"like this"` elsewhere, so these tests can tell which grammar ran.
-Comparing output that happens to be identical across dialects would assert
-nothing.
+Discriminating SQL throughout: a bracketed identifier only parses under T-SQL,
+which lays the statement out; any other dialect passes it through unchanged
+with a warning. Each test asserts the whole output only the intended dialect
+produces. Comparing output that happens to be identical across dialects would
+assert nothing.
 """
 import pytest
 
 from sqlalign.cli import main
 from sqlalign.configfile import ConfigError, load_dialect
 
-QUOTED = 'select "my col" from t;\n'
+BRACKETED = "select [my col] from t;\n"
+LAID_OUT = "SELECT [my col]\nFROM t;\n"      # T-SQL formatted it
+PASSED_THROUGH = BRACKETED                   # another dialect could not parse it
 
 
-def _project(tmp_path, config=None, sql=QUOTED):
+def _project(tmp_path, config=None, sql=BRACKETED):
     (tmp_path / "q.sql").write_text(sql)
     if config is not None:
         (tmp_path / ".sqlalign.toml").write_text(config)
@@ -34,13 +37,13 @@ def _project(tmp_path, config=None, sql=QUOTED):
 def test_the_config_dialect_is_used(tmp_path, capsys):
     path = _project(tmp_path, 'dialect = "tsql"\n')
     assert main(["--stdout", str(path)]) == 0
-    assert "[my col]" in capsys.readouterr().out
+    assert capsys.readouterr().out == LAID_OUT
 
 
 def test_without_a_config_the_default_is_postgres(tmp_path, capsys):
     path = _project(tmp_path)
     assert main(["--stdout", str(path)]) == 0
-    assert '"my col"' in capsys.readouterr().out
+    assert capsys.readouterr().out == PASSED_THROUGH
 
 
 def test_the_flag_beats_the_config(tmp_path, capsys):
@@ -48,13 +51,13 @@ def test_the_flag_beats_the_config(tmp_path, capsys):
     precedence every style setting already follows."""
     path = _project(tmp_path, 'dialect = "tsql"\n')
     assert main(["--stdout", "--dialect", "postgres", str(path)]) == 0
-    assert '"my col"' in capsys.readouterr().out
+    assert capsys.readouterr().out == PASSED_THROUGH
 
 
 def test_isolated_ignores_the_config(tmp_path, capsys):
     path = _project(tmp_path, 'dialect = "tsql"\n')
     assert main(["--stdout", "--isolated", str(path)]) == 0
-    assert '"my col"' in capsys.readouterr().out
+    assert capsys.readouterr().out == PASSED_THROUGH
 
 
 def test_two_projects_in_one_run_each_get_their_own(tmp_path, capsys):
@@ -69,7 +72,7 @@ def test_two_projects_in_one_run_each_get_their_own(tmp_path, capsys):
 
     assert main(["--stdout", str(a), str(b)]) == 0
     out = capsys.readouterr().out
-    assert '"my col"' in out and "[my col]" in out
+    assert out == PASSED_THROUGH + LAID_OUT
 
 
 def test_an_unknown_dialect_is_refused(tmp_path, capsys):

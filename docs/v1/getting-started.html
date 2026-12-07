@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.6 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -376,15 +376,15 @@ FROM u;
 cannot reproduce exactly is emitted unchanged, with a warning on <strong>stderr</strong>:</p>
 <pre><code class="language-sh">sqlalign --stdout passthru.sql
 </code></pre>
-<pre><code>sqlalign: passthru.sql: unsupported construct (PIVOT: this dialect has no such syntax), passed through: select * from t pivot (sum(x) for y in (
+<pre><code>sqlalign: passthru.sql: line 1: unsupported construct (PIVOT: this dialect has no such syntax), passed through: select * from t pivot (sum(x) for y in (
 </code></pre>
 <pre><code class="language-sql">select * from t pivot (sum(x) for y in (1, 2)) p;
 </code></pre>
 <p>Unparseable input behaves the same way rather than blowing up the run:</p>
-<pre><code>sqlalign: broken.sql: passthrough (parse error line 1): this is not sql at all ((( ;
+<pre><code>sqlalign: broken.sql: line 1: parse error near 'all', passed through: this is not sql at all ((( ;
 </code></pre>
 <p>There is a second kind of message, and it means something different:</p>
-<pre><code>sqlalign: q.sql: formatting would change semantics (a sqlalign bug, please report), passed through unformatted: ...
+<pre><code>sqlalign: q.sql: line 1: formatting would change semantics (a sqlalign bug, please report), passed through unformatted: ...
 </code></pre>
 <p>That one is a <strong>bug report</strong>, not a decline. It means sqlalign rendered the
 statement, read its own output back, and found it no longer meant the same
@@ -399,14 +399,16 @@ valid output, just unformatted.</p>
 repository unformatted, and nothing tells you which fraction. <code>--report</code>
 counts it:</p>
 <pre><code class="language-console">$ sqlalign --report --check models/
-  1,204 statements   1,102 formatted (91.5%)   31 cased only   12 unchanged   6 verbatim   53 declined
+  1,204 statements   1,102 formatted (91.5%)   31 cased only   12 unchanged   6 verbatim   53 declined   95.6% handled
 
   declined by cause
       38  unsupported  Pivot
       12  unsupported  Subquery
        3  parse        parse error
 </code></pre>
-<p>Only statements the layout ran on count as formatted. The other buckets appear
+<p>Only statements the layout ran on count as formatted. <code>handled</code> is every statement
+except a decline (<code>--max-declines</code> measures the same thing), so a file of <code>GRANT</code>
+lines that need nothing reads 100% handled and 0% formatted. The other buckets appear
 when there is something in them:</p>
 <ul>
 <li><strong>cased only</strong>: the statement's keywords were recased and nothing else
@@ -419,7 +421,7 @@ sqlglot cannot parse (<code>VACUUM</code>, <code>SET ROLE</code>, <code>CALL</co
 under <code>--no-format-bodies</code>. These are
 not declines and never count against <code>--max-declines</code>.</li>
 </ul>
-<p><code>--max-declines N</code> turns that into a gate — exit <code>1</code> if more than N statements
+<p><code>--max-declines N</code> turns that into a gate — exit <code>3</code> if more than N statements
 were passed through. Start it at whatever your repository reports today and
 ratchet it down; it stops new unformattable SQL arriving unnoticed.</p>
 <p>The causes are ranked, so the list doubles as a priority order for what to
@@ -638,7 +640,7 @@ the no-maintenance route:</p>
 <pre><code class="language-yaml"># .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.5.0
+    rev: v1.7.0
     hooks:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
@@ -648,7 +650,7 @@ formatter. <code>sqlalign-check</code> only reports, which is what a repository 
 own wants.</p>
 <p>For CI there is a published action, which defaults to <code>--check</code> because an
 action that silently reformats a checkout is not what a gate is for:</p>
-<pre><code class="language-yaml">- uses: pua2/sqlalign@v1.5.0
+<pre><code class="language-yaml">- uses: pua2/sqlalign@v1.7.0
   # with:
   #   args: --diff          # show the change, not just the file names
   #   paths: models/
@@ -736,18 +738,27 @@ one — running <code>sqlfluff lint</code> in a neighbouring step is the intende
 <tbody>
 <tr>
 <td><code>0</code></td>
-<td>Success. Files were formatted, or <code>--check</code>/<code>--diff</code> found nothing to change. Statements that passed through untouched still exit <code>0</code>.</td>
+<td>Success, including <code>--check</code>/<code>--diff</code> finding nothing to change, and including statements that passed through untouched with a warning. A file that only has parse errors exits <code>0</code> unless <code>--max-declines</code> says otherwise.</td>
 </tr>
 <tr>
 <td><code>1</code></td>
-<td><code>--check</code> or <code>--diff</code> found at least one file that would change. <code>--max-declines</code> and <code>--lint</code> return <code>1</code> on their own findings too — <code>1</code> always means a gate found something, never a malfunction.</td>
+<td><code>--check</code> or <code>--diff</code> found a file that would change, or <code>--lint</code> reported findings.</td>
 </tr>
 <tr>
 <td><code>2</code></td>
-<td>A file could not be read, a config file is invalid, or an argument is invalid (an unsupported <code>--dialect</code>, an unknown <code>--align-targets</code> name, two output modes at once). Also an unexpected engine error on a single file.</td>
+<td>A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, or sqlalign hit an internal error on a statement (<code>internal formatter error</code> on stderr: a bug, please report it).</td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td>More statements were declined than <code>--max-declines</code> allows. New in 1.7: this was <code>1</code>.</td>
+</tr>
+<tr>
+<td><code>141</code></td>
+<td>The reader closed the pipe (<code>sqlalign - | head</code>). The shell's spelling of death-by-SIGPIPE; not an error.</td>
 </tr>
 </tbody>
 </table>
+<p>When several apply the run returns <code>2</code>, then <code>3</code>, then <code>1</code>: a malfunction outranks a gate, and a decline gate outranks a file that would change.</p>
 <p>Exit <code>2</code> is per-file where it can be: an unreadable or misconfigured file is
 reported on stderr and skipped, and <strong>the rest of the run still processes</strong>. The
 final exit code is the worst one seen.</p>

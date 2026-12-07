@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.6 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -191,7 +191,7 @@ dl.meta dd { margin:0; }
 <p>Because sqlalign declined it, and it told you so on stderr. A statement it cannot
 reproduce exactly is emitted <strong>byte-identical</strong> rather than approximated:</p>
 <pre><code class="language-console">$ sqlalign --stdout mixed.sql
-sqlalign: mixed.sql: unsupported construct (CTE column list), passed through: with c(a, b) as (select 1, 2) select a f
+sqlalign: mixed.sql: line 1: unsupported construct (CTE column list), passed through: with c(a, b) as (select 1, 2) select a f
 with c(a, b) as (select 1, 2) select a from c;
 SELECT x
      , y
@@ -213,13 +213,13 @@ expected decline from a bug:</p>
 </thead>
 <tbody>
 <tr>
-<td><code>passthrough (parse error line N): …</code></td>
-<td>sqlglot could not parse it. Usually a genuine syntax error, sometimes vendor syntax the parser does not know</td>
-<td>Fix the SQL, or leave it — it is safe either way</td>
+<td><code>line N: parse error near 'token', passed through: …</code></td>
+<td>sqlglot could not parse it, and failed at that line and token. Usually a genuine syntax error, sometimes vendor syntax the parser does not know. Under the default dialect it may say <code>which looks like T-SQL: try --dialect tsql</code></td>
+<td>Fix the SQL, pass the right <code>--dialect</code>, or leave it: it is safe either way</td>
 </tr>
 <tr>
-<td><code>unsupported construct, passed through: …</code></td>
-<td>It parsed, but no layout handler models it</td>
+<td><code>line N: unsupported construct (…), passed through: …</code></td>
+<td>It parsed, but no layout handler models it. <code>unparsed procedure</code>, <code>unparsed function</code> and <code>unparsed statement</code> mean sqlglot could not parse a <code>CREATE</code> at all</td>
 <td>Nothing to do. File an issue if it is common in your codebase</td>
 </tr>
 <tr>
@@ -228,9 +228,9 @@ expected decline from a bug:</p>
 <td>Your file is intact. Please report it</td>
 </tr>
 <tr>
-<td><code>templating not maskable, passed through: …</code></td>
-<td>A Jinja expression is too short to mask (see below)</td>
-<td>Pad the expression, or accept the passthrough</td>
+<td><code>line N: templating not maskable, passed through: …</code></td>
+<td>A template expression in that statement could not be given a placeholder (see below)</td>
+<td>Accept the passthrough</td>
 </tr>
 <tr>
 <td><code>internal formatter error, passed through (please report): …</code></td>
@@ -241,7 +241,7 @@ expected decline from a bug:</p>
 </table>
 <p>A syntax error partway through a file does not stop the rest of it:</p>
 <pre><code class="language-console">$ sqlalign --stdout syntaxerr.sql
-sqlalign: syntaxerr.sql: passthrough (parse error line 2): selct oops from t;
+sqlalign: syntaxerr.sql: line 2: parse error near 'oops', passed through: selct oops from t;
 SELECT a
      , b
 FROM t
@@ -272,8 +272,8 @@ passes through until the quote is fixed.</p>
 <td>sqlglot leaves part of the body unparsed, so there is no tree to lay out — see <a href="dialects.html">Dialects</a></td>
 </tr>
 <tr>
-<td>A comment buried inside an expression, in a positional <code>GROUP BY 1, 2</code>, or between two CTEs</td>
-<td>the whole statement passes through rather than the comment being moved or restyled. Every clause that gets one row per term — the select list, <code>FROM</code>, <code>WHERE</code>/<code>HAVING</code>/<code>QUALIFY</code>, <code>GROUP BY</code>, <code>ORDER BY</code> — is modelled, in the main query, in each CTE body, and in the query under an <code>INSERT</code> or a <code>CREATE TABLE ... AS</code></td>
+<td>A comment buried inside an expression (a <code>CASE</code> condition or a nested <code>CASE</code> included), in a positional <code>GROUP BY 1, 2</code>, or between two CTEs; a comment before <code>LIMIT</code>, at the end of a CTE body, or before the terminating <code>;</code>; in an <code>INSERT</code> column list or before <code>SET</code>'s keyword on the <code>UPDATE</code> line</td>
+<td>the whole statement passes through rather than the comment being moved or restyled. A comment on its own line elsewhere stays on its own line, directly above the row it preceded, and one on the line after a clause keyword goes above that clause's first row. Every clause that gets one row per term — the select list, <code>FROM</code>, <code>WHERE</code>/<code>HAVING</code>/<code>QUALIFY</code>, <code>GROUP BY</code>, <code>ORDER BY</code>, an <code>UPDATE</code>'s <code>SET</code> — and each <code>WHEN</code> / <code>ELSE</code> branch of a <code>CASE</code> is modelled, in the main query, in each CTE body, in the query under an <code>INSERT</code> or a <code>CREATE TABLE ... AS</code>, and in an <code>UPDATE</code> or <code>DELETE</code></td>
 </tr>
 <tr>
 <td>Single-line DDL with a spelling sqlglot does not keep — <code>ALTER COLUMN x TYPE t</code>, <code>DROP FUNCTION f()</code>, <code>COPY … WITH CSV HEADER</code></td>
@@ -282,6 +282,7 @@ passes through until the quote is fixed.</p>
 </tbody>
 </table>
 <p>Per-dialect decline lists are on the <a href="dialects.html">Dialects</a> page.</p>
+<p>A comment written after <code>as $$</code> (<code>as $$ -- setup</code>) is printed on its own line above <code>begin</code> or <code>declare</code>: the text after <code>$$</code> is the body, so there is no row for it to trail. Nothing is lost.</p>
 <h3 id="why-quot-would-respell-this-statement-quot">Why &quot;would respell this statement&quot;?<a class="anchor" href="#why-quot-would-respell-this-statement-quot" aria-label="Link to this section">#</a></h3>
 <p>Because formatting it would hand back SQL you did not write.</p>
 <p>sqlglot's parser collapses some spellings before sqlalign ever sees them.
@@ -312,7 +313,7 @@ one. sqlalign will not:</p>
 passed through untouched. The two knobs where sqlalign does pick a spelling for
 you — <code>--neq-style</code> and <code>--decimal-style</code> — exist only because sqlglot's parser
 collapses each of those pairs to a single node, so a form has to be chosen when
-printing. Both are configurable.</p>
+printing. Both are configurable, and both can keep what you wrote (<code>preserve</code>).</p>
 <p>Linting is sqlfluff's job. The two are designed to run together.</p>
 <h2 id="how-do-i-run-it-alongside-sqlfluff">How do I run it alongside sqlfluff?<a class="anchor" href="#how-do-i-run-it-alongside-sqlfluff" aria-label="Link to this section">#</a></h2>
 <p>Run <strong><code>sqlfluff fix</code> first, then sqlalign.</strong> sqlfluff rewrites your SQL — that is
@@ -474,18 +475,20 @@ from {{ ref('orders') }} o
 join {{ ref('customers') }} c on c.id = o.customer_id
 where o.status = 'complete';
 </code></pre>
-<p><code>{{ … }}</code>, <code>{% … %}</code> and <code>{# … #}</code> are all recognised. <code>--no-protect-templating</code>
-turns the masking off.</p>
-<p>Three limits, all of which degrade to a passthrough rather than a wrong render:</p>
-<p><strong>A template expression shorter than 12 characters cannot be masked.</strong> The
-placeholder needs room for a unique stem, and approximating a width would shift
-every column in the file. So <code>{{ ref('orders') }}</code> (19 characters) is fine, and
-<code>{{ this }}</code> (10) and <code>{% endif %}</code> (11) are not:</p>
-<pre><code class="language-console">$ sqlalign --stdout incremental.sql
-sqlalign: incremental.sql: templating not maskable, passed through: template expression too short to mask: '{{ this }}'
-</code></pre>
-<p>Padding the expression to 12 characters (<code>{{  this  }}</code>) gets past that specific
-check, at the cost of writing SQL that looks odd.</p>
+<p><code>{{ … }}</code>, <code>{% … %}</code> and <code>{# … #}</code> are all recognised, and so are the other two
+ways a query gets parameterised:</p>
+<ul>
+<li>Python-format placeholders, as Airflow DAG queries use them: <code>where id &gt; {min_id}</code>,
+<code>from {schema}.{table}</code>.</li>
+<li>sqlmesh macros: <code>@this_model</code>, <code>@start_date</code>, <code>@IF(…)</code>, <code>@{schema}_id</code>. Not under
+<code>--dialect tsql</code> or <code>snowflake</code>, where <code>@x</code> is a variable or a stage. A leading
+<code>MODEL (…)</code> or <code>AUDIT (…)</code> block is carried through exactly as written (it is
+counted as verbatim) and the query after it is formatted.</li>
+</ul>
+<p>A template inside a string literal or a comment is left alone: nothing in a
+literal is laid out, so it needs no mask. <code>--no-protect-templating</code> turns the
+masking off.</p>
+<p>One limit degrades to a passthrough rather than a wrong render:</p>
 <p><strong>Block tags that wrap SQL clauses make the statement unparseable.</strong> Take the
 standard incremental pattern:</p>
 <pre><code class="language-sql">select a, b from t
@@ -494,21 +497,19 @@ where a &gt; (select max(a) from {{ this }})
 {% endif %}
 ;
 </code></pre>
-<p>Padding every tag out to 12 characters gets past the masking check, and the
-statement still does not format — a masked placeholder standing where a <code>WHERE</code>
-clause should be is not valid SQL:</p>
+<p>The tags are masked, and the statement still does not format: a masked
+placeholder standing where a <code>WHERE</code> clause should be is not valid SQL:</p>
 <pre><code class="language-console">$ sqlalign --stdout incremental.sql
-sqlalign: incremental.sql: passthrough (parse error line 1): select a,   b from t
-_sqla_tpl_0_xxxxxxx
+sqlalign: incremental.sql: line 4: parse error near '{% endif %}', passed through: select a, b from t _sqla_tpl_0_xxxxxxxxx
 </code></pre>
 <p>The masking trick substitutes for <em>expressions</em>, not for control flow. Jinja that
 decides which clauses exist is beyond it.</p>
-<p><strong>A leading <code>{{ config(...) }}</code> block merges with the query that follows it.</strong>
-There is no semicolon between them, so the two become one statement, and the
-masked form does not parse:</p>
-<pre><code class="language-console">$ sqlalign --stdout model.sql
-sqlalign: model.sql: passthrough (parse error line 1): _sqla_tpl_0_xxxxxxxxxxxxxxxxxxxxxx
-</code></pre>
+<p>Not a limit: a block that stands on its own lines between statements is carried as written.
+<code>{{ config(...) }}</code>, <code>{% set ... %}</code> (also over several lines), and an <code>{% if %}</code> ...
+<code>{% endif %}</code> that wraps whole statements are kept exactly, and the statement after
+each is formatted. This holds only where nothing but a <code>;</code>, a comment or another such
+block comes before it. A tag inside a statement (between two clauses) is masked as an
+expression, and a statement that needs a clause chosen by Jinja is still passed through.</p>
 <p>In practice: sqlalign formats dbt models whose Jinja is <code>ref</code>/<code>source</code>/<code>var</code>
 substitution inside an otherwise ordinary query. Models built out of Jinja control
 flow are passed through untouched. Nothing is corrupted either way.</p>
@@ -631,17 +632,23 @@ sqlalign itself emits is prefixed <code>sqlalign: &lt;file&gt;:</code>.</p>
 </tr>
 <tr>
 <td><code>1</code></td>
-<td><code>--check</code> or <code>--diff</code> found a file that would change</td>
+<td><code>--check</code> or <code>--diff</code> found a file that would change, or <code>--lint</code> reported findings</td>
 </tr>
 <tr>
 <td><code>2</code></td>
-<td>An unreadable file, or a broken config file. Other files in the same run still process</td>
+<td>An unreadable file, a broken config file, or an internal error on a statement. Other files in the same run still process</td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td>More statements were declined than <code>--max-declines</code> allows (new in 1.7: it was <code>1</code>)</td>
 </tr>
 </tbody>
 </table>
-<p>Declines do not affect the exit code. A file consisting entirely of statements
-sqlalign cannot format is reported clean by <code>--check</code>, because it is: nothing
-would change.</p>
+<p>Declines do not affect the exit code unless you set <code>--max-declines</code>. A file
+consisting entirely of statements sqlalign cannot format is reported clean by
+<code>--check</code>, because it is: nothing would change. If CI should fail on a decline,
+<code>--check --max-declines 0</code> exits <code>3</code> for it, which tells a &quot;cannot format&quot; apart
+from the <code>1</code> of &quot;needs formatting&quot;.</p>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><a href="getting-started.html">Getting started</a> — install and first run</li>

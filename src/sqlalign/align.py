@@ -1,5 +1,16 @@
+import unicodedata
+
 from sqlalign.ir import RIGHT_ALIGNED, Line, Seg
 from sqlalign.style import ALIGN_TARGETS, ALL_ALIGN_TARGETS
+
+
+def _width(text: str) -> int:
+    """Display columns of `text`: East Asian wide and fullwidth characters take
+    two, so a column of padded segments lines up on screen and not just by
+    character count."""
+    if text.isascii():
+        return len(text)
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
 def apply_align_targets(lines: list[Line], targets: frozenset[str]) -> list[Line]:
@@ -87,15 +98,15 @@ def _resolve_targets(lines: list[Line]) -> dict[tuple[str, str], int]:
                 if seg.scope and seg.kind:
                     key = (seg.scope, seg.kind)
                     if seg.kind in RIGHT_ALIGNED:
-                        placed_end = max(col + len(seg.text), targets.get(key, 0))
+                        placed_end = max(col + _width(seg.text), targets.get(key, 0))
                         swept[key] = max(swept.get(key, 0), placed_end)
                         col = placed_end
                     else:
                         placed_start = max(col, targets.get(key, 0))
                         swept[key] = max(swept.get(key, 0), placed_start)
-                        col = placed_start + len(seg.text)
+                        col = placed_start + _width(seg.text)
                 else:
-                    col += len(seg.text)
+                    col += _width(seg.text)
         if swept == targets:
             return targets
         targets = swept
@@ -117,7 +128,8 @@ def render(lines: list[Line], align: bool = True) -> str:
     for two."""
     if not align:
         return "\n".join(
-            (" " * line.indent + " ".join(seg.text for seg in line.segs if seg.text)).rstrip()
+            _with_above(line, " " * line.indent
+                        + " ".join(seg.text for seg in line.segs if seg.text))
             for line in lines
         ) + "\n"
 
@@ -134,12 +146,20 @@ def render(lines: list[Line], align: bool = True) -> str:
                 col += 1
             if seg.scope and seg.kind:
                 t = targets[(seg.scope, seg.kind)]
-                start = t - len(seg.text) if seg.kind in RIGHT_ALIGNED else t
+                start = t - _width(seg.text) if seg.kind in RIGHT_ALIGNED else t
                 pad = start - col
                 if pad > 0:
                     buf.append(" " * pad)
                     col += pad
             buf.append(seg.text)
-            col += len(seg.text)
-        out.append("".join(buf).rstrip())
+            col += _width(seg.text)
+        out.append(_with_above(line, "".join(buf)))
     return "\n".join(out) + "\n"
+
+
+def _with_above(line: Line, row: str) -> str:
+    """`row`, trimmed, preceded by the own-line comments `line` carries, each at
+    the column the row's text starts."""
+    row = row.rstrip()
+    pad = " " * (len(row) - len(row.lstrip()))
+    return "\n".join([*(pad + c for c in line.above), row])

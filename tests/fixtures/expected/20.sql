@@ -10,11 +10,7 @@ BEGIN
 DELETE FROM daily_revenue
 WHERE report_date = target_date;
 
-INSERT INTO daily_revenue
-(  report_date
- , channel
- , revenue
- , order_count)
+INSERT INTO daily_revenue (report_date, channel, revenue, order_count)
 SELECT order_date
      , channel
      , SUM(total)

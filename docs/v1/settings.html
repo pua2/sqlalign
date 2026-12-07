@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.6 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -209,7 +209,7 @@ combine, and <a href="cli.html">CLI reference</a> for the flags.</p>
 <li><a href="#clause_keyword_align"><code>clause_keyword_align</code></a><span>Whether root clause keywords are left-aligned or form a river.</span></li>
 <li><a href="#river_gutter"><code>river_gutter</code></a><span>How wide the river's gutter is.</span></li>
 <li><a href="#table_alias_style"><code>table_alias_style</code></a><span>Whether a table alias is written bare or with <code>AS</code>.</span></li>
-<li><a href="#neq_style"><code>neq_style</code></a><span>How the not-equal operator is spelled.</span></li>
+<li><a href="#neq_style"><code>neq_style</code></a><span>How the not-equal operator is spelled: always one way, or as written.</span></li>
 <li><a href="#decimal_style"><code>decimal_style</code></a><span>How the fixed-point type is spelled: as written, or always one way.</span></li>
 <li><a href="#width"><code>width</code></a><span>The column the formatter tries to stay inside.</span></li>
 <li><a href="#blank_lines_between_statements"><code>blank_lines_between_statements</code></a><span>How many blank lines separate two statements.</span></li>
@@ -514,12 +514,12 @@ GROUP BY cust.id;</code></pre></figure>
 <section class="setting" id="neq_style">
 <h3><code>neq_style</code>
 <a class="anchor" href="#neq_style" aria-label="Link to this setting">#</a></h3>
-<p class="summary">How the not-equal operator is spelled.</p>
+<p class="summary">How the not-equal operator is spelled: always one way, or as written.</p>
 <dl class="meta">
   <div><dt>Type</dt><dd><code>str</code></dd></div>
   <div><dt>Default</dt><dd><code>&#x27;!=&#x27;</code></dd></div>
 </dl>
-<div class="detail"><p><code>&lt;&gt;</code> and <code>!=</code> parse to the same node, so the distinction is lost before layout ever runs and one of them has to be chosen. Set it to whatever your linter expects.</p>
+<div class="detail"><p><code>&lt;&gt;</code> and <code>!=</code> parse to the same node, so the distinction is lost before layout ever runs and one of them has to be chosen. Set it to whatever your linter expects, or to <code>preserve</code> to read each comparison's own spelling back from its source, so a statement that writes both keeps each.</p>
 </div>
 <p class="sample-label">Given this input:</p><pre class="sql"><code>select a from t where status != &#x27;draft&#x27; and total &lt;&gt; 0;</code></pre>
 <div class="panels">

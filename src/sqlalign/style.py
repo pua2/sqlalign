@@ -7,8 +7,8 @@ from sqlalign.config import Width
 # implement them. Names are config-file surface: adding one is safe, renaming
 # one is a breaking change.
 ALIGN_TARGETS: dict[str, frozenset[str]] = {
-    "aliases":            frozenset({"as", "alias"}),        # both of the next two
-    "column_aliases":     frozenset({"as"}),                 # `x AS foo`
+    "aliases":            frozenset({"as", "eq", "alias"}),  # both of the next two
+    "column_aliases":     frozenset({"as", "eq"}),           # `x AS foo`, `foo = x`
     "table_aliases":      frozenset({"alias"}),              # `FROM orders o`
     "table_names":        frozenset({"table"}),              # the table after FROM/JOIN
     "operators":          frozenset({"op"}),                 # =, !=, <, LIKE, IS ...
@@ -55,7 +55,7 @@ class Style:
     # so one has to be chosen when printing. Everything it preserves: cast
     # form, GROUP BY references, alias presence, identifier case: is passed
     # through untouched and is not a knob.
-    neq_style: str = "!="            # "!=" | "<>"
+    neq_style: str = "!="            # "!=" | "<>" | "preserve"
     decimal_style: str = "preserve"  # "preserve" | "NUMERIC" | "DECIMAL"
 
     # `FROM orders o` or `FROM orders AS o`. A third collapsed spelling: both
@@ -97,8 +97,8 @@ class Style:
     # computed against the real text. Harmless when absent.
     protect_templating: bool = True
 
-    # Case for keywords, function names and type names. Identifiers and string
-    # literals are never touched.
+    # Case for keywords, built-in function names and type names. Your own
+    # functions, identifiers and string literals are never touched.
     keyword_case: str = "upper"      # "upper" | "lower"
 
     # `None` applies the house rule: one blank line between two multi-line
@@ -144,8 +144,9 @@ class Style:
                 or self.select_indent < 1):
             raise ValueError("select_indent must be a positive integer, got "
                              f"{self.select_indent!r}")
-        if self.neq_style not in ("!=", "<>"):
-            raise ValueError(f"neq_style must be '!=' or '<>', got {self.neq_style!r}")
+        if self.neq_style not in ("!=", "<>", "preserve"):
+            raise ValueError(
+                f"neq_style must be '!=', '<>' or 'preserve', got {self.neq_style!r}")
         if self.decimal_style not in ("preserve", "NUMERIC", "DECIMAL"):
             raise ValueError(
                 f"decimal_style must be 'preserve', 'NUMERIC' or 'DECIMAL', got "
@@ -173,7 +174,7 @@ SETTING_SUMMARIES: dict[str, str] = {
     "clause_keyword_align": "Whether root clause keywords are left-aligned or form a river.",
     "river_gutter": "How wide the river's gutter is.",
     "table_alias_style": "Whether a table alias is written bare or with `AS`.",
-    "neq_style": "How the not-equal operator is spelled.",
+    "neq_style": "How the not-equal operator is spelled: always one way, or as written.",
     "decimal_style": "How the fixed-point type is spelled: as written, or always one way.",
     "width": "The column the formatter tries to stay inside.",
     "blank_lines_between_statements": "How many blank lines separate two statements.",

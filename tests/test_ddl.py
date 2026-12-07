@@ -43,4 +43,4 @@ def test_unsupported_create_passes_through():
     src = "create extension if not exists postgis;\n"
     r = format_sql(src)
     assert r.text == src
-    assert r.warnings and [d.reason for d in r.declines] == ["CREATE"]
+    assert r.warnings and [d.reason for d in r.declines] == ["unparsed statement"]

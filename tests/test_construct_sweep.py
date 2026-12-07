@@ -23,10 +23,17 @@ and a mixed-kind `ALTER TABLE t ADD COLUMN c INT, DROP COLUMN d` are both
 `exp.Command` — sqlglot did not parse them, so there is no tree to lay out.
 """
 import pytest
+import sqlglot
 from conftest import DIALECTS, SAMPLES, load_pair
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import Style, preset_style
+
+# Before 30.36 sqlglot loses the order of ROLLUP and CUBE, so the layout prints
+# them in its own order and the token guard declines the statement.
+ROLLUP_ORDER_LOST = pytest.mark.xfail(
+    tuple(int(n) for n in sqlglot.__version__.split(".")[:2]) < (30, 36),
+    reason="sqlglot before 30.36 loses ROLLUP/CUBE order; the token guard declines")
 
 
 def fmt(sql, style=None, dialect="postgres"):
@@ -37,6 +44,7 @@ def fmt(sql, style=None, dialect="postgres"):
 
 # ---- the two that were bugs ----------------------------------------------
 
+@ROLLUP_ORDER_LOST
 def test_group_by_rollup_and_cube_together():
     """A false decline from the safety net, not a renderer fault.
 
@@ -52,7 +60,7 @@ def test_group_by_rollup_and_cube_together():
 
 
 @pytest.mark.parametrize("sql", [
-    "select a from t group by rollup(a, b), cube(c);",
+    pytest.param("select a from t group by rollup(a, b), cube(c);", marks=ROLLUP_ORDER_LOST),
     "select a from t group by cube(c), rollup(a, b);",
 ])
 def test_rollup_and_cube_format_in_either_order(sql):
@@ -106,7 +114,7 @@ def test_pattern_operators(sql, expect):
     ("select a from t where flag;", "WHERE flag;"),
     ("select a from t where not flag;", "WHERE NOT flag;"),
     ("select a from t where not (a and b);", "WHERE NOT (a AND b);"),
-    ("select a from t where my_check(a);", "WHERE MY_CHECK(a);"),
+    ("select a from t where my_check(a);", "WHERE my_check(a);"),
 ])
 def test_predicates_with_no_operator(sql, expect):
     """A bare boolean has nothing to tag, so it is one untagged segment that
@@ -135,7 +143,7 @@ def test_update_from():
 
 def test_merge_then_delete():
     assert fmt("merge into t using u on t.i = u.i when matched then delete;") == (
-        "MERGE INTO t\nUSING u\n  ON t.i = u.i\nWHEN MATCHED\nTHEN DELETE;")
+        "MERGE INTO t\nUSING u\n  ON t.i = u.i\nWHEN MATCHED THEN DELETE;")
 
 
 def test_the_merge_action_keyword_is_cased():
@@ -185,7 +193,7 @@ def test_alias_column_lists(sql, expect):
 
 def test_values_in_the_from_position():
     assert fmt("select * from (values (1, 2), (3, 4)) as v(a, b);") == (
-        "SELECT *\nFROM (VALUES (1, 2), (3, 4)) AS v(a, b);")
+        "SELECT *\nFROM (VALUES (1, 2)\n           , (3, 4)\n     ) v(a, b);")
 
 
 def test_values_in_from_keeps_its_parens_beside_a_join():
@@ -195,7 +203,7 @@ def test_values_in_from_keeps_its_parens_beside_a_join():
     complaint, the same blind spot the legacy comma join sits in.
     """
     out = fmt("select * from (values (1, 2)) as v(a, b) join t on t.i = v.a;")
-    assert "FROM (VALUES (1, 2)) AS v(a, b)" in out, out
+    assert "FROM (VALUES (1, 2)) v(a, b)" in out, out
 
 
 # ---- what remains, and why it is not sqlalign's ---------------------------
@@ -206,7 +214,7 @@ def test_the_last_one_is_a_sqlglot_command_fallback():
     mean putting a string comparison back inside the safety net."""
     import sqlglot
 
-    sql = "create materialized view mv as select a from t with no data;"
+    sql = "create rule r as on insert to t do nothing;"
     assert isinstance(sqlglot.parse_one(sql, read="postgres"), sqlglot.exp.Command)
     assert format_sql(sql, "postgres").warnings, "a Command that is a gap still warns"
 
@@ -234,7 +242,7 @@ def test_a_same_kind_multi_action_alter_does_parse():
 # ---- invariants -----------------------------------------------------------
 
 SHAPES = [
-    "select a from t group by rollup(a, b), cube(c);",
+    pytest.param("select a from t group by rollup(a, b), cube(c);", marks=ROLLUP_ORDER_LOST),
     "select a from t where b similar to 'x%';",
     "select a from t where b !~* 'x';",
     "select a from t where flag;",

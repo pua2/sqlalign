@@ -30,8 +30,10 @@ That is a function of the two keywords' widths, so it holds for any prefix.
 from sqlglot import exp
 
 from sqlalign.casing import render_expr
-from sqlalign.layout import column_alias, select_item_col
+from sqlalign.ir import Line, Seg
+from sqlalign.layout import select_item_col, trailing_alias
 from sqlalign.layout.case import long_form_case_lines
+from sqlalign.layout.conditions import in_list_parts, stacked_value_rows
 
 _WHEN_OFFSET = len("CASE ")     # 5: WHEN sits one space after CASE (long form)
 
@@ -43,11 +45,13 @@ _WHEN_OFFSET = len("CASE ")     # 5: WHEN sits one space after CASE (long form)
 _END_OFFSET = len("CASE") - len("END")   # 1
 
 
-def nested_break_case(item, anchor, dialect, width):
+def nested_break_case(item, anchor, dialect, width, tail=0):
     """The CASE node this item breaks at, or None if `item` is not an
     over-width nested-CASE-break shape. Pure predicate (no layout): select.py
     uses it both to route the item here and to exempt the wrapped CASE from its
-    `_UNSUPPORTED_NODES` guard (a nested CASE is otherwise declined)."""
+    `_UNSUPPORTED_NODES` guard (a nested CASE is otherwise declined). `tail` is
+    the width of whatever else shares the item's last row, which chain.py's
+    operands have (the chain's alias) and a select item's own alias is not."""
     value = item.this if isinstance(item, exp.Alias) else item
     matched = _match(value, dialect)
     if matched is None:
@@ -55,17 +59,17 @@ def nested_break_case(item, anchor, dialect, width):
     _prefix, case_node, _suffix = matched
     if not _case_ok(case_node):
         return None
-    if not _over_width(item, value, anchor, dialect, width):
+    if not _over_width(item, value, anchor, dialect, width, tail):
         return None
     return case_node
 
 
-def nested_break_body(item, anchor, dialect, width):
+def nested_break_body(item, anchor, dialect, width, tail=0):
     """The item's CASE-broken `list[Line]` (line 0's indent == `anchor`, ready
     for select.py's `_multiline_item_lines` to splice the leading comma onto
     line 0 and tuck `AS alias` onto the END line), or None if `item` is not the
     recognized shape."""
-    if nested_break_case(item, anchor, dialect, width) is None:
+    if nested_break_case(item, anchor, dialect, width, tail) is None:
         return None
     value = item.this if isinstance(item, exp.Alias) else item
     prefix, case_node, suffix = _match(value, dialect)
@@ -110,11 +114,33 @@ def _case_ok(case_node):
     return bool(case_node.args.get("ifs"))
 
 
-def _over_width(item, value, anchor, dialect, width):
+def _over_width(item, value, anchor, dialect, width, tail=0):
     """Whether the item's flat one-line render (leading comma column through the
     alias) exceeds the width limit — the trigger to break at the CASE."""
     flat = render_expr(value, dialect)
-    end = select_item_col(anchor) + len(flat)
-    if isinstance(item, exp.Alias):
-        end += 1 + len("AS " + column_alias(item, dialect))
+    end = select_item_col(anchor) + len(flat) + tail
+    alias = trailing_alias(item, dialect)
+    if alias is not None:
+        end += 1 + len(alias)
     return end > width.limit(anchor)
+
+
+def in_list_body(item, anchor, dialect, width):
+    """A select item that is a plain `x [NOT] IN (a, b, ...)` whose row passes the
+    width, as the rows of a stacked list hanging from the item column (line 0's
+    indent is `anchor`, for select.py to put the lead-in and the alias on), or
+    None. An item carrying a comment stays on its row."""
+    value = item.this if isinstance(item, exp.Alias) else item
+    parts = in_list_parts(value, dialect)
+    if parts is None or item.meta.get("sqlalign_lead") or item.meta.get("sqlalign_trail"):
+        return None
+    lhs, keyword, values = parts
+    item_col = select_item_col(anchor)
+    end = item_col + len(f"{lhs} {keyword} ({', '.join(values)})")
+    alias = trailing_alias(item, dialect)
+    if alias is not None:
+        end += 1 + len(alias)
+    if end <= width.limit(item_col):
+        return None
+    return [Line(anchor, [Seg(lhs), Seg(keyword), Seg("(")]),
+            *stacked_value_rows(values, item_col)]

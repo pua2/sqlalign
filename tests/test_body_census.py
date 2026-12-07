@@ -37,27 +37,22 @@ def _proc(inner: str) -> str:
             f"  {inner}\nend;\n$$;")
 
 
-def test_a_respelling_inside_a_body_is_caught():
-    """`char_length(a)` renders as `LENGTH(a)`: one tree, so the structural check
-    cannot see it, and before this the body was exempt from the census too.
-    (`now()` was the example until #199 made it print as written.)"""
-    result = format_sql(_proc("insert into t select char_length(a) from s;"), "postgres")
-    assert [d.reason for d in result.declines] == [RESPELT]
-    assert result.text == _proc("insert into t select char_length(a) from s;")
+RESPELLING = "insert into t select substr(a, 1) from s;\n  delete from u where x = 1;"
 
 
-def test_the_same_respelling_outside_a_body_is_recovered_instead():
-    """The contrast that shows the body is the gap, not the construct.
+def test_a_respelling_inside_a_body_is_recovered_from_its_own_source():
+    """`substr(a, 1)` renders as `SUBSTRING(a FROM 1)`: one tree, so the structural
+    check cannot see it, and before 1.2 the body was exempt from the census too.
+    (`now()` was the example until #199 made it print as written, `char_length`
+    until #218.)
 
-    At the top level the same `char_length(a)` is caught and then cased from its own
-    source, so it formats and keeps its spelling. Inside a body it can only be
-    caught -- casing a procedure from source would cost every clause in it the
-    layout, for the sake of one.
-    """
-    result = format_sql("select char_length(a) from s;", "postgres")
+    Each body statement is checked as a top-level one is, so this one is caught
+    and then cased from its own source, keeping its spelling; the statements next
+    to it keep their layout."""
+    result = format_sql(_proc(RESPELLING), "postgres")
     assert not result.declines, [d.reason for d in result.declines]
-    assert result.text.strip() == "SELECT CHAR_LENGTH(a) FROM s;", result.text
-    assert "CURRENT_TIMESTAMP" not in result.text, "the respelling came back"
+    assert "INSERT INTO t SELECT SUBSTR(a, 1) FROM s;" in result.text
+    assert "DELETE FROM u\nWHERE x = 1;" in result.text
 
 
 @pytest.mark.parametrize("inner", [
@@ -85,7 +80,7 @@ def test_a_declare_is_not_content_just_because_the_tokenizer_says_string():
 
 
 def test_a_terminator_the_formatter_added_is_not_a_respelling():
-    """A T-SQL `CREATE PROCEDURE ... END` comes back as `END;`. Counting
+    """A `LANGUAGE sql` body statement comes back terminated. Counting
     terminators reported every such statement as rewritten."""
     assert spelling_equal("SELECT a FROM t", "SELECT a FROM t;", "postgres")
     assert token_census("SELECT a", "postgres") == token_census("SELECT a;", "postgres")
@@ -108,10 +103,10 @@ def test_a_quoted_language_is_not_normalised_away():
     assert "LANGUAGE 'plpgsql'" in result.text
 
 
-def test_a_body_is_not_cased_from_source_when_it_respells():
-    """The 1.3 fallback cases a respelt statement from its source. A procedure is
-    excluded: one clause respelling would cost every other clause in the body its
-    layout, which is worse than passing the statement through."""
-    source = _proc("insert into t select char_length(a) from s;")
-    result = format_sql(source, "postgres")
-    assert result.text == source, "the body was cased from source instead of passed through"
+def test_one_respelling_does_not_cost_the_body_its_layout():
+    """A statement that respells is cased from its own source (or, when that
+    cannot be done, kept as written and named): the other statements of the body
+    are laid out either way."""
+    result = format_sql(_proc(RESPELLING), "postgres")
+    assert result.text.startswith("CREATE OR REPLACE PROCEDURE p()\nLANGUAGE plpgsql")
+    assert result.outcomes == ("formatted", "cased", "formatted")

@@ -8,6 +8,7 @@ which meant every type checker skipped the package while the metadata said the
 opposite.
 """
 import pathlib
+import re
 
 import pytest
 
@@ -73,8 +74,10 @@ def test_the_python_classifiers_match_requires_python():
         f"requires-python at {floor}")
 
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    # The full matrix, the one the public repository runs (the dev repository
+    # runs a subset of it to save billed minutes).
     matrix = set(re.findall(r'"(3\.\d+)"',
-                            re.search(r"python: \[(.*?)\]", workflow).group(1)))
+                            re.search(r"python: .*?fromJSON\('\[(.*?)\]'\)", workflow).group(1)))
     assert matrix == claimed, (
         f"CI runs {sorted(matrix, key=_as_version)}, "
         f"classifiers claim {sorted(claimed, key=_as_version)}")
@@ -184,3 +187,31 @@ def test_the_sdist_carries_no_internal_files():
     for needed in ("tests/corpus/README.md", "tests/fixtures/expected/01.sql",
                    "samples/queries.sql", "docs/guide/faq.md", "uv.lock"):
         assert any(n.endswith(needed) for n in names), f"{needed} missing from sdist"
+
+
+def test_every_pinned_version_in_the_docs_is_the_version_being_shipped():
+    """The pre-commit `rev:` and the Action's `@v` tag are copied from the README
+    into the guide and the site. They sat a release behind once; a tag that
+    differs from the package version fails here, so the next release cannot miss
+    one."""
+    pinned = re.compile(r"(?:@v|rev:\s*v)(\d+\.\d+\.\d+)")
+    files = [ROOT / "README.md", ROOT / "docs" / "index.html",
+             *(ROOT / "docs" / "guide").glob("*.md"), *(ROOT / "docs" / "v1").glob("*.html")]
+    found = {path: pinned.findall(path.read_text()) for path in files if path.exists()}
+    assert any(found.values()), "no pinned version found: the pattern matches no snippet"
+    stale = {str(path.relative_to(ROOT)): tags for path, tags in found.items()
+             if any(tag != PROJECT["version"] for tag in tags)}
+    assert not stale, f"pyproject is {PROJECT['version']}, but these pin another: {stale}"
+
+
+def test_the_action_example_and_the_site_label_follow_the_version_being_shipped():
+    """`action.yml` documents its `version` input with an example release, and
+    every page of the site carries a `<major.minor> (current)` selector label."""
+    version = PROJECT["version"]
+    example = re.search(r"e\.g\. (\d+\.\d+\.\d+)", (ROOT / "action.yml").read_text())
+    assert example and example.group(1) == version, "action.yml's version example is stale"
+    label = f"{'.'.join(version.split('.')[:2])} (current)"
+    pages = sorted((ROOT / "docs" / "v1").glob("*.html"))
+    assert pages
+    stale = [page.name for page in pages if f">{label}</option>" not in page.read_text()]
+    assert not stale, f"the site label should read {label!r}: {stale}"

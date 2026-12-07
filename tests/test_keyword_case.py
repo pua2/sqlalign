@@ -191,3 +191,16 @@ def test_an_unquoted_keyword_named_column_is_still_protected():
     result = format_sql("SELECT filter FROM t;", "postgres", LOWER)
     assert not result.declines
     assert "filter" in result.text
+
+
+@pytest.mark.parametrize("case", ["lower", "upper"])
+@pytest.mark.parametrize("sql", [
+    "select @Date, v from t where Name = 1;",
+    "select @Mode from t where @Level = Name;",
+])
+def test_a_t_sql_variable_keeps_its_spelling_under_either_case(sql, case):
+    result = format_sql(sql + "\n", "tsql", Style(keyword_case=case))
+    assert result.outcomes == ("formatted",), result.warnings
+    for word in ("@Date", "@Mode", "@Level"):
+        if word in sql:
+            assert word in result.text

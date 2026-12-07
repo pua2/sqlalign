@@ -39,9 +39,7 @@ def declines(sql, dialect="postgres"):
 
 def test_single_row_stays_inline():
     assert fmt("insert into t (a, b) values (1, 2);") == (
-        "INSERT INTO t\n"
-        "(  a\n"
-        " , b)\n"
+        "INSERT INTO t (a, b)\n"
         "VALUES (1, 2);"
     )
 
@@ -50,9 +48,7 @@ def test_multiple_rows_stack_with_leading_commas():
     """`VALUES ` is the same width as `SELECT `, so the commas land in the house
     column with no special case."""
     assert fmt("insert into t (a, b) values (1, 'a'), (2, 'b'), (3, 'c');") == (
-        "INSERT INTO t\n"
-        "(  a\n"
-        " , b)\n"
+        "INSERT INTO t (a, b)\n"
         "VALUES (1, 'a')\n"
         "     , (2, 'b')\n"
         "     , (3, 'c');"
@@ -71,8 +67,7 @@ def test_values_honours_comma_position():
 def test_insert_select_still_works():
     """The path that already worked must not regress."""
     assert fmt("insert into t (a) select a from u;") == (
-        "INSERT INTO t\n"
-        "(  a)\n"
+        "INSERT INTO t (a)\n"
         "SELECT a\n"
         "FROM u;"
     )

@@ -89,9 +89,11 @@ def test_the_knob_only_adds_as_tokens():
 
 
 def test_column_aliases_are_unaffected():
-    """The knob is scoped to TABLE aliases; a column alias prints AS either way."""
+    """The knob is scoped to TABLE aliases; a column alias keeps the form it was
+    written with, whatever the setting (#255)."""
     for style in (None, AS):
-        assert "x AS foo" in fmt("select x foo from t;", style)
+        assert "x foo" in fmt("select x foo from t;", style)
+        assert "x AS foo" in fmt("select x as foo from t;", style)
 
 
 def test_composes_with_align_off():
