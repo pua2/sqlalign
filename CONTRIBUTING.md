@@ -3,6 +3,8 @@
 Thanks for looking. This file covers the three things about this repository that
 are not obvious from the code, and that will otherwise cost you an afternoon.
 
+To report a bug or ask for a style, use the [issue forms](https://github.com/pua2/sqlalign/issues/new/choose); this file is for changing the code.
+
 ## Setup
 
 ```sh

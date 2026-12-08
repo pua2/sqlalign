@@ -453,6 +453,13 @@ building into a new directory and adding it to `VERSIONS` in the generator.
 Nothing in a built page points outside its own version, so an old one keeps
 working untouched.
 
+## Reporting a problem
+
+[Open an issue](https://github.com/pua2/sqlalign/issues/new/choose). The form asks for
+your sqlalign and sqlglot versions, the dialect, the command and the smallest SQL
+that shows the problem. Issues are public, so replace your company's table and
+column names with generic ones before you paste.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). In short: `uv sync`, then `uv run pytest

@@ -25,7 +25,7 @@ expected decline from a bug:
 | Warning | What it means | What to do |
 |---|---|---|
 | `line N: parse error near 'token', passed through: …` | sqlglot could not parse it, and failed at that line and token. Usually a genuine syntax error, sometimes vendor syntax the parser does not know. Under the default dialect it may say `which looks like T-SQL: try --dialect tsql` | Fix the SQL, pass the right `--dialect`, or leave it: it is safe either way |
-| `line N: unsupported construct (…), passed through: …` | It parsed, but no layout handler models it. `unparsed procedure`, `unparsed function` and `unparsed statement` mean sqlglot could not parse a `CREATE` at all | Nothing to do. File an issue if it is common in your codebase |
+| `line N: unsupported construct (…), passed through: …` | It parsed, but no layout handler models it. `unparsed procedure`, `unparsed function` and `unparsed statement` mean sqlglot could not parse a `CREATE` at all | Nothing to do. [File an issue](https://github.com/pua2/sqlalign/issues/new/choose) if it is common in your codebase |
 | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …` | The output would not AST-compare equal to the input. The safety net caught a sqlalign bug before it reached your file | Your file is intact. Please report it |
 | `line N: templating not maskable, passed through: …` | A template expression in that statement could not be given a placeholder (see below) | Accept the passthrough |
 | `internal formatter error, passed through (please report): …` | A bug in sqlalign. Your file is still intact | Please report it |

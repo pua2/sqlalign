@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: FAQ
+    url: https://sqlalign.lumaru.app/v1/faq.html
+    about: Warnings, declined statements, CRLF files, and why a statement was left as written.
+  - name: Documentation
+    url: https://sqlalign.lumaru.app/
+    about: Settings, presets, dialects and the CLI.

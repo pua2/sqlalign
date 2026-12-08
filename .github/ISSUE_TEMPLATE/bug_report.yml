@@ -1,0 +1,104 @@
+name: Problem report
+description: Wrong output, a statement left untouched, a crash, or a slow run.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A report with the smallest SQL that shows the problem usually gets fixed in the next release.
+
+        **Issues are public.** Before you paste SQL, replace your company's table, column and schema names with generic ones (`orders`, `customer_id`, `t1`). Keep the structure that triggers the problem.
+
+        Before filing, please check the [FAQ](https://sqlalign.lumaru.app/v1/faq.html) and try the latest release: `pip install --upgrade sqlalign`.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - The output means something different from the input
+        - The layout is wrong or does not match the documented style
+        - A statement was passed through untouched (declined) with a warning
+        - Crash, error message or exit code
+        - Too slow
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: sqlalign version
+      description: Output of `sqlalign --version`.
+      placeholder: sqlalign 1.7.0
+    validations:
+      required: true
+  - type: input
+    id: sqlglot
+    attributes:
+      label: sqlglot version
+      description: Output of `python -c "import sqlglot; print(sqlglot.__version__)"`.
+      placeholder: "30.14.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: dialect
+    attributes:
+      label: Dialect
+      options:
+        - postgres (the default)
+        - redshift
+        - snowflake
+        - databricks
+        - tsql
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran.
+      placeholder: sqlalign --dialect tsql --diff query.sql
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Input SQL
+      description: The smallest SQL that shows the problem, with generic names.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What sqlalign printed
+      description: The output, plus any warnings or errors it wrote to stderr.
+      render: sql
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: The output you wanted, or a sentence on what should happen. Optional for a crash or a decline.
+      render: sql
+  - type: textarea
+    id: config
+    attributes:
+      label: Settings
+      description: Output of `sqlalign --show-config` run in the same directory. Leave empty if you use no config file or flags beyond the command above.
+      render: toml
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: How common the construct is in your code, the tool that generated the SQL (SSMS, dbt, an ORM), or other context.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I replaced company-specific names in the SQL with generic ones.
+          required: true
+        - label: I reproduced this on the latest release.
+          required: false
