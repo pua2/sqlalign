@@ -196,8 +196,8 @@ Nothing here is hand-written &quot;expected&quot; SQL.</p>
 separator leading, and pads repeated elements into vertical columns. It does not
 change what your SQL means, and it does not lint.</p>
 <h2 id="two-rules-generate-most-of-the-layout">Two rules generate most of the layout<a class="anchor" href="#two-rules-generate-most-of-the-layout" aria-label="Link to this section">#</a></h2>
-<p><strong>One element per line, separator first.</strong> In any stacked list — select items,
-<code>GROUP BY</code> columns, <code>SET</code> assignments, <code>CREATE TABLE</code> columns — each item gets its
+<p><strong>One element per line, separator first.</strong> In any stacked list: select items,
+<code>GROUP BY</code> columns, <code>SET</code> assignments, <code>CREATE TABLE</code> columns, each item gets its
 own line, opened by the comma rather than closed by it. In a clause, the first
 item rides the clause keyword's line.</p>
 <p><strong>Repeated elements pad into a column.</strong> Table aliases, <code>AS</code> aliases, <code>ON</code>
@@ -301,7 +301,7 @@ a chain the generator spells differently from <code>operand operator operand</co
 dialect that rewrites <code>||</code> as <code>CONCAT</code>).</p>
 <h3 id="group-by-order-by-limit">GROUP BY, ORDER BY, LIMIT<a class="anchor" href="#group-by-order-by-limit" aria-label="Link to this section">#</a></h3>
 <p><code>GROUP BY</code> and <code>ORDER BY</code> use the same stacking rule as the select list, with two
-exceptions. A <strong>single item stays inline</strong> — <code>ORDER BY revenue DESC</code> above. So do
+exceptions. A <strong>single item stays inline</strong>: <code>ORDER BY revenue DESC</code> above. So do
 <strong>positional references</strong>, however many: <code>GROUP BY 1, 2</code> stays on one line (see the
 CTE example further down). Two or more named columns stack. <code>LIMIT</code> gets its own
 line.</p>
@@ -347,7 +347,7 @@ ORDER BY 1
 LIMIT 10;
 </code></pre>
 <h2 id="the-from-block">The FROM block<a class="anchor" href="#the-from-block" aria-label="Link to this section">#</a></h2>
-<p>Table aliases align into one column that spans the whole <code>FROM</code> block — the base
+<p>Table aliases align into one column that spans the whole <code>FROM</code> block: the base
 table and every join together, not each join on its own. Table aliases render
 implicitly, so <code>FROM orders AS o</code> comes back as <code>FROM orders o</code>.</p>
 <pre><code class="language-sql">select cust.customer_id, cust.email, ord.order_id, ord.total, line_items.product_id, line_items.quantity, addr.city from customers cust inner join orders ord on ord.customer_id = cust.customer_id left join order_line_items line_items on line_items.order_id = ord.order_id left join shipping_addresses addr on addr.order_id = ord.order_id and addr.address_type = 'shipping' where ord.order_date &gt;= '2026-07-01' and cust.segment = 'enterprise';
@@ -380,17 +380,17 @@ LEFT JOIN shipping_addresses addr       ON addr.order_id       = ord.order_id
 </code></pre>
 <p>Three columns run the full height of the block: the aliases, the <code>ON</code> keyword, and
 the <code>=</code> operators. The join conditions therefore read as a two-column table of left
-operand and right operand — across every join at once, not per join. (Table names
+operand and right operand, across every join at once and not per join. (Table names
 are not a column; they start wherever their join keyword ends.)</p>
 <p>An extra condition drops to its own line and its <code>AND</code> right-aligns to end where
 <code>ON</code> ends, so <code>ON</code> and <code>AND</code> read as one stack of connectives.</p>
-<p>Aligning aliases is not unusual — sqlfluff aligns alias expressions too. Carrying
+<p>Aligning aliases is not unusual: sqlfluff aligns alias expressions too. Carrying
 one <code>ON</code>/<code>AND</code> column across an entire <code>FROM</code> block is the unusual part: the other
 formatters surveyed in the README break the line instead of padding it. If you
 want it gone, <code>--align-targets</code> drops <code>join_conditions</code> and keeps the rest.</p>
 <h2 id="where-and-having">WHERE and HAVING<a class="anchor" href="#where-and-having" aria-label="Link to this section">#</a></h2>
 <p>The first condition rides the keyword's line. Later conditions get their own
-lines, and their <code>AND</code>/<code>OR</code> right-aligns to <strong>end where the keyword ends</strong> —
+lines, and their <code>AND</code>/<code>OR</code> right-aligns to <strong>end where the keyword ends</strong>:
 column 5 for <code>WHERE</code>, column 6 for <code>HAVING</code>. That is why <code>AND</code> is indented two
 under <code>WHERE</code> and three under <code>HAVING</code>.</p>
 <p>Within the clause, comparison operators right-align:</p>
@@ -456,7 +456,7 @@ under <code>CASE</code>.</p>
 <p><strong>Long form</strong> puts <code>THEN</code> on its own line, indented two past its <code>WHEN</code>. You get
 it when a <code>WHEN</code> condition is a compound boolean (<code>AND</code>/<code>OR</code>), or when a
 <code>WHEN … THEN …</code> row would not fit the width limit.</p>
-<p>Both forms in one query — the second <code>CASE</code> goes long because its second <code>WHEN</code>
+<p>Both forms in one query: the second <code>CASE</code> goes long because its second <code>WHEN</code>
 is compound, even though every row would have fit:</p>
 <pre><code class="language-sql">select order_id, total, case when total &gt;= 1000 then 'large' when total &gt;= 100 then 'medium' when total &gt; 0 then 'small' else 'invalid' end as order_size, case when status = 'complete' then 1 when status = 'pending' and not is_archived then 2 else 99 end as status_rank from orders;
 </code></pre>
@@ -477,7 +477,7 @@ is compound, even though every row would have fit:</p>
 FROM orders;
 </code></pre>
 <p><code>CASE</code> is never left alone on a line: the first <code>WHEN</code> always stays with it.</p>
-<p>Here is the width trigger on its own — no compound condition, just a result string
+<p>Here is the width trigger on its own: no compound condition, just a result string
 too long for the line:</p>
 <pre><code class="language-sql">select order_id, case when total &gt;= 1000 then 'a really quite long result string that pushes this row over the configured width limit' when total &gt; 0 then 'small' else 'none' end as bucket from orders;
 </code></pre>
@@ -491,7 +491,7 @@ too long for the line:</p>
 FROM orders;
 </code></pre>
 <h2 id="window-functions">Window functions<a class="anchor" href="#window-functions" aria-label="Link to this section">#</a></h2>
-<p><code>OVER</code> takes a space before its paren — it is a keyword, not a function name. A
+<p><code>OVER</code> takes a space before its paren, because it is a keyword, not a function name. A
 window that fits stays on one line. One that does not breaks at window sub-clause
 boundaries, with continuation lines aligned under <code>PARTITION</code>. The <code>AS</code> alias
 still joins the select list's alias column, measured against the last line:</p>
@@ -590,7 +590,7 @@ WHERE u.id IN (SELECT user_id
                WHERE plan = 'premium');
 </code></pre>
 <p>A derived table is deliberately excluded from the <code>FROM</code> block's alias and <code>ON</code>
-columns — its alias sits on the closing-paren line, anchored to the subquery.</p>
+columns: its alias sits on the closing-paren line, anchored to the subquery.</p>
 <p>An inline <code>VALUES</code> list, in <code>FROM</code> or as a join source, is laid out the same way
 with one row per line and the same leading commas <code>INSERT ... VALUES</code> uses. The
 alias follows <code>table_alias_style</code>; a list of one row stays on one line:</p>
@@ -641,10 +641,10 @@ multi-line</strong>, and leaves adjacency alone otherwise. <code>--blank-lines-b
 forces a fixed count instead.</p>
 <h2 id="merge">MERGE<a class="anchor" href="#merge" aria-label="Link to this section">#</a></h2>
 <p><code>MERGE INTO</code>, <code>USING</code> and every <code>WHEN</code> branch start a line at column 1, and a
-branch's <code>THEN</code> stays on its <code>WHEN</code> line. The branch's action — <code>SET</code>, the
-column list, <code>VALUES</code> — is indented two under it. The <code>ON</code> block uses
-<code>WHERE</code>-clause geometry — <code>ON</code> and <code>AND</code> right-aligned to end at column 5, with
-the operators padded — <code>SET</code> behaves exactly like an <code>UPDATE</code>, and the <code>INSERT</code>
+branch's <code>THEN</code> stays on its <code>WHEN</code> line. The branch's action (<code>SET</code>, the
+column list, <code>VALUES</code>) is indented two under it. The <code>ON</code> block uses
+<code>WHERE</code>-clause geometry: <code>ON</code> and <code>AND</code> right-aligned to end at column 5, with
+the operators padded. <code>SET</code> behaves exactly like an <code>UPDATE</code>, and the <code>INSERT</code>
 column list and <code>VALUES</code> tuple stay on one line while they fit, like an
 <code>INSERT</code>'s. Aliases follow <code>table_alias_style</code>, as in a <code>SELECT</code>:</p>
 <pre><code class="language-sql">merge into daily_revenue tgt using staging_daily_revenue src on tgt.report_date = src.report_date and tgt.channel = src.channel when matched then update set revenue = src.revenue, order_count = src.order_count, updated_at = current_timestamp when not matched then insert (report_date, channel, revenue, order_count) values (src.report_date, src.channel, src.revenue, src.order_count);
@@ -680,7 +680,7 @@ is the last list item.</p>
 after the comma.</p>
 <p>On Redshift, constraints align <strong>per kind</strong> rather than sharing one column, and
 table attributes follow the closing paren, one clause per line. <code>ENCODE</code> values
-are identifiers, so they come through exactly as you wrote them — <code>az64</code> stays
+are identifiers, so they come through exactly as you wrote them: <code>az64</code> stays
 lowercase, <code>AZ64</code> stays uppercase:</p>
 <pre><code class="language-sql">create table fact_orders (order_id bigint not null, customer_id bigint not null encode az64, order_date date not null encode az64, total numeric(12, 2) encode az64, channel varchar(32) encode lzo) diststyle key distkey (customer_id) compound sortkey (order_date, customer_id);
 </code></pre>
@@ -748,7 +748,7 @@ END;
 $$;
 </code></pre>
 <p>The <code>WHERE</code> clause inside the body is aligned by the same rules as one at the top
-level. A larger body shows the full treatment — <code>DELETE</code>, an <code>INSERT</code> with its
+level. A larger body shows the full treatment: <code>DELETE</code>, an <code>INSERT</code> with its
 column list, <code>GET DIAGNOSTICS</code>, and an <code>IF</code>/<code>THEN</code>/<code>ELSE</code> block:</p>
 <pre><code class="language-sql">create procedure refresh_daily_revenue(target_date date) language plpgsql as $$ declare row_count int; begin delete from daily_revenue where report_date = target_date; insert into daily_revenue (report_date, channel, revenue, order_count) select order_date, channel, sum(total), count(*) from orders where order_date = target_date group by order_date, channel; get diagnostics row_count = row_count; if row_count = 0 then raise warning 'no orders found for %', target_date; else raise notice 'loaded % rows', row_count; end if; end; $$;
 </code></pre>
@@ -790,17 +790,29 @@ and Redshift docs both use the unquoted one.</p>
 <code>CREATE FUNCTION</code>/<code>CREATE PROCEDURE</code> statement is left byte-identical, header
 included, while other statements in the same file still format.</p>
 <h2 id="stability">Stability<a class="anchor" href="#stability" aria-label="Link to this section">#</a></h2>
-<p><strong>The style does not change in a patch release.</strong> If you pin <code>sqlalign~=1.1</code>,
-every file it formats today it formats identically tomorrow, and a patch upgrade
-cannot land a reformatting commit in your repository.</p>
-<p>That is not a promise so much as a property. <code>samples/queries.sql</code> and
-<code>tests/fixtures/expected/</code> are hand-formatted and compared <strong>byte for byte</strong>, and
-they run as their own CI job. A change to the layout — even one nobody intended —
-turns that job red before it can reach a release. The goldens are the
-specification; the code is what has to agree with them.</p>
-<p>When the style does change, it changes in a <strong>minor</strong> release, the changelog says
-which construct moved and why, and the goldens change in their own commit with
-the reason. A style change that arrives without those three things is a bug.</p>
+<p><strong>A patch release never changes output.</strong> Pin <code>sqlalign~=1.7.0</code> and every file
+formats identically after any 1.7.x upgrade, so a patch upgrade cannot land a
+reformatting commit in your repository.</p>
+<p><strong>A minor release changes output only in two named ways</strong>, each listed under
+&quot;Output changes&quot; in <a href="../../CHANGELOG.md">CHANGELOG.md</a>:</p>
+<ul>
+<li>a statement that used to be declined (passed through untouched) now formats;</li>
+<li>output that broke the documented style or a guarantee is fixed.</li>
+</ul>
+<p><strong>A new layout decision waits for the year's style release.</strong> A change to how a
+construct that already formats correctly is laid out lands only in the first
+minor release of a calendar year. Before that it ships behind an opt-in
+<code>--preview</code> flag (<code>preview = true</code> in <code>.sqlalign.toml</code>), so you can try it first.
+The flag arrives with the first change that needs it. Today there is nothing
+behind it, so it does not exist yet.</p>
+<p><strong>If <code>--check</code> gates CI,</strong> pin the minor version (<code>sqlalign~=1.7.0</code>) and upgrade
+it in its own commit, after running <code>sqlalign --diff .</code> to see what would move.</p>
+<p>The patch guarantee is a property of the test suite, not only a promise.
+<code>samples/queries.sql</code> and <code>tests/fixtures/expected/</code> are hand-formatted and
+compared <strong>byte for byte</strong>, and they run as their own CI job. A change to the
+layout, even one nobody intended, turns that job red before it can reach a
+release. The goldens are the specification; the code is what has to agree with
+them.</p>
 <p>There is deliberately no <code>style_version</code> key to pin. A version selector is worth
 having the day there are two styles to select between and not before: today it
 would be a setting with one value, a second code path with nothing in it, and a
@@ -922,7 +934,7 @@ a preset. <code>sqlalign --show-config file.sql</code> prints what is actually i
 outputs directly:</p>
 <pre><code class="language-sql">select cust.email, ord.total, ord.order_date from customers cust join orders ord on ord.customer_id = cust.customer_id left join shipping_addresses addr on addr.order_id = ord.order_id and addr.address_type = 'shipping' where ord.order_date &gt;= '2026-07-01' and cust.segment = 'enterprise';
 </code></pre>
-<p>The default output — the baseline for every comparison that follows:</p>
+<p>The default output, which is the baseline for every comparison that follows:</p>
 <pre><code class="language-sql">SELECT cust.email
      , ord.total
      , ord.order_date
@@ -933,7 +945,7 @@ LEFT JOIN shipping_addresses addr ON addr.order_id     = ord.order_id
 WHERE ord.order_date &gt;= '2026-07-01'
   AND cust.segment    = 'enterprise';
 </code></pre>
-<h3 id="align-turn-the-padding-off">align — turn the padding off<a class="anchor" href="#align-turn-the-padding-off" aria-label="Link to this section">#</a></h3>
+<h3 id="align-turn-the-padding-off">align: turn the padding off<a class="anchor" href="#align-turn-the-padding-off" aria-label="Link to this section">#</a></h3>
 <p><code>--no-align</code> (or <code>align = false</code>) keeps sqlalign's line structure and emits one
 space between tokens instead of padding into columns. This is what most published
 SQL style guides ask for.</p>
@@ -951,7 +963,7 @@ WHERE ord.order_date &gt;= '2026-07-01'
 </code></pre>
 <p>Same lines, same breaks, no padding. Note that the trailing <code>AND</code> condition, which
 had been right-aligned under <code>ON</code>, falls back to a two-space indent.</p>
-<h3 id="align-targets-keep-some-columns-drop-others">align_targets — keep some columns, drop others<a class="anchor" href="#align-targets-keep-some-columns-drop-others" aria-label="Link to this section">#</a></h3>
+<h3 id="align-targets-keep-some-columns-drop-others">align_targets: keep some columns, drop others<a class="anchor" href="#align-targets-keep-some-columns-drop-others" aria-label="Link to this section">#</a></h3>
 <p><code>--align-targets</code> takes a comma-separated list. Anything you leave out collapses
 to a single space; <code>--no-align</code> is the shorthand for leaving them all out. An
 unrecognised name is an error, not a silent no-op.</p>
@@ -997,7 +1009,7 @@ unrecognised name is an error, not a silent no-op.</p>
 </tr>
 <tr>
 <td><code>table_names</code></td>
-<td>table names padded to a shared column — opt-in, not in the default set</td>
+<td>table names padded to a shared column (opt-in, not in the default set)</td>
 </tr>
 </tbody>
 </table>
@@ -1035,7 +1047,7 @@ GROUP BY o.order_id;
 </code></pre>
 <p>The <code>WHERE</code> operators still line up; the <code>AS</code>, alias and <code>THEN</code> columns are gone.
 That same query with everything <strong>except</strong> <code>case_results</code> shows how narrow a
-single target's effect is — only the <code>THEN</code> column disappears:</p>
+single target's effect is: only the <code>THEN</code> column disappears:</p>
 <pre><code class="language-sh">sqlalign --align-targets aliases,operators,join_conditions,column_types,column_constraints wide.sql
 </code></pre>
 <pre><code class="language-sql">SELECT o.order_id
@@ -1077,7 +1089,7 @@ constraint column does not:</p>
   , PRIMARY KEY (report_date, channel)
 );
 </code></pre>
-<h3 id="comma-position-trailing-commas">comma_position — trailing commas<a class="anchor" href="#comma-position-trailing-commas" aria-label="Link to this section">#</a></h3>
+<h3 id="comma-position-trailing-commas">comma_position: trailing commas<a class="anchor" href="#comma-position-trailing-commas" aria-label="Link to this section">#</a></h3>
 <p><code>--comma-position trailing</code> moves every separator comma to the end of the
 preceding line. The item column does not move, and no other alignment changes:
 only the comma travels.</p>
@@ -1093,7 +1105,7 @@ LEFT JOIN shipping_addresses addr ON addr.order_id     = ord.order_id
 WHERE ord.order_date &gt;= '2026-07-01'
   AND cust.segment    = 'enterprise';
 </code></pre>
-<h3 id="boolean-operator-position-trailing-and-or">boolean_operator_position — trailing AND/OR<a class="anchor" href="#boolean-operator-position-trailing-and-or" aria-label="Link to this section">#</a></h3>
+<h3 id="boolean-operator-position-trailing-and-or">boolean_operator_position: trailing AND/OR<a class="anchor" href="#boolean-operator-position-trailing-and-or" aria-label="Link to this section">#</a></h3>
 <p><code>--boolean-operator-position trailing</code> moves <code>AND</code>/<code>OR</code> to the end of the line
 they follow. Conditions then start under the first condition rather than being
 pushed right by the connective.</p>
@@ -1111,7 +1123,7 @@ WHERE ord.order_date &gt;= '2026-07-01' AND
 </code></pre>
 <p>This setting and <code>comma_position</code> are independent, but the <code>trailing</code> preset sets
 both at once.</p>
-<h3 id="on-placement-drop-on-below-the-table">on_placement — drop ON below the table<a class="anchor" href="#on-placement-drop-on-below-the-table" aria-label="Link to this section">#</a></h3>
+<h3 id="on-placement-drop-on-below-the-table">on_placement: drop ON below the table<a class="anchor" href="#on-placement-drop-on-below-the-table" aria-label="Link to this section">#</a></h3>
 <p><code>--on-placement own_line</code> moves each join's <code>ON</code> off the table line and onto its
 own, right-aligned to end at column 5 like a <code>WHERE</code>. The alias column stays, and
 the conditions now stack down the left margin instead of hanging off the right.</p>
@@ -1130,7 +1142,7 @@ WHERE ord.order_date &gt;= '2026-07-01'
   AND cust.segment    = 'enterprise';
 </code></pre>
 <p>The condition operators still align across the whole block.</p>
-<h3 id="keyword-case-lowercase-keywords">keyword_case — lowercase keywords<a class="anchor" href="#keyword-case-lowercase-keywords" aria-label="Link to this section">#</a></h3>
+<h3 id="keyword-case-lowercase-keywords">keyword_case: lowercase keywords<a class="anchor" href="#keyword-case-lowercase-keywords" aria-label="Link to this section">#</a></h3>
 <p><code>--keyword-case lower</code> lowercases keywords, built-in function names and type names. No
 setting recases identifiers, aliases or string literals.</p>
 <pre><code class="language-sh">sqlalign --keyword-case lower query.sql
@@ -1145,7 +1157,7 @@ left join shipping_addresses addr on addr.order_id     = ord.order_id
 where ord.order_date &gt;= '2026-07-01'
   and cust.segment    = 'enterprise';
 </code></pre>
-<p>Type names go with them — and so do the dialect's built-in function names, so
+<p>Type names go with them, and so do the dialect's built-in function names, so
 <code>SUM(o.total)</code> renders as <code>sum(o.total)</code> and <code>COUNT(*)</code> as <code>count(*)</code>. A function
 you wrote is an identifier and keeps its spelling in either setting, as does any
 schema-qualified call (<code>dbo.udf_GetTotal(o.id)</code>): on a case-sensitive collation
@@ -1174,7 +1186,7 @@ a built-in if sqlglot or the vendor's function reference knows it:</p>
 <tbody>
 <tr>
 <td><code>house</code></td>
-<td>nothing — the default style on this page</td>
+<td>nothing set, so the default style on this page applies</td>
 </tr>
 <tr>
 <td><code>compact</code></td>
@@ -1204,7 +1216,7 @@ where ord.order_date &gt;= '2026-07-01'
   and cust.segment = 'enterprise';
 </code></pre>
 <p>Precedence runs built-in defaults, then preset, then config file, then
-command-line flags — so a flag always wins.</p>
+command-line flags, so a flag always wins.</p>
 <h3 id="settings-sqlalign-has-to-choose-for-you">Settings sqlalign has to choose for you<a class="anchor" href="#settings-sqlalign-has-to-choose-for-you" aria-label="Link to this section">#</a></h3>
 <p><code>--neq-style {!=,&lt;&gt;,preserve}</code> and <code>--table-alias-style {bare,as}</code> exist because
 sqlglot's parser collapses each of those pairs to a single node, erasing which
@@ -1215,7 +1227,7 @@ but sqlalign puts back the spelling the statement used.
 <code>--decimal-style {preserve,NUMERIC,DECIMAL}</code> is there to make <code>decimal</code>/<code>numeric</code>
 uniform if you want it; the default keeps yours.</p>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#two-rules-generate-most-of-the-layout">Two rules generate most of the layout</a><a class="lvl2" href="#the-select-list">The select list</a><a class="lvl3" href="#long-chains">Long chains</a><a class="lvl3" href="#group-by-order-by-limit">GROUP BY, ORDER BY, LIMIT</a><a class="lvl3" href="#set-operations">Set operations</a><a class="lvl2" href="#the-from-block">The FROM block</a><a class="lvl2" href="#the-on-and-condition-column">The ON/AND condition column</a><a class="lvl2" href="#where-and-having">WHERE and HAVING</a><a class="lvl2" href="#case">CASE</a><a class="lvl2" href="#window-functions">Window functions</a><a class="lvl2" href="#ctes">CTEs</a><a class="lvl3" href="#subqueries">Subqueries</a><a class="lvl2" href="#insert-update-delete">INSERT, UPDATE, DELETE</a><a class="lvl2" href="#merge">MERGE</a><a class="lvl2" href="#create-table">CREATE TABLE</a><a class="lvl2" href="#create-index-and-alter-table">CREATE INDEX and ALTER TABLE</a><a class="lvl2" href="#plpgsql-bodies">plpgsql $$ bodies</a><a class="lvl2" href="#stability">Stability</a><a class="lvl2" href="#what-the-style-deliberately-does-not-do">What the style deliberately does not do</a><a class="lvl2" href="#what-you-can-configure">What you can configure</a><a class="lvl3" href="#align-turn-the-padding-off">align — turn the padding off</a><a class="lvl3" href="#align-targets-keep-some-columns-drop-others">align_targets — keep some columns, drop others</a><a class="lvl3" href="#comma-position-trailing-commas">comma_position — trailing commas</a><a class="lvl3" href="#boolean-operator-position-trailing-and-or">boolean_operator_position — trailing AND/OR</a><a class="lvl3" href="#on-placement-drop-on-below-the-table">on_placement — drop ON below the table</a><a class="lvl3" href="#keyword-case-lowercase-keywords">keyword_case — lowercase keywords</a><a class="lvl3" href="#presets">Presets</a><a class="lvl3" href="#settings-sqlalign-has-to-choose-for-you">Settings sqlalign has to choose for you</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#two-rules-generate-most-of-the-layout">Two rules generate most of the layout</a><a class="lvl2" href="#the-select-list">The select list</a><a class="lvl3" href="#long-chains">Long chains</a><a class="lvl3" href="#group-by-order-by-limit">GROUP BY, ORDER BY, LIMIT</a><a class="lvl3" href="#set-operations">Set operations</a><a class="lvl2" href="#the-from-block">The FROM block</a><a class="lvl2" href="#the-on-and-condition-column">The ON/AND condition column</a><a class="lvl2" href="#where-and-having">WHERE and HAVING</a><a class="lvl2" href="#case">CASE</a><a class="lvl2" href="#window-functions">Window functions</a><a class="lvl2" href="#ctes">CTEs</a><a class="lvl3" href="#subqueries">Subqueries</a><a class="lvl2" href="#insert-update-delete">INSERT, UPDATE, DELETE</a><a class="lvl2" href="#merge">MERGE</a><a class="lvl2" href="#create-table">CREATE TABLE</a><a class="lvl2" href="#create-index-and-alter-table">CREATE INDEX and ALTER TABLE</a><a class="lvl2" href="#plpgsql-bodies">plpgsql $$ bodies</a><a class="lvl2" href="#stability">Stability</a><a class="lvl2" href="#what-the-style-deliberately-does-not-do">What the style deliberately does not do</a><a class="lvl2" href="#what-you-can-configure">What you can configure</a><a class="lvl3" href="#align-turn-the-padding-off">align: turn the padding off</a><a class="lvl3" href="#align-targets-keep-some-columns-drop-others">align_targets: keep some columns, drop others</a><a class="lvl3" href="#comma-position-trailing-commas">comma_position: trailing commas</a><a class="lvl3" href="#boolean-operator-position-trailing-and-or">boolean_operator_position: trailing AND/OR</a><a class="lvl3" href="#on-placement-drop-on-below-the-table">on_placement: drop ON below the table</a><a class="lvl3" href="#keyword-case-lowercase-keywords">keyword_case: lowercase keywords</a><a class="lvl3" href="#presets">Presets</a><a class="lvl3" href="#settings-sqlalign-has-to-choose-for-you">Settings sqlalign has to choose for you</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

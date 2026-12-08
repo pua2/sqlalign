@@ -33,7 +33,7 @@ file it is about to format. At each directory it takes the first of:
 | 1 | `.sqlalign.toml` | keys at the top level |
 | 2 | `pyproject.toml` | keys under a `[tool.sqlalign]` table |
 
-The first directory that has either one wins, and it stops there — settings are
+The first directory that has either one wins, and it stops there: settings are
 **not** merged across levels. A `pyproject.toml` without a `[tool.sqlalign]`
 table is skipped entirely, so a repo that already has a `pyproject.toml` for
 other tools is unaffected until you add the table.
@@ -75,8 +75,8 @@ Settings compose in this order, each layer winning over the one before it:
 built-in defaults  <  preset  <  config file  <  command-line flags
 ```
 
-A **preset only supplies a base**. Any key you set explicitly — in the config
-file or on the command line — layers on top of it, so `preset` plus an override
+A **preset only supplies a base**. Any key you set explicitly (in the config
+file or on the command line) layers on top of it, so `preset` plus an override
 means both, not one or the other:
 
 ```toml
@@ -114,9 +114,9 @@ error (see [Unknown keys](#unknown-keys-are-an-error)).
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `preset` | `"house"` \| `"compact"` \| `"trailing"` \| `"dbt"` | none | Named starting point. Every other key layers on top of it. |
-| `width` | integer | `100` | Target line width for wrapping decisions. A target, not a hard cap — see below. |
+| `width` | integer | `100` | Target line width for wrapping decisions. A target, not a hard cap (see below). |
 | `align` | boolean | `true` | Master alignment switch. `false` emits one space between tokens and keeps the same line structure. |
-| `align_targets` | list of strings | all but `table_names` | Which alignment columns are padded — the nine names in the [CLI reference's target table](cli.md#alignment-targets). Anything omitted collapses to a single space. |
+| `align_targets` | list of strings | all but `table_names` | Which alignment columns are padded: the nine names in the [CLI reference's target table](cli.md#alignment-targets). Anything omitted collapses to a single space. |
 | `comma_position` | `"leading"` \| `"trailing"` | `"leading"` | Where the separator comma sits in a stacked list. |
 | `boolean_operator_position` | `"leading"` \| `"trailing"` | `"leading"` | Where `AND`/`OR` sit when a predicate spans lines. |
 | `on_placement` | `"inline"` \| `"own_line"` | `"inline"` | Whether a JOIN's `ON` rides the table line or drops below it. |
@@ -133,7 +133,7 @@ error (see [Unknown keys](#unknown-keys-are-an-error)).
 | `protect_templating` | boolean | `true` | Mask Jinja/dbt template expressions (`{{ }}`, `{% %}`, `{# #}`) before formatting so a templated model can be formatted at all. |
 | `blank_lines_between_statements` | integer, or unset | unset | Force N blank lines between every pair of statements. Unset means the house rule: one blank line between two multi-line statements, none otherwise. |
 | `dialect` | `"databricks"` \| `"postgres"` \| `"redshift"` \| `"snowflake"` \| `"tsql"` | `postgres` | The engine the SQL will run on. Resolved per file from the config nearest it, so one command can span a Postgres tree and a Redshift one. `--dialect` overrides it. |
-| `exclude` | list of glob strings (a bare string is also accepted) | none | Skip matching files when a directory is expanded. Selects files, not style — see [Excluding files](#excluding-files). |
+| `exclude` | list of glob strings (a bare string is also accepted) | none | Skip matching files when a directory is expanded. Selects files, not style. See [Excluding files](#excluding-files). |
 
 `neq_style` and `table_alias_style` exist because the parser collapses each of
 those pairs to a single node, so a spelling has to be chosen when printing;
@@ -144,8 +144,8 @@ used. `decimal_style` exists to make `decimal`/`numeric` uniform if you want it.
 
 ### Not config keys
 
-`--line-ending` is the only setting with no config key. `--dialect` has one —
-see the `dialect` row above — and the flag overrides it for a one-off run.
+`--line-ending` is the only setting with no config key. `--dialect` has one
+(see the `dialect` row above), and the flag overrides it for a one-off run.
 
 ### `width` is a target, not a limit
 
@@ -181,12 +181,12 @@ team's existing style and override the rest.
 
 | Preset | Sets | For |
 |---|---|---|
-| `house` | nothing — the built-in defaults | Teams adopting sqlalign's columnar style as-is: aligned, leading separators, `ON` inline, uppercase keywords. |
+| `house` | nothing set, so the built-in defaults apply | Teams adopting sqlalign's columnar style as-is: aligned, leading separators, `ON` inline, uppercase keywords. |
 | `compact` | `align = false` | Teams that want sqlalign's line structure without the padding. 9 of 10 published SQL style guides produce unpadded output, so this is the widest-reach starting point. |
 | `trailing` | `comma_position = "trailing"`, `boolean_operator_position = "trailing"` | Teams that want the alignment but write trailing commas (8 of 10 guides) and trailing booleans (7 of 10). |
 | `dbt` | `keyword_case = "lower"`, `comma_position = "trailing"`, `align = false` | dbt and analytics-engineering repos. |
 
-Everything a preset does not set stays at the built-in default — `dbt` leaves
+Everything a preset does not set stays at the built-in default: `dbt` leaves
 `boolean_operator_position` at `leading`, for instance. Run
 `sqlalign --isolated --preset NAME --show-config file.sql` to see the full
 picture for any of them.
@@ -337,7 +337,7 @@ WHERE a = 1
 ```
 
 Use it when one config file is shared with a **newer** sqlalign that knows keys
-your version does not — a mixed-version team, or a rollout in progress. Do not
+your version does not, such as a mixed-version team, or a rollout in progress. Do not
 use it as a default in CI: that gives you the silent no-op the strict behaviour
 exists to prevent. Note that it only relaxes unknown **keys**; a bad *value* is
 still a hard error either way.
@@ -370,7 +370,7 @@ protect_templating = true
 # multi-line statements, none otherwise. Set an integer to force a count.
 ```
 
-The body is valid TOML you can paste straight into a `.sqlalign.toml` — that
+The body is valid TOML you can paste straight into a `.sqlalign.toml`. That
 round trip is a tested guarantee, which is why an unset
 `blank_lines_between_statements` is emitted commented out rather than as
 something with no TOML spelling.
@@ -380,7 +380,7 @@ Three things to know about it:
 - It reports on the **first path** you give it, since config resolution is per
   file. To compare two directories, run it twice.
 - The path does not have to be a file that exists, or a file at all. A directory
-  works, and so does a filename you are about to create — sqlalign only needs a
+  works, and so does a filename you are about to create, since sqlalign only needs a
   location to start the walk from.
 - With `--isolated` it prints `# built-in defaults (no config file found)` even
   when a config file exists nearby. That header means "none was consulted", not
@@ -390,7 +390,7 @@ Three things to know about it:
 
 | Flag | Effect |
 |---|---|
-| `--config PATH` | Use this file instead of discovering one. Any filename works — it does not have to be called `.sqlalign.toml`. A `pyproject.toml` passed this way is still read from its `[tool.sqlalign]` table. |
+| `--config PATH` | Use this file instead of discovering one. Any filename works, and it does not have to be called `.sqlalign.toml`. A `pyproject.toml` passed this way is still read from its `[tool.sqlalign]` table. |
 | `--isolated` | Ignore every config file and start from the built-in defaults. Presets and flags still apply, so `--isolated --preset dbt` is meaningful. |
 
 `--config` pointing at a file that does not exist is an error, not a fallback to
@@ -402,7 +402,7 @@ sqlalign: /tmp/nope.toml: [Errno 2] No such file or directory: '/tmp/nope.toml'
 ```
 
 Reach for `--isolated` when you want to prove what sqlalign does with no local
-influence — reproducing a bug report, or checking whether a config is the reason
+influence: reproducing a bug report, or checking whether a config is the reason
 for a diff you did not expect.
 
 ## Excluding files
@@ -451,7 +451,7 @@ This is the shape most repos end up with: a preset, two or three deliberate
 overrides, and the excludes.
 
 ```toml
-# .sqlalign.toml — committed at the repo root
+# .sqlalign.toml, committed at the repo root
 #
 # Style is `trailing`: sqlalign's columnar alignment, but with the commas and
 # AND/OR at end of line, which is what our existing SQL already does.

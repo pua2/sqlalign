@@ -20,16 +20,37 @@ and **`--lint` reads inside them too, which sqlfluff cannot**: to its parser a
 body is a single string literal, so nothing within one is ever linted.
 
 Its layout is **columnar alignment**: operators, aliases, `AS` clauses, and
-`ON`/`AND` conditions are padded into vertical columns by a fixpoint resolver —
+`ON`/`AND` conditions are padded into vertical columns by a fixpoint resolver:
 alignment is the layout engine itself, not a post-pass over already-printed
 text.
 
+## Before and after
+
+Input (`tests/fixtures/input/13.sql`):
+
 ```sql
+-- #13: multi-character aliases (mixed lengths)
+select cust.customer_id, cust.email, ord.order_id, ord.total, line_items.product_id, line_items.quantity, addr.city from customers cust inner join orders ord on ord.customer_id = cust.customer_id left join order_line_items line_items on line_items.order_id = ord.order_id left join shipping_addresses addr on addr.order_id = ord.order_id and addr.address_type = 'shipping' where ord.order_date >= '2026-07-01' and cust.segment = 'enterprise';
+```
+
+Output:
+
+```sql
+-- #13: multi-character aliases (mixed lengths)
+SELECT cust.customer_id
+     , cust.email
+     , ord.order_id
+     , ord.total
+     , line_items.product_id
+     , line_items.quantity
+     , addr.city
 FROM customers               cust
 INNER JOIN orders            ord        ON ord.customer_id     = cust.customer_id
 LEFT JOIN order_line_items   line_items ON line_items.order_id = ord.order_id
 LEFT JOIN shipping_addresses addr       ON addr.order_id       = ord.order_id
                                        AND addr.address_type   = 'shipping'
+WHERE ord.order_date >= '2026-07-01'
+  AND cust.segment    = 'enterprise';
 ```
 
 ## How it compares
@@ -44,21 +65,21 @@ What is actually distinctive here:
 
 - **The `ON`/`AND` condition column.** Aligning every JOIN's `ON` and `AND`
   conditions into one column spanning the whole `FROM` block (see above) is not
-  something the surveyed tools do — their analogues break the line instead of
+  something the surveyed tools do. Their analogues break the line instead of
   padding it.
 - **Alignment as the engine, not a bolt-on.** sqlalign lays out lines first and
   resolves every alignment column in a second fixpoint pass, so alignment
   composes with wrapping instead of fighting it. For contrast, sql-formatter
-  removed its `tabulateAlias` and `commaPosition` options in v14 — both were
+  removed its `tabulateAlias` and `commaPosition` options in v14, since both were
   post-hoc rewrites over already-printed text.
 - **The semantic guarantee above.** Formatters that also apply lint fixes can
-  rewrite your SQL — running `sqlfluff fix` on a query will happily turn `JOIN`
+  rewrite your SQL. Running `sqlfluff fix` on a query will happily turn `JOIN`
   into `INNER JOIN`, insert `AS`, and reorder your `ON` operands. sqlalign
   structurally cannot: a changed AST means the statement is passed through
   untouched.
 
 sqlalign deliberately does **not** lint. It won't unify your cast styles, force
-aliases, or make `GROUP BY` references consistent — that's sqlfluff's job, and
+aliases, or make `GROUP BY` references consistent. That's sqlfluff's job, and
 the two are designed to run together.
 
 **Want only some of the alignment?** `--align-targets` picks which columns are
@@ -70,7 +91,7 @@ shorthand for none of them.
 | `aliases` | both of the next two |
 | `column_aliases` | `AS x` in a select list |
 | `table_aliases` | the alias in `FROM orders o` |
-| `table_names` | the table after each `FROM`/`JOIN`, padding the keyword out to a shared column — **opt-in**, not part of the house style |
+| `table_names` | the table after each `FROM`/`JOIN`, padding the keyword out to a shared column (**opt-in**, not part of the house style) |
 | `operators` | `=`, `!=`, `<`, `LIKE`, `IS` … in `WHERE`/`ON`/`HAVING`/`CASE` |
 | `join_conditions` | the `ON`/`AND` column across a whole `FROM` block |
 | `case_results` | `THEN` in a short-form `CASE` |
@@ -125,8 +146,8 @@ pip install sqlalign
 
 That puts a `sqlalign` command on your PATH.
 
-If your environment already carries sqlglot — a dbt or SQLMesh project usually
-does — install sqlalign in isolation instead, so the two version ranges cannot
+If your environment already carries sqlglot (a dbt or SQLMesh project usually
+does), install sqlalign in isolation instead, so the two version ranges cannot
 collide:
 
 ```sh
@@ -143,12 +164,12 @@ that rewrites your source files, that is worth checking.
 pip install 'sqlalign[lint]'
 ```
 
-Requires Python ≥ 3.10. Runtime dependency: `sqlglot` (`>=30.14,<31` — the
+Requires Python ≥ 3.10. Runtime dependency: `sqlglot` (`>=30.14,<31`: the
 layout engine reads exact AST shapes, which a test suite asserts by name across
 the range; see `pyproject.toml`), plus `tomli` on 3.10, which later versions ship
 as `tomllib`.
 
-To work on sqlalign itself, install from a clone instead — that adds the dev
+To work on sqlalign itself, install from a clone instead, which adds the dev
 tools (`pytest`, `ruff`, `sqlfluff`):
 
 ```sh
@@ -158,7 +179,7 @@ uv sync
 
 ## Usage
 
-Look before you leap — this is a formatter with an opinion, and the first thing
+Look before you leap: this is a formatter with an opinion, and the first thing
 worth knowing is what it would do to your SQL:
 
 ```sh
@@ -178,35 +199,6 @@ sqlalign --dialect snowflake model.sql
 sqlalign --dialect databricks notebook.sql
 sqlalign --dialect tsql query.sql   # SQL Server: TOP, [brackets]
 sqlalign --width 120 query.sql
-```
-
-### Before → after
-
-Input (`tests/fixtures/input/13.sql`):
-
-```sql
--- #13: multi-character aliases (mixed lengths)
-select cust.customer_id, cust.email, ord.order_id, ord.total, line_items.product_id, line_items.quantity, addr.city from customers cust inner join orders ord on ord.customer_id = cust.customer_id left join order_line_items line_items on line_items.order_id = ord.order_id left join shipping_addresses addr on addr.order_id = ord.order_id and addr.address_type = 'shipping' where ord.order_date >= '2026-07-01' and cust.segment = 'enterprise';
-```
-
-Output:
-
-```sql
--- #13: multi-character aliases (mixed lengths)
-SELECT cust.customer_id
-     , cust.email
-     , ord.order_id
-     , ord.total
-     , line_items.product_id
-     , line_items.quantity
-     , addr.city
-FROM customers               cust
-INNER JOIN orders            ord        ON ord.customer_id     = cust.customer_id
-LEFT JOIN order_line_items   line_items ON line_items.order_id = ord.order_id
-LEFT JOIN shipping_addresses addr       ON addr.order_id       = ord.order_id
-                                       AND addr.address_type   = 'shipping'
-WHERE ord.order_date >= '2026-07-01'
-  AND cust.segment    = 'enterprise';
 ```
 
 ## In a pipeline
@@ -231,7 +223,7 @@ warehouse is one of the five, read on.
 
 Templated SQL isn't valid SQL, so most formatters decline it. sqlalign masks each
 template expression with a **same-width** placeholder, formats normally, then puts
-the original back — so alignment is computed against the real text width:
+the original back, so alignment is computed against the real text width:
 
 ```sql
 SELECT o.id
@@ -250,7 +242,7 @@ statement, never the file. Turn it off with `--no-protect-templating`.
 
 Commit your team's style rather than passing flags every time. sqlalign reads a
 `.sqlalign.toml`, or a `[tool.sqlalign]` table in `pyproject.toml`, discovered by
-walking up from each file being formatted — so a repo can hold one config at its
+walking up from each file being formatted, so a repo can hold one config at its
 root and a subdirectory can override it.
 
 ```toml
@@ -279,23 +271,27 @@ river_gutter              = 6
 
 Start from a **preset** and override what you want. If your team already follows
 a published style guide, start at `compact` or the guide's own preset rather than
-at `house` — the alignment is the house opinion, not a prerequisite:
+at `house`, since the alignment is the house opinion, not a prerequisite:
 
 | Preset | What it is |
 |---|---|
-| `house` | the columnar default — aligned, leading separators, `ON` inline |
-| `compact` | **the one to start from if you follow a published guide** — same line structure, no alignment padding, which is what 9 of 10 of them ask for |
+| `house` | the columnar default: aligned, leading separators, `ON` inline |
+| `compact` | **the one to start from if you follow a published guide**: same line structure, no alignment padding, which is what 9 of 10 of them ask for |
 | `trailing` | keeps the alignment, moves commas and `AND`/`OR` to end of line |
 | `dbt` | lowercase keywords, list stacked under a bare `select` at 4, trailing commas, no padding (one deviation: a CTE body indents 2, not 4) |
-| `river` | [Holywell's guide](https://www.sqlstyle.guide/) — root keywords right-aligned to a 6-column gutter, joins on the far side of it, otherwise unpadded |
-| `gitlab` | [GitLab's published guide](https://handbook.gitlab.com/handbook/enterprise-data/platform/sql-style-guide/) — list stacked at 2, trailing commas, `ON` on its own line, `AS` on table aliases, and column aliases the only thing aligned |
+| `river` | [Holywell's guide](https://www.sqlstyle.guide/): root keywords right-aligned to a 6-column gutter, joins on the far side of it, otherwise unpadded |
+| `gitlab` | [GitLab's published guide](https://handbook.gitlab.com/handbook/enterprise-data/platform/sql-style-guide/): list stacked at 2, trailing commas, `ON` on its own line, `AS` on table aliases, and column aliases the only thing aligned |
 
 One consequence worth knowing before you adopt `house`: **alignment padding means
 a diff is wider than the line you edited.** Rename a column to something longer
 and every row in that block shifts to keep the column, so a one-token change can
 touch twenty lines. That is inherent to columnar alignment rather than a bug in
-this implementation — `compact` and `--no-align` keep the line structure and drop
+this implementation. `compact` and `--no-align` keep the line structure and drop
 the padding, and both make a diff show only what changed.
+
+To review a padded diff, ignore whitespace. Padding changes are whitespace-only,
+so `git diff -w` (or `--ignore-space-change`), and GitHub's "Hide whitespace"
+option in a pull request's Files view, show only the lines that really changed.
 
 ```toml
 preset         = "compact"
@@ -307,7 +303,7 @@ Precedence is **built-in defaults → preset → config file → command-line fl
 paste into a config) and says which file they came from. `--isolated` ignores any
 config; `--config PATH` uses a specific one.
 
-An unknown key is an **error**, not a silent no-op — a typo in a committed config
+An unknown key is an **error**, not a silent no-op: a typo in a committed config
 would otherwise mean a team believes it has a setting it doesn't have.
 `--no-strict-config` downgrades that to a warning.
 
@@ -315,7 +311,7 @@ would otherwise mean a team believes it has a setting it doesn't have.
 
 | Flag | Default | Effect |
 |------|---------|--------|
-| `files …` | — | files or directories (a directory is searched recursively for `*.sql`) |
+| `files …` | none | files or directories (a directory is searched recursively for `*.sql`) |
 | `--exclude GLOB` | none | skip files matching this glob (repeatable; also `exclude` in config) |
 | `--blank-lines-between-statements N` | auto | force N blank lines between every pair of statements |
 | `--check` | off | write nothing; name the files that would change; exit `1` if any would |
@@ -323,7 +319,7 @@ would otherwise mean a team believes it has a setting it doesn't have.
 | `--stdout` | off | write the result to stdout instead of rewriting the file |
 | `--dialect {databricks,postgres,redshift,snowflake,tsql}` | `postgres` | parse/emit dialect |
 | `--width N` | `100` | target line width for wrapping decisions; `0` turns wrapping off |
-| `--no-align` | off | emit one space between tokens instead of padding them into columns — same line structure, no alignment |
+| `--no-align` | off | emit one space between tokens instead of padding them into columns, with the same line structure and no alignment |
 | `--align-targets a,b,…` | all but `table_names` | which alignment columns to keep (see below) |
 | `--line-ending {auto,lf,crlf}` | `auto` | line endings to write; `auto` preserves each file's own |
 | `--comma-position {leading,trailing}` | `leading` | where the separator comma sits in a stacked list |
@@ -342,16 +338,16 @@ would otherwise mean a team believes it has a setting it doesn't have.
 | `--preset {compact,dbt,gitlab,house,river,trailing}` | `house` | named starting point (flags and config keys layer on top) |
 | `--config PATH` | discovered | use a specific config file |
 | `--isolated` | off | ignore any config file |
-| `--print-sqlfluff-config` | — | print a `.sqlfluff` that lets sqlfluff run alongside sqlalign, and exit |
+| `--print-sqlfluff-config` | none | print a `.sqlfluff` that lets sqlfluff run alongside sqlalign, and exit |
 | `--lint` | off | after formatting, run sqlfluff over the result (needs `pip install 'sqlalign[lint]'`) |
-| `--sqlfluff-config PATH` | discovered | point `--lint` at a config outside the repository — one shared ruleset, many checkouts |
+| `--sqlfluff-config PATH` | discovered | point `--lint` at a config outside the repository: one shared ruleset, many checkouts |
 | `--lines START:END` | off | format only statements overlapping these 1-based, inclusive lines; the rest of the file stays byte-identical. Repeatable; one file or `-` |
 | `--body-blank-lines N` | `1` | blank lines between the elements of a `$$` body |
-| `--gui` | — | *(experimental)* open a settings panel with a live preview, and exit |
-| `--report` | off | print a coverage summary: how many statements formatted, and what the rest declined on. Adds output without changing the mode — pair with `--check` to survey without writing |
-| `--max-declines N` | — | exit `3` if more than N statements pass through unformatted (implies `--report`) |
+| `--gui` | none | *(experimental)* open a settings panel with a live preview, and exit |
+| `--report` | off | print a coverage summary: how many statements formatted, and what the rest declined on. Adds output without changing the mode. Pair with `--check` to survey without writing |
+| `--max-declines N` | none | exit `3` if more than N statements pass through unformatted (implies `--report`) |
 | `--show-config` | off | print effective settings as TOML and exit (no file needed: it reads the current directory) |
-| `--init` | — | write a starter `.sqlalign.toml` beside the file and exit |
+| `--init` | none | write a starter `.sqlalign.toml` beside the file and exit |
 | `--no-strict-config` | off | warn on unknown config keys instead of failing |
 
 `--neq-style` and `--table-alias-style` exist because sqlglot's parser collapses
@@ -373,7 +369,7 @@ When several apply the run returns `2`, then `3`, then `1`: a malfunction outran
 
 ## Linting inside `$$` bodies
 
-sqlfluff cannot lint a plpgsql body — to its parser the whole body is one string
+sqlfluff cannot lint a plpgsql body. To its parser the whole body is one string
 literal, so a function full of badly-written SQL passes clean. `--lint` closes
 that: sqlalign already locates those statements in order to format them, so it
 hands them to sqlfluff too, and a finding's line and column are the real ones.
@@ -391,19 +387,19 @@ not cover.
 
 ## Guarantees & scope
 
-- **Byte-for-byte golden fixtures** — 33 hand-formatted samples in
+- **Byte-for-byte golden fixtures**: 33 hand-formatted samples in
   `tests/fixtures/expected/` are the executable specification of the style; the
   suite asserts `format(input) == expected` for every one, plus idempotency
   (`format(expected) == expected`) and AST-equivalence.
-- **sqlfluff lint gate** — every standard-SQL Postgres expected fixture lints
+- **sqlfluff lint gate**: every standard-SQL Postgres expected fixture lints
   clean under `.sqlfluff`. Three rules the house style deliberately conflicts
   with are excluded there, each documented: `ambiguous.column_references` (the
   source GROUP BY reference form is preserved), `aliasing.expression` (aliases
   are not forced), and `convention.casting_style` (`::` vs `CAST(...)` is
   preserved as written). The Redshift and plpgsql fixtures in
-  `samples/queries.sql` are outside the gate (dialect / linter-model limits) —
-  see `tests/test_sqlfluff_gate.py`.
-- **v1 limitations** — constructs the engine does not model (e.g. some `MERGE`
+  `samples/queries.sql` are outside the gate (dialect / linter-model limits). See
+  `tests/test_sqlfluff_gate.py`.
+- **v1 limitations**: constructs the engine does not model (e.g. some `MERGE`
   variants, cursors/`FOR` loops in plpgsql bodies, comments buried inside an
   expression) pass through byte-identical with a warning rather than being
   reformatted. This is by design: correctness over coverage.
@@ -414,7 +410,7 @@ not cover.
 
 ## Adding a new golden sample
 
-The fixtures are the spec — grow them, never weaken them:
+The fixtures are the spec: grow them, never weaken them:
 
 1. Add the **hand-formatted** query to `samples/queries.sql` under a new
    `-- #N: description` header.
@@ -422,7 +418,7 @@ The fixtures are the spec — grow them, never weaken them:
    Add the corresponding messy `tests/fixtures/input/N.sql`.
 3. Run `PYTHONPATH=src pytest -q`. If the new golden fails, either the sample
    exposes a real gap (fix the layout handler) or it's an unmodeled construct
-   (it should pass through — confirm the warning, not a wrong render).
+   (it should pass through; confirm the warning, not a wrong render).
 4. If the new expected output should lint clean, confirm the sqlfluff gate still
    passes (or document a new exclusion in `.sqlfluff` with a comment).
 
@@ -460,19 +456,21 @@ working untouched.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). In short: `uv sync`, then `uv run pytest
--q` and `uv run ruff check .` must both be clean — CI runs the same checks on
+-q` and `uv run ruff check .` must both be clean. CI runs the same checks on
 every pull request. The goldens in `tests/fixtures/expected/` are the
 specification, not snapshots.
 
-**The style does not change in a patch release.** The goldens in
-`tests/fixtures/expected/` are compared byte for byte in their own CI job, so an
-unintended layout change cannot reach a release; an intended one waits for a
-minor version and is named in the changelog. See
-[Stability](docs/guide/style.md).
+**A patch release never changes output**, so `sqlalign~=1.7.0` formats every file
+identically after any 1.7.x upgrade. A minor release changes output only to format
+a statement that used to be declined or to fix output that broke the documented
+style, and the changelog lists each under "Output changes". A new layout decision
+waits for the first minor release of a calendar year and ships first behind an
+opt-in `--preview` flag, which arrives with the first change that needs it. If
+`--check` gates your CI, pin the minor version. See [Stability](docs/guide/style.md).
 
 Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Reference
 
-- **Style reference:** `samples/queries.sql` — the hand-formatted goldens.
+- **Style reference:** `samples/queries.sql`: the hand-formatted goldens.
 - **Lint config:** `.sqlfluff`.

@@ -4,7 +4,7 @@
 sqlalign [OPTIONS] FILE_OR_DIRECTORY...
 ```
 
-Every flag below is the complete set — this page is written against
+Every flag below is the complete set: this page is written against
 `sqlalign --help` and nothing is omitted. New to the tool? Start with
 [Getting started](getting-started.md); this page is for looking things up. For
 committing these settings to a config file rather than typing them, see
@@ -17,7 +17,7 @@ Defaults marked *(house)* are what you get with no config file and no flags.
 | Argument | Default | What it does |
 |---|---|---|
 | `files …` | required | One or more files or directories. A **directory** is searched recursively for `*.sql`, in sorted order so a run is reproducible. At least one path is required, including with `--show-config`. |
-| `-h`, `--help` | — | Print the usage summary and exit. |
+| `-h`, `--help` | none | Print the usage summary and exit. |
 
 A single `-` reads stdin and writes the result to stdout, which is what an
 editor's format-on-save runs through a generic external-formatter setting:
@@ -42,7 +42,7 @@ flags change that.
 | `--stdout` | off | Write the formatted result to stdout instead of rewriting the file. Exit `0`. |
 | `--diff` | off | Write nothing. Print a unified diff of what would change. Exit `1` if anything would. |
 | `--lines START:END` | off | Format only statements overlapping these 1-based, inclusive lines; the rest of the file comes back byte-identical. Repeatable. A bare `--lines 12` is that one line. Applies to a single file or `-`. |
-| `--line-ending {auto,lf,crlf}` | `auto` | Line endings to write. `auto` preserves each file's own — a CRLF file stays CRLF, and an already-formatted CRLF file does not report a spurious diff. |
+| `--line-ending {auto,lf,crlf}` | `auto` | Line endings to write. `auto` preserves each file's own: a CRLF file stays CRLF, and an already-formatted CRLF file does not report a spurious diff. |
 
 **`--check`, `--stdout` and `--diff` are mutually exclusive.** Passing two is an
 argument error, not a silent precedence rule:
@@ -65,7 +65,7 @@ and left unchanged.
 |---|---|---|
 | `--exclude GLOB` | none | Skip files matching this glob **when expanding a directory**. Repeatable. Matched against the path relative to the directory you named (posix separators, `fnmatch` semantics) and against the bare filename. Also settable as `exclude` in a config file. |
 
-A file you name explicitly on the command line is **never** excluded — naming it
+A file you name explicitly on the command line is **never** excluded. Naming it
 is a clearer signal of intent than a pattern in a config file.
 
 Exclusions are resolved per directory argument, before per-file style
@@ -83,7 +83,7 @@ Precedence is **built-in defaults → preset → config file → command-line fl
 | `--config PATH` | discovered | Use this config file instead of discovering one. |
 | `--isolated` | off | Ignore any config file and use the built-in defaults. |
 | `--show-config` | off | Print the effective settings as TOML and exit `0`. Formats nothing. With no file it reports the settings that apply in the current directory. The first line is the config file they came from, or `# built-in defaults (no config file found)`. |
-| `--no-strict-config` | off | Warn on unknown config keys instead of failing. By default an unknown key is a hard **error** (exit `2`) — a typo in a committed config would otherwise mean a team believes it has a setting it does not have. |
+| `--no-strict-config` | off | Warn on unknown config keys instead of failing. By default an unknown key is a hard **error** (exit `2`). A typo in a committed config would otherwise mean a team believes it has a setting it does not have. |
 | `--dialect {databricks,postgres,redshift,snowflake,tsql}` | `postgres` | Dialect to parse and emit. Overrides `dialect` in the config file. |
 
 `--show-config` resolves the config against the **first** path you give it, so
@@ -136,7 +136,7 @@ $ sqlalign --diff --lines 40:58 orders.sql        # review before writing
 ```
 
 **The unit is the statement, not the line.** Half a statement does not parse, so
-a range starting or ending inside one formats that statement entire — which is
+a range starting or ending inside one formats that statement entire, which is
 also what a dragged editor selection means. A range that covers only blank lines
 selects nothing and the file is left alone.
 
@@ -147,14 +147,14 @@ normalised.
 The use this exists for is adopting sqlalign on a repository nobody wants to
 reformat in one commit: format the lines your change touches, leave the rest,
 and the review stays about your change. For an editor filter that hands over
-just the selected text — a visual selection piped through `:!` in vim — use
+just the selected text (a visual selection piped through `:!` in vim), use
 stdin instead: `sqlalign -` formats what it is given and needs no line numbers.
 
 `--line-ending` is the only setting with no config key. Three
 of the four `--no-*` flags map onto the positive keys: `--no-align` is
 `align = false`, `--no-protect-templating` is `protect_templating = false`, and
 `--no-format-bodies` is `format_dollar_bodies = false`. The fourth,
-`--no-strict-config`, is not a style setting at all — it changes how the config
+`--no-strict-config`, is not a style setting at all: it changes how the config
 file itself is read.
 
 ## Style
@@ -164,11 +164,11 @@ file itself is read.
 | `--preset {compact,dbt,gitlab,house,river,trailing}` | none (the `house` defaults) | Named starting point. Sets a **base** that config keys and flags then layer on top of, so `--preset compact --comma-position trailing` means both. Not passing it leaves any `preset` key in your config file in force. |
 | `--width WIDTH` | `100` | Target line width for wrapping decisions. Not a hard cap: a construct anchored deep in an indent gets a floor of `anchor + 60`, plus 5 characters of grace, so alignment is never sacrificed to shave two columns. |
 | `--blank-lines-between-statements N` | unset | Force N blank lines between every pair of statements. Unset is the house rule: exactly one blank line between two **multi-line** statements and none otherwise, so a run of one-line `GRANT`s stays a block. `0` removes them all. |
-| `--no-align` | off *(aligned)* | Emit one space between tokens instead of padding them into columns. Same line structure, no padding — this is what 9 of 10 published SQL style guides call for. |
+| `--no-align` | off *(aligned)* | Emit one space between tokens instead of padding them into columns. Same line structure, no padding. This is what 9 of 10 published SQL style guides call for. |
 | `--align-targets a,b,…` | all but `table_names` | Comma-separated alignment columns to keep. Anything left out collapses to a single space. See the table below. |
-| `--comma-position {leading,trailing}` | `leading` *(house)* | Where the separator comma sits in a stacked list — select items, `GROUP BY`/`ORDER BY` terms, `INSERT` columns, `UPDATE SET` assignments, `CREATE TABLE` columns, window terms. |
-| `--boolean-operator-position {leading,trailing}` | `leading` *(house)* | Where `AND`/`OR` sit when a predicate spans lines. The condition column is identical either way — only the operator moves. |
-| `--on-placement {inline,own_line}` | `inline` *(house)* | Whether a `JOIN`'s `ON` rides the table line or drops below it. **`own_line` retires the FROM-block-wide `ON` column** — there is no longer an `ON` after each alias to align — so `join_conditions` has nothing to act on. |
+| `--comma-position {leading,trailing}` | `leading` *(house)* | Where the separator comma sits in a stacked list: select items, `GROUP BY`/`ORDER BY` terms, `INSERT` columns, `UPDATE SET` assignments, `CREATE TABLE` columns, window terms. |
+| `--boolean-operator-position {leading,trailing}` | `leading` *(house)* | Where `AND`/`OR` sit when a predicate spans lines. The condition column is identical either way, and only the operator moves. |
+| `--on-placement {inline,own_line}` | `inline` *(house)* | Whether a `JOIN`'s `ON` rides the table line or drops below it. **`own_line` retires the FROM-block-wide `ON` column** (there is no longer an `ON` after each alias to align), so `join_conditions` has nothing to act on. |
 | `--keyword-case {upper,lower}` | `upper` *(house)* | Case for keywords, built-in function names and type names. Your own functions, identifiers and string literals are never touched. |
 | `--neq-style {!=,<>,preserve}` | `!=` | Spelling for the not-equal operator: always one of the two, or as each statement wrote it. |
 | `--decimal-style {preserve,NUMERIC,DECIMAL}` | `preserve` | Spelling for the `NUMERIC`/`DECIMAL` type: as written, or always one of the two. |
@@ -185,7 +185,7 @@ makes `decimal`/`numeric` uniform when you ask for it.
 
 | Preset | Sets |
 |---|---|
-| `house` | nothing — the built-in columnar default: aligned, leading separators, `ON` inline, uppercase keywords |
+| `house` | nothing set, so the built-in columnar default: aligned, leading separators, `ON` inline, uppercase keywords |
 | `compact` | `align = false` |
 | `trailing` | `comma_position = "trailing"`, `boolean_operator_position = "trailing"` |
 | `dbt` | `keyword_case = "lower"`, `comma_position = "trailing"`, `align = false` |
@@ -205,7 +205,7 @@ sqlalign indents a CTE body 2.
 | `column_constraints` | `NOT NULL`/`DEFAULT`, and Redshift `ENCODE` |
 | `column_aliases` | the alias column alone, inside a select list |
 | `table_aliases` | the alias column alone, across a `FROM`/`JOIN` block |
-| `table_names` | table names padded to a shared column — opt-in, not in the default set |
+| `table_names` | table names padded to a shared column (opt-in, not in the default set) |
 
 An unknown name is an error, not a silent no-op:
 
@@ -345,7 +345,7 @@ where ord.order_date >= '2026-07-01'
   and cust.segment    = 'enterprise';
 ```
 
-Identifiers and string literals are untouched — the pass is AST-driven.
+Identifiers and string literals are untouched: the pass is AST-driven.
 
 ### Format a dbt model
 

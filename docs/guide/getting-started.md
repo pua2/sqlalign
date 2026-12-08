@@ -4,8 +4,8 @@ This page takes you from nothing installed to sqlalign running over a whole
 repository and gating your CI.
 
 sqlalign formats **presentation only**. Every statement it touches is re-parsed
-and AST-compared against your input; if the output would mean anything different
-— or if the engine does not fully model the construct — that statement is passed
+and AST-compared against your input; if the output would mean anything different,
+or if the engine does not fully model the construct, that statement is passed
 through **byte-identical** with a warning instead. It does not lint, and it will
 not rewrite your SQL for you.
 
@@ -31,7 +31,7 @@ sqlalign --help
 `uv tool install sqlalign` does the same while keeping it out of your project's
 environment.
 
-For development on sqlalign itself, work from a clone instead — this adds the
+For development on sqlalign itself, work from a clone instead, which adds the
 dev tools (`pytest`, `ruff`, `sqlfluff`):
 
 ```sh
@@ -78,7 +78,7 @@ block are each padded into a column. That is the house style; it is a fixpoint
 resolver pass, not a search-and-replace over printed text, so it composes with
 line wrapping instead of fighting it.
 
-Now rewrite the file for real. In-place is the default — no flag:
+Now rewrite the file for real. In-place is the default, with no flag:
 
 ```sh
 sqlalign revenue.sql
@@ -89,7 +89,7 @@ idempotent, and the golden test suite asserts that.
 
 ## Look before you write
 
-Three flags control where the output goes. They are **mutually exclusive** — pass
+Three flags control where the output goes. They are **mutually exclusive**: pass
 at most one.
 
 | Flag | Writes the file? | Prints | Exit code |
@@ -163,7 +163,7 @@ would reformat models/users.sql
 Two things to know:
 
 - Patterns are matched against each file's path **relative to the directory you
-  named**, and also against its bare filename — so `vendor/*` and `*.gen.sql`
+  named**, and also against its bare filename, so `vendor/*` and `*.gen.sql`
   both work above.
 - **A file you name explicitly on the command line is never excluded.** Asking
   for it by name is a clearer signal than a pattern in a config file:
@@ -245,13 +245,13 @@ sqlalign: q.sql: line 1: formatting would change semantics (a sqlalign bug, plea
 
 That one is a **bug report**, not a decline. It means sqlalign rendered the
 statement, read its own output back, and found it no longer meant the same
-thing — so it threw the output away. The construct is not unsupported; the
+thing, so it threw the output away. The construct is not unsupported; the
 renderer is wrong. Two shipped that way and both were found by accident (every
 lowercase user-defined function, and every quoted column alias), so the test
 suite now sweeps for that wording specifically. If you see it, it is worth
 reporting.
 
-**A passthrough is not a failure.** Both of those runs exit `0` — the file is
+**A passthrough is not a failure.** Both of those runs exit `0`: the file is
 valid output, just unformatted.
 
 That is safe but invisible: a CI run stays green with any fraction of a
@@ -283,19 +283,19 @@ when there is something in them:
   under `--no-format-bodies`. These are
   not declines and never count against `--max-declines`.
 
-`--max-declines N` turns that into a gate — exit `3` if more than N statements
+`--max-declines N` turns that into a gate: exit `3` if more than N statements
 were passed through. Start it at whatever your repository reports today and
 ratchet it down; it stops new unformattable SQL arriving unnoticed.
 
 The causes are ranked, so the list doubles as a priority order for what to
-implement next — measured on your SQL rather than guessed at. A
+implement next, measured on your SQL rather than guessed at. A
 `-- sqlalign: skip` counts too, under its own `skipped` kind, so a deliberate
 opt-out is distinguishable from a gap in the tool.
 
 ## Linting inside `$$` bodies
 
 sqlfluff cannot lint a plpgsql body. To its parser the whole body is one string
-literal, so a function full of badly-written SQL passes clean — and in a
+literal, so a function full of badly-written SQL passes clean, and in a
 repository that keeps logic in functions, that is a large blind spot. It is not
 a rule sqlfluff is missing; it is the shape of the parse.
 
@@ -333,7 +333,7 @@ L:   8 | P:   1 | AM04 | Query produces an unknown number of result columns. [am
 L:   8 | P:   8 | RF02 | Unqualified reference '*' found in select with more than one referenced table/view. [references.qualification]
 ```
 
-Line 8 is line 8 of the file. sqlalign lints a *view* of it — the same text with
+Line 8 is line 8 of the file. sqlalign lints a *view* of it: the same text with
 the plpgsql scaffolding replaced by spaces, so every line and column stays where
 it was. Blanking rather than deleting is the point: delete, and every column
 after it shifts, and a finding would point at the wrong place.
@@ -342,14 +342,14 @@ Two things follow from how this works:
 
 - **The body is linted after formatting**, like the rest of the file, so
   whitespace and keyword-case findings inside a body are already fixed by the
-  time sqlfluff sees it. What surfaces is what formatting cannot fix — the
+  time sqlfluff sees it. What surfaces is what formatting cannot fix: the
   semantic rules.
 - **Statements inside an `IF … THEN` branch are not covered.** The layout
   models a single-statement branch, so there is no statement span to lint.
 
 ## Running sqlfluff alongside it
 
-sqlalign and sqlfluff overlap, and left alone they fight — `sqlfluff fix` will
+sqlalign and sqlfluff overlap, and left alone they fight: `sqlfluff fix` will
 undo the alignment on every run:
 
 ```sql
@@ -374,14 +374,14 @@ sqlalign --print-sqlfluff-config > .sqlfluff
 With that in place `sqlfluff fix` leaves sqlalign's output byte-identical.
 
 The generated config does two things. It excludes sqlfluff's whole `layout`
-rule **group** — by group rather than by name, so a sqlfluff upgrade that adds a
+rule **group**, by group rather than by name, so a sqlfluff upgrade that adds a
 layout rule cannot start failing your formatted SQL. And it translates the
 settings where both tools have an opinion (`keyword_case`, `table_alias_style`,
 `neq_style`) into the matching sqlfluff rule config, so the two agree instead of
 contradicting each other.
 
 Every **semantic** rule stays on. Those lint your SQL rather than sqlalign's
-whitespace, and sqlalign preserves the choices they are about — it would be the
+whitespace, and sqlalign preserves the choices they are about, and it would be the
 wrong trade to silence them for a formatting truce.
 
 It reads your effective settings, so run it where your config lives:
@@ -402,14 +402,14 @@ L:   4 | P:   1 | AM05 | Join clauses should be fully qualified. [ambiguous.join
 All Finished!
 ```
 
-sqlfluff stays an **optional** dependency — sqlalign's own guarantee does not
+sqlfluff stays an **optional** dependency: sqlalign's own guarantee does not
 rest on a linter, so neither does its install.
 
 It lints what *would* be written, so `--lint --check` reports on the formatted
 result rather than on whatever is currently on disk. Exit codes are `0` clean,
 `1` findings (or `--check` changes), `2` an error.
 
-A committed `.sqlfluff` wins — your file is a decision someone made, and
+A committed `.sqlfluff` wins: your file is a decision someone made, and
 overriding it silently would be the wrong kind of helpful. The generated
 coexistence config is only the fallback when there is nothing to respect. If
 you write one by hand rather than generating it, expect `AL01` noise: sqlfluff
@@ -426,14 +426,14 @@ sqlalign --lint --sqlfluff-config ~/team/shared.sqlfluff models/
 ```
 
 It wins over anything discovered. One editor action can then format and report
-your team's findings together — in a JetBrains External Tool, that is
+your team's findings together. In a JetBrains External Tool, that is
 `--lint --sqlfluff-config /path/to/shared.sqlfluff "$FilePath$"`.
 
 It is refused without `--lint`, and refused if the path does not exist: taking a
 config nobody reads would leave you believing your rules had run.
 
-**`--lint` reports; it never fixes.** `sqlfluff fix` rewrites SQL — qualifying
-joins, changing cast styles — which is the thing sqlalign does not do, and a
+**`--lint` reports; it never fixes.** `sqlfluff fix` rewrites SQL (qualifying
+joins, changing cast styles), which is the thing sqlalign does not do, and a
 flag that reads like a reporter is a poor place to hide a rewriter. Run it
 yourself as a second step if you want it; the generated `.sqlfluff` excludes the
 whole `layout` group, so `sqlfluff fix` will not undo the alignment.
@@ -446,7 +446,7 @@ whole `layout` group, so `sqlfluff fix` will not undo the alignment.
 > the supported surface.
 
 Eighteen knobs is more than anyone wants to read about. `sqlalign --gui` opens a
-panel next to a live preview — every control re-runs the real engine on the text
+panel next to a live preview: every control re-runs the real engine on the text
 in the pane, so what you see is what the CLI would write:
 
 ```console
@@ -460,7 +460,7 @@ declined. A setting that currently does nothing is greyed out, with a line sayin
 which control it is waiting on rather than leaving it looking broken.
 
 **Save settings** writes a `.sqlalign.toml` with the values written out live,
-because they are choices you just made — the opposite of what `--init` writes,
+because they are choices you just made, the opposite of what `--init` writes,
 and for the opposite reason. The file records which preset it matches, if any,
 and the dialect you previewed with as a comment, since `dialect` has no config
 key. **Open** loads a real `.sql` file in place of the bundled samples.
@@ -471,8 +471,8 @@ is the one-click path and matches what `sqlalign <file>` writes byte for byte;
 the dialog still asks before overwriting. **Copy formatted** is `⌘⇧C` rather than
 `⌘C`, which stays yours for ordinary copying.
 
-**Save config…** writes a `.sqlalign.toml` — the same text `--show-config`
-prints — so the panel is a way to *find* a style, not a second place to keep
+**Save config…** writes a `.sqlalign.toml` with the same text `--show-config`
+prints, so the panel is a way to *find* a style, not a second place to keep
 one.
 
 It is Tkinter, from the standard library, so it needs no extra install. On Debian
@@ -493,7 +493,7 @@ stdout, and starts in about a tenth of a second, which is what every editor's
 
 `-` resolves `.sqlalign.toml` from the working directory, so a committed config
 is picked up. `/dev/stdin` also works as a path, but config discovery walks up
-from the *path you named* and `/dev/stdin` is not in your repository — so that
+from the *path you named* and `/dev/stdin` is not in your repository, so that
 route needs an explicit `--config` and `-` does not.
 
 **Format on save.** Point any "run a command on save" extension at the file and
@@ -504,7 +504,7 @@ sqlalign "$FILE"
 ```
 
 **VS Code.** sqlalign reads stdin, so it can be registered as a real formatter
-rather than as a command bolted onto save — which is what makes `Format
+rather than as a command bolted onto save, which is what makes `Format
 Document`, format-on-save and format-selection all work through the same path.
 With the [Custom Local Formatters](https://marketplace.visualstudio.com/items?itemName=jkillian.custom-local-formatters)
 extension:
@@ -518,16 +518,16 @@ extension:
 }
 ```
 
-Any "run a command on save" extension works too, pointed at `$FILE` as above —
+Any "run a command on save" extension works too, pointed at `$FILE` as above,
 but it formats the file behind the editor's back and makes you reload, where the
 formatter route does not.
 
 **JetBrains (DataGrip, PyCharm, IntelliJ).** Use the bundled **File Watchers**
-plugin rather than looking for a marketplace listing — Settings → Tools → File
+plugin rather than looking for a marketplace listing: Settings → Tools → File
 Watchers → `+` → `<custom>`:
 
 If your projects target different engines, put `dialect = "redshift"` (or
-`postgres`, `snowflake`, `databricks`, `tsql`) in each one's `.sqlalign.toml` — the watcher then needs no
+`postgres`, `snowflake`, `databricks`, `tsql`) in each one's `.sqlalign.toml`, and the watcher then needs no
 `--dialect` and is right in every project.
 
 | Field | Value |
@@ -555,7 +555,7 @@ repos:
       # - id: sqlalign-check  # or: only report, change nothing
 ```
 
-`sqlalign` rewrites and fails so you restage — the pre-commit convention for a
+`sqlalign` rewrites and fails so you restage, which is the pre-commit convention for a
 formatter. `sqlalign-check` only reports, which is what a repository you do not
 own wants.
 
@@ -655,7 +655,7 @@ result.outcomes      # for every other statement: formatted, cased, unchanged or
 `format` returns the text. `format_result` also tells you what happened, which
 matters more than it sounds: a statement sqlalign cannot model comes back
 **byte-identical rather than raising**, so `format` alone cannot distinguish
-"formatted" from "left alone" — both are valid SQL. Anything that gates on the
+"formatted" from "left alone", since both are valid SQL. Anything that gates on the
 result should read `declines`.
 
 `style` takes a `Style`, so a preset carries across:
@@ -673,7 +673,7 @@ These two names are the API. Everything else under `sqlalign.*` is internal and
 moves between releases.
 
 Because sqlalign does not lint, it slots in beside a linter rather than replacing
-one — running `sqlfluff lint` in a neighbouring step is the intended setup.
+one: running `sqlfluff lint` in a neighbouring step is the intended setup.
 
 ## Exit codes
 
@@ -699,9 +699,9 @@ sqlalign nope.sql
 
 ## Where to go next
 
-- **The full flag reference:** [`cli.md`](cli.md) — every flag, its default, and
+- **The full flag reference:** [`cli.md`](cli.md): every flag, its default, and
   which ones conflict.
-- **Committing a team style:** [`configuration.md`](configuration.md) — config
+- **Committing a team style:** [`configuration.md`](configuration.md): config
   file discovery, presets, and precedence.
 - **What the output looks like, construct by construct:** [`style.md`](style.md).
 - **The style itself, in the repo:** `samples/queries.sql` is 33 hand-formatted

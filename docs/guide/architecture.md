@@ -1,7 +1,7 @@
 # Architecture
 
 Read this page to understand why sqlalign's output looks the way it does, where to
-add support for a construct it declines, and — precisely — how far its semantic
+add support for a construct it declines, and, precisely, how far its semantic
 guarantee reaches and where it stops.
 
 Two ideas explain almost everything else on this page:
@@ -11,8 +11,8 @@ Two ideas explain almost everything else on this page:
    resolves the columns and pads. That is why alignment composes with line
    wrapping instead of fighting it.
 2. **Declining is a first-class result.** Anything the engine cannot reproduce
-   exactly — an unmodelled construct, a render that would change meaning, an
-   outright bug — degrades to a byte-identical passthrough with a warning. The
+   exactly (an unmodelled construct, a render that would change meaning, an
+   outright bug) degrades to a byte-identical passthrough with a warning. The
    file is never mangled.
 
 ## The pipeline
@@ -45,7 +45,7 @@ source text
 ```
 
 The safety check compares the **masked** input against the **masked** output, not
-the raw text — raw templated SQL does not parse, so there would be nothing to
+the raw text. Raw templated SQL does not parse, so there would be nothing to
 compare. Because the mask is a bijection over the same character positions,
 equality of the masked forms is equality of the originals.
 
@@ -56,7 +56,7 @@ The modules:
 | `cli.py` | argparse, file/directory expansion and excludes, line endings, writing, exit codes |
 | `configfile.py` | `.sqlalign.toml` / `[tool.sqlalign]` discovery, precedence, strict unknown-key checking |
 | `style.py` | the `Style` dataclass (every knob), presets, `ALIGN_TARGETS`, `SUPPORTED_DIALECTS` |
-| `config.py` | `Width` — the `width` / `grace` / `floor` triple and the effective break limit |
+| `config.py` | `Width`: the `width` / `grace` / `floor` triple and the effective break limit |
 | `splitter.py` | cuts a file into statements; string-, comment-, dollar-quote- and `GO`-aware |
 | `formatter.py` | orchestration, the AST safety check, the decline handling, inter-statement blank lines |
 | `templating.py` | masks `{{ }}` / `{% %}` / `{# #}` with same-width placeholders |
@@ -99,7 +99,7 @@ LEFT JOIN shipping_addresses addr       ON addr.order_id       = ord.order_id
 
 The alias column is set by the longest table reference (`LEFT JOIN
 shipping_addresses`, row 4). The `ON` column is set by the longest *alias*
-(`line_items`, row 3) — a different row. The operator column is set by row 3
+(`line_items`, row 3), a different row. The operator column is set by row 3
 again, but only *after* every `ON` has been pushed right. Three columns, three
 different driving rows, and each depends on the resolution of the one before it.
 No handler emitting row 1 could know any of that.
@@ -130,7 +130,7 @@ another line.
 The ordering is one-way on purpose: breaking runs before
 alignment, and alignment is never sacrificed to fit the width limit. Padding that
 pushes a line past the limit is accepted rather than fed back into the breaker.
-Feeding it back is what makes an aligning formatter oscillate — pad, overflow,
+Feeding it back is what makes an aligning formatter oscillate: pad, overflow,
 break, un-pad, fit, pad again.
 
 The width limit itself is a soft target, computed per construct:
@@ -175,7 +175,7 @@ one column collapses to single spaces. There is no separate unaligned code path
 that could drift from the aligned one.
 
 The same reasoning drives `--comma-position`. Moving a separator comma is an IR
-transform — each comma is its own tagged segment — not a rewrite over printed
+transform (each comma is its own tagged segment), not a rewrite over printed
 text. A text pass cannot reliably tell a separator comma from the comma in
 `NUMERIC(10, 2)`, and it cannot know which physical line ends a multi-line item.
 Doing it on the IR also means alignment resolves against the final segment text
@@ -188,7 +188,7 @@ segment's position depends on the resolved targets of the tagged segments to its
 left on the same line, and those targets may be driven by a different row.
 
 `_resolve_targets` iterates instead. Each sweep replays the emit pass using the
-previous sweep's targets — when the running column reaches a tagged segment it is
+previous sweep's targets: when the running column reaches a tagged segment it is
 placed at `max(natural_position, target_so_far)` and the cursor advances past the
 *placed* position, not the natural one. Targets only ever increase, and they are
 bounded by total line length, so the iteration terminates; it stops as soon as a
@@ -233,7 +233,7 @@ neutralises differences that cannot carry meaning:
 
 The exclusions are as deliberate as the inclusions. A bare `exp.Var` is **not**
 casefolded globally, because `SET search_path = "MySchema"` parses to
-`Var(this="MySchema")` with the quotes already stripped — folding all `Var.this`
+`Var(this="MySchema")` with the quotes already stripped, and folding all `Var.this`
 would make a real, meaning-changing case edit invisible.
 
 Two constructs get a structural comparison instead of a whole-text one:
@@ -245,7 +245,7 @@ Two constructs get a structural comparison instead of a whole-text one:
   (`DECLARE`, `BEGIN`, `IF … THEN`) are compared whitespace- and
   case-insensitively.
 - **T-SQL `GO` batches.** `GO` is a client directive, not SQL, and sqlglot
-  swallows the statement after it into a string literal — so a whole-file parse
+  swallows the statement after it into a string literal, so a whole-file parse
   compares nonsense. The file is split at `GO` lines, each batch compared
   separately, and the separators themselves compared so a dropped or added `GO`
   is still caught.
@@ -257,7 +257,7 @@ comparison.
 
 **1. It is a within-dialect guarantee.** `SUPPORTED_DIALECTS` is a whitelist of
 `databricks`, `postgres`, `redshift`, `snowflake` and `tsql`, and it is not a list of dialects sqlglot can
-parse — sqlglot parses many more. It is the list whose *emitted keywords* have
+parse (sqlglot parses many more). It is the list whose *emitted keywords* have
 been audited. The failure mode this guards against actually shipped once: sqlglot
 parses T-SQL `SELECT TOP 10` into the same `Limit` node Postgres uses; a
 dialect-agnostic handler emitted its hard-coded `LIMIT`; sqlglot then parsed that
@@ -266,8 +266,8 @@ out as `SELECT id … LIMIT 10`, which SQL Server rejects outright. Valid SQL in
 broken SQL out, no warning. The AST net cannot see this, because the round trip
 never leaves sqlglot's more permissive grammar. `format_sql` therefore raises a
 `ValueError` for any dialect outside the whitelist rather than producing output,
-and extending the list means auditing every keyword the handlers emit — two of
-them diverge for T-SQL — not just registering a parser.
+and extending the list means auditing every keyword the handlers emit (two of
+them diverge for T-SQL), not just registering a parser.
 
 **2. `ast_equal` cannot see comments, so a second check does.** sqlglot hangs a
 comment off the token it precedes rather than putting it in the tree, which means
@@ -313,7 +313,7 @@ any respelling that still gets through is caught, and the statement is cased
 from its source instead.
 
 Where the collapse *is* visible, the net does its job. Redshift `TEXT` renders as
-`VARCHAR(MAX)` through sqlglot, which widens the column from 256 to 65535 — but
+`VARCHAR(MAX)` through sqlglot, which widens the column from 256 to 65535, but
 those parse to different nodes, so:
 
 ```console
@@ -335,14 +335,14 @@ warning, so an expected decline is distinguishable from a bug in stderr:
 |---|---|
 | sqlglot cannot parse the statement | `line N: parse error near 'token', passed through: …`, N being the line it failed on; under the default dialect, T-SQL's `[x]`, `TOP` or a `GO` line add a pointer to `--dialect tsql` |
 | a layout handler raised `Unsupported` | `line N: unsupported construct (…), passed through: …`. A `CREATE` sqlglot kept as raw text is named `unparsed procedure`, `unparsed function` or `unparsed statement`, never `CREATE` |
-| the render would respell the statement, and casing it from source is not possible either | `formatting would respell this statement, passed through unformatted: …` — the first half is usually recoverable (see below); this is what is left |
-| the output would not AST-compare equal | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …` — **a bug report**, not a decline: the renderer emitted something that means a different thing |
-| …and sqlglot cannot round-trip the input either | `sqlglot cannot round-trip this statement, passed through unformatted: …` — the fault is upstream, so no formatter built on sqlglot could satisfy the check |
+| the render would respell the statement, and casing it from source is not possible either | `formatting would respell this statement, passed through unformatted: …`. The first half is usually recoverable (see below); this is what is left |
+| the output would not AST-compare equal | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …`. **A bug report**, not a decline: the renderer emitted something that means a different thing |
+| …and sqlglot cannot round-trip the input either | `sqlglot cannot round-trip this statement, passed through unformatted: …`. The fault is upstream, so no formatter built on sqlglot could satisfy the check |
 | any other exception | `internal formatter error, passed through (please report): …` |
 
 **A respelling is usually recovered rather than declined.** sqlglot's parser
-collapses some pairs of spellings onto one node — `ALTER COLUMN x TYPE t` and
-`SET DATA TYPE t` are the same tree — so rendering from the node prints whichever
+collapses some pairs of spellings onto one node (`ALTER COLUMN x TYPE t` and
+`SET DATA TYPE t` are the same tree), so rendering from the node prints whichever
 the generator prefers. When the token census catches that, the statement is cased
 from its own source instead (`sourcecase.py`): the source text with keyword spans
 recased and every other byte untouched. Nothing is rebuilt, so nothing can be
@@ -404,7 +404,7 @@ WHERE a  = 1
   AND bb = 2;
 ```
 
-Exit code `0`. A construct sqlalign does not model is not an error — the file is
+Exit code `0`. A construct sqlalign does not model is not an error: the file is
 still correct SQL, byte-for-byte where it was not understood and formatted
 everywhere else.
 
@@ -427,12 +427,12 @@ for name, value in node.args.items():
 ```
 
 Without that, an `INSERT … ON CONFLICT` or an unread `CREATE TABLE` option would
-be silently *dropped* from the output — a change the AST comparison would catch,
+be silently *dropped* from the output, a change the AST comparison would catch,
 but only after the handler had already produced wrong text. Declining at the arg
 level makes it a passthrough instead of a near miss.
 
-The same rule governs the edges of the pipeline. The splitter is lossless — its
-parts concatenate back to the input byte for byte — specifically so a declined
+The same rule governs the edges of the pipeline. The splitter is lossless: its
+parts concatenate back to the input byte for byte, specifically so a declined
 statement can be emitted from its part verbatim. Template masking uses same-width
 placeholders and declines the statement holding an expression none can stand for,
 rather than approximating a width and shifting every column in the file. A file with lone
@@ -457,7 +457,7 @@ WHERE x = 1;
 ## Testing
 
 The design spec describes the style; the fixtures are what the suite actually
-enforces. Treat them as the executable specification — grow them, never weaken
+enforces. Treat them as the executable specification: grow them, never weaken
 them.
 
 **29 byte-exact golden pairs** live in `tests/fixtures/input/NN.sql` and
@@ -468,14 +468,14 @@ asserted three ways:
 | Assertion | What it catches |
 |---|---|
 | `format(input) == expected`, byte for byte | any layout regression at all |
-| `format(expected) == expected` | a rule that keeps nudging a line every pass — invisible to a one-pass test |
+| `format(expected) == expected` | a rule that keeps nudging a line every pass, invisible to a one-pass test |
 | input and output parse to equal ASTs | the runtime safety net's own check, run over the corpus |
 
 A **sqlfluff gate** lints every standard-SQL Postgres expected fixture against the
 repo's `.sqlfluff`, with three rules excluded and each exclusion documented in
 that file (the house style preserves `GROUP BY` reference form, does not force
 aliases, and keeps `::` vs `CAST(...)` as written). The Redshift, T-SQL and
-plpgsql fixtures sit outside the gate — dialect and linter-model limits, each
+plpgsql fixtures sit outside the gate because of dialect and linter-model limits, each
 noted in `tests/test_sqlfluff_gate.py`.
 
 Goldens pin the **default** style. They cannot pin the knobs: enumerating knob
@@ -488,7 +488,7 @@ failure reproduces. For every sample and every sampled combination:
 2. the output is idempotent,
 3. the output re-parses,
 4. no line has trailing whitespace,
-5. the token stream is identical to the house rendering — layout knobs move
+5. the token stream is identical to the house rendering: layout knobs move
    tokens, they never add, drop, or reorder them.
 
 Two of those tests guard the test, which is worth copying: one asserts the sampled
@@ -515,7 +515,7 @@ PYTHONPATH=src pytest -q
    (it writes zero-padded `NN.sql`), and add the messy
    `tests/fixtures/input/NN.sql`.
 2. Run `PYTHONPATH=src pytest -q`. A new golden that fails is either a real gap in
-   a layout handler or an unmodelled construct — in the second case confirm you
+   a layout handler or an unmodelled construct. In the second case confirm you
    get the *warning and a passthrough*, not a wrong render.
 3. Emit tags, never spaces. A handler adds `Seg(text, scope, kind)`; if you find
    yourself computing a column width in `layout/`, the logic belongs in
@@ -528,11 +528,11 @@ PYTHONPATH=src pytest -q
 
 ## See also
 
-- [Dialects](dialects.md) — what each of the five dialects covers, and the
+- [Dialects](dialects.md): what each of the five dialects covers, and the
   keyword audit behind the whitelist.
-- [The house style](style.md) — the output this engine produces, construct by
+- [The house style](style.md): the output this engine produces, construct by
   construct.
-- [FAQ](faq.md) — the user-facing version of the decline contract: why a
+- [FAQ](faq.md): the user-facing version of the decline contract: why a
   statement was passed through, and what to do about it.
-- **Style reference** — `samples/queries.sql`: the hand-formatted goldens that
+- **Style reference**: `samples/queries.sql`: the hand-formatted goldens that
   define the house style, and the only place it is defined byte-for-byte.

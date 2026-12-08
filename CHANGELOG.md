@@ -771,7 +771,7 @@ unformatted with a warning. 1.4 works on these.
 The release is in two halves. The first is what sqlalign now does that it did
 not: statements it used to pass through now format, and a selection can be
 formatted on its own. The second is four things it was doing to your files that
-it should not have been — all found by auditing rather than reported, all silent,
+it should not have been, all found by auditing rather than reported, all silent,
 and all now either fixed or declined.
 
 ### Statements sqlglot cannot print as written now format anyway
@@ -870,12 +870,12 @@ carry these changes.** Measured against 1.2.0 rather than described from memory:
 
 | What 1.2 and earlier did | Still valid SQL | Meaning changed |
 |---|---|---|
-| `interval '14 days'` came back as `INTERVAL '14 DAYS'` | yes | no — interval units are case-insensitive |
+| `interval '14 days'` came back as `INTERVAL '14 DAYS'` | yes | no (interval units are case-insensitive) |
 | `LANGUAGE 'plpgsql'` came back as `LANGUAGE plpgsql` | yes | no |
-| `$BODY$` came back as `$body$`, under `keyword_case = "lower"` only | yes | no — both ends moved together |
-| `DECLARE n int; -- note` came back with the comment keyword-cased and a `;` inside it | yes | no — comment text only |
-| A `LANGUAGE sql` body's last statement lost its terminator into a trailing comment | yes | no — a final statement needs none |
-| **`$café$ … $café$` had its CONTENTS reformatted** | yes | **yes — the string literal changed** |
+| `$BODY$` came back as `$body$`, under `keyword_case = "lower"` only | yes | no (both ends moved together) |
+| `DECLARE n int; -- note` came back with the comment keyword-cased and a `;` inside it | yes | no (comment text only) |
+| A `LANGUAGE sql` body's last statement lost its terminator into a trailing comment | yes | no (a final statement needs none) |
+| **`$café$ … $café$` had its CONTENTS reformatted** | yes | **yes (the string literal changed)** |
 
 Only the last one altered anything a query would return, and only if you use a
 dollar-quote tag containing non-ASCII characters, which is legal and rare. The
@@ -887,7 +887,7 @@ To find the last one, look for a non-ASCII dollar tag:
 $ grep -rlP '\$[^\x00-\x7F$]+\$' --include='*.sql' .
 ```
 
-For the rest, your version control already has the answer — the diff from the
+For the rest, your version control already has the answer: the diff from the
 commit where sqlalign first ran over a file is the complete list of what it
 changed, and none of it needs undoing.
 
@@ -933,13 +933,13 @@ clause would cost every other clause in the body its layout.
 ### Three fixes around dollar-quoted bodies
 
 Tagged dollar quotes (`$func$` rather than bare `$$`) were already a working
-case, and auditing that path found three defects — two of which had nothing to
+case, and auditing that path found three defects, two of which had nothing to
 do with tags.
 
 **A non-ASCII tag changed your data.** Postgres says a dollar-quote tag follows
 the rules for an unquoted identifier, and those are not ASCII-only: `$café$` and
 `$ñ$` are legal. sqlalign's pattern was ASCII-only, so it did not see the region
-as a quoted one at all — the file was cut at a `;` *inside* the literal and the
+as a quoted one at all, so the file was cut at a `;` *inside* the literal and the
 fragments formatted as SQL. A `<>` inside a `$ñ$ … $ñ$` string came back as `!=`,
 with the warnings still reporting "passthrough". The pattern now follows
 Postgres, and it has one definition rather than the two that had to be found and
@@ -947,7 +947,7 @@ widened separately.
 
 **`keyword_case = "lower"` lowered the tag itself.** `$BODY$` shipped as
 `$body$` at both ends, silently: valid SQL, which is why nothing objected, but
-not what you wrote. Neither safety layer could see it — sqlglot's `Heredoc` does
+not what you wrote. Neither safety layer could see it, since sqlglot's `Heredoc` does
 not record the tag and the census excludes it. The `dbt` preset sets that case,
 so it reached everyone using it.
 
@@ -955,7 +955,7 @@ so it reached everyone using it.
 returned `[]` for an entire procedure, because a body is one token and it did not
 descend. `comments_equal` was therefore vacuously true for anything in one, and
 `DECLARE n int; -- count from the source table` shipped as
-`-- count FROM the source TABLE;` — keyword-cased, with the terminator inside the
+`-- count FROM the source TABLE;`, keyword-cased, with the terminator inside the
 comment. Both the guard and `_render_declare` are fixed; this one affected bare
 `$$` too.
 
@@ -1030,7 +1030,7 @@ editor's tool settings and never looked at again.
 ### The guarantee now covers comments
 
 Every statement was already re-parsed and compared as a syntax tree. Comments are
-not in that tree — sqlglot hangs them off tokens — so the check passed whether or
+not in that tree (sqlglot hangs them off tokens), so the check passed whether or
 not a comment survived, and the two worst bugs in this project's history lived in
 that gap and were semantic rather than cosmetic: `SELECT a -- c,` lost a
 separator, and `SELECT a -- note;` left the statement unterminated so it swallowed
@@ -1074,7 +1074,7 @@ statements are compared structurally instead.
   into the comment.** `-- log it for the user` shipped as
   `-- LOG it FOR the user;` with no decline. A same-line trailing comment is now
   reproduced verbatim; a comment position the body renderer does not model
-  declines instead of guessing — the same contract the SQL comment engine
+  declines instead of guessing, which is the same contract the SQL comment engine
   follows, now held on both sides of the dollar quotes.
 - **`--report` and `--max-declines` were blind to templated files.** The
   Jinja/dbt path dropped the statement and decline counts, so most of a dbt
@@ -1088,13 +1088,13 @@ statements are compared structurally instead.
   strips quoting, so the output named a different relation. Machine-generated SQL
   quotes every identifier, so this affected a whole class of input.
 - `WHERE NOT b IS NULL` declined under Postgres. The renderer rewrote it to
-  `b IS NOT NULL` — the same meaning, but not what was written. Whether the two
+  `b IS NOT NULL`, which has the same meaning but is not what was written. Whether the two
   spellings can be told apart is a property of the dialect, so it is now probed
   rather than assumed.
 
 Both were found by a new corpus suite that runs the formatter over third-party
-SQL — sqlglot's own fixtures, dbt's example project, and a macro-heavy dbt
-package — vendored at pinned commits.
+SQL: sqlglot's own fixtures, dbt's example project, and a macro-heavy dbt
+package, vendored at pinned commits.
 
 ### Also
 
@@ -1121,7 +1121,7 @@ are written through rather than replaced, and permissions are carried across.
 
 **A file that was not UTF-8 raised a traceback and aborted the run.** The read
 is UTF-8, and a `UnicodeDecodeError` is not an `OSError`, so it escaped the
-per-file handler and took the whole invocation with it — every file after the
+per-file handler and took the whole invocation with it, so every file after the
 first undecodable one was silently never formatted. Such a file is now reported
 and left exactly as it is: guessing an encoding would mean writing it back in a
 different one, which is the kind of change sqlalign exists not to make.
@@ -1180,8 +1180,8 @@ statement it writes to prove it did not change what the SQL means.
 ### The guarantee
 
 Every statement is re-parsed after formatting and compared against the input as
-a syntax tree. If the output would differ semantically — or if the engine does
-not fully model the construct — that statement is passed through byte-identical
+a syntax tree. If the output would differ semantically, or if the engine does
+not fully model the construct, that statement is passed through byte-identical
 with a warning instead, and the run still exits `0`.
 
 A passthrough is not a failure. It is what makes the tool safe to run across a
@@ -1192,12 +1192,12 @@ repository you did not write.
 - **Postgres, Redshift and SQL Server**, selected with `--dialect`. Adding a
   dialect requires auditing every keyword the layout emits, because the AST
   check cannot catch output that is valid SQL but invalid for the target
-  engine — so the list is short and deliberate.
+  engine, so the list is short and deliberate.
 - **plpgsql `$$` bodies are formatted**, statement by statement, rather than
   treated as an opaque string.
 - **Jinja and dbt templating** is masked before parsing, so a templated model
   formats instead of failing to parse.
-- Comments are reproduced faithfully or the statement declines — never moved,
+- Comments are reproduced faithfully or the statement declines, and never moved,
   never restyled.
 
 ### Configuration
@@ -1209,7 +1209,7 @@ repository you did not write.
   last two reproduce their source style guides byte for byte and are pinned to
   those documents by tests.
 - Alignment is one mechanism with a list of targets, so a team can keep the
-  join-condition column and drop the rest — or turn padding off entirely with
+  join-condition column and drop the rest, or turn padding off entirely with
   `--no-align` and keep the line structure, which is what most published style
   guides ask for.
 
@@ -1219,7 +1219,7 @@ repository you did not write.
 - `--check` for CI, `--diff` to preview, `--stdout` to pipe.
 - `--report` counts what declined and ranks the causes, so a passthrough stops
   being invisible; `--max-declines N` turns that into a gate.
-- `--gui` opens a settings panel with a live preview. **Experimental** — the
+- `--gui` opens a settings panel with a live preview. **Experimental**: the
   CLI and config file are the supported surface.
 
 ### Alongside sqlfluff
@@ -1241,7 +1241,7 @@ These decline rather than guess, and say why:
 - T-SQL `IF`/`WHILE` inside a procedure body: sqlglot leaves part of the body
   unparsed, including the whole `ELSE` branch, so laying out the tree would drop
   it silently.
-- A comment buried inside an expression, or in a positional `GROUP BY 1, 2` —
+- A comment buried inside an expression, or in a positional `GROUP BY 1, 2`:
   neither has a row of its own to sit on.
 - Constructs sqlglot cannot parse or cannot round-trip through its own
   generator. `--report` names each one.
