@@ -190,8 +190,8 @@ dl.meta dd { margin:0; }
   <main id="main"><p>This page takes you from nothing installed to sqlalign running over a whole
 repository and gating your CI.</p>
 <p>sqlalign formats <strong>presentation only</strong>. Every statement it touches is re-parsed
-and AST-compared against your input; if the output would mean anything different
-— or if the engine does not fully model the construct — that statement is passed
+and AST-compared against your input; if the output would mean anything different,
+or if the engine does not fully model the construct, that statement is passed
 through <strong>byte-identical</strong> with a warning instead. It does not lint, and it will
 not rewrite your SQL for you.</p>
 <h2 id="install">Install<a class="anchor" href="#install" aria-label="Link to this section">#</a></h2>
@@ -208,7 +208,7 @@ release the range allows as well as the locked one. On 3.10 it also installs
 </code></pre>
 <p><code>uv tool install sqlalign</code> does the same while keeping it out of your project's
 environment.</p>
-<p>For development on sqlalign itself, work from a clone instead — this adds the
+<p>For development on sqlalign itself, work from a clone instead, which adds the
 dev tools (<code>pytest</code>, <code>ruff</code>, <code>sqlfluff</code>):</p>
 <pre><code class="language-sh">git clone https://github.com/pua2/sqlalign &amp;&amp; cd sqlalign
 uv sync
@@ -242,13 +242,13 @@ ORDER BY lifetime_value DESC;
 block are each padded into a column. That is the house style; it is a fixpoint
 resolver pass, not a search-and-replace over printed text, so it composes with
 line wrapping instead of fighting it.</p>
-<p>Now rewrite the file for real. In-place is the default — no flag:</p>
+<p>Now rewrite the file for real. In-place is the default, with no flag:</p>
 <pre><code class="language-sh">sqlalign revenue.sql
 </code></pre>
 <p>It prints nothing on success. Run it again and nothing changes: formatting is
 idempotent, and the golden test suite asserts that.</p>
 <h2 id="look-before-you-write">Look before you write<a class="anchor" href="#look-before-you-write" aria-label="Link to this section">#</a></h2>
-<p>Three flags control where the output goes. They are <strong>mutually exclusive</strong> — pass
+<p>Three flags control where the output goes. They are <strong>mutually exclusive</strong>: pass
 at most one.</p>
 <table>
 <thead>
@@ -334,7 +334,7 @@ would reformat models/users.sql
 <ul>
 <li>
 <p>Patterns are matched against each file's path <strong>relative to the directory you
-named</strong>, and also against its bare filename — so <code>vendor/*</code> and <code>*.gen.sql</code>
+named</strong>, and also against its bare filename, so <code>vendor/*</code> and <code>*.gen.sql</code>
 both work above.</p>
 </li>
 <li>
@@ -388,12 +388,12 @@ cannot reproduce exactly is emitted unchanged, with a warning on <strong>stderr<
 </code></pre>
 <p>That one is a <strong>bug report</strong>, not a decline. It means sqlalign rendered the
 statement, read its own output back, and found it no longer meant the same
-thing — so it threw the output away. The construct is not unsupported; the
+thing, so it threw the output away. The construct is not unsupported; the
 renderer is wrong. Two shipped that way and both were found by accident (every
 lowercase user-defined function, and every quoted column alias), so the test
 suite now sweeps for that wording specifically. If you see it, it is worth
 reporting.</p>
-<p><strong>A passthrough is not a failure.</strong> Both of those runs exit <code>0</code> — the file is
+<p><strong>A passthrough is not a failure.</strong> Both of those runs exit <code>0</code>: the file is
 valid output, just unformatted.</p>
 <p>That is safe but invisible: a CI run stays green with any fraction of a
 repository unformatted, and nothing tells you which fraction. <code>--report</code>
@@ -421,16 +421,16 @@ sqlglot cannot parse (<code>VACUUM</code>, <code>SET ROLE</code>, <code>CALL</co
 under <code>--no-format-bodies</code>. These are
 not declines and never count against <code>--max-declines</code>.</li>
 </ul>
-<p><code>--max-declines N</code> turns that into a gate — exit <code>3</code> if more than N statements
+<p><code>--max-declines N</code> turns that into a gate: exit <code>3</code> if more than N statements
 were passed through. Start it at whatever your repository reports today and
 ratchet it down; it stops new unformattable SQL arriving unnoticed.</p>
 <p>The causes are ranked, so the list doubles as a priority order for what to
-implement next — measured on your SQL rather than guessed at. A
+implement next, measured on your SQL rather than guessed at. A
 <code>-- sqlalign: skip</code> counts too, under its own <code>skipped</code> kind, so a deliberate
 opt-out is distinguishable from a gap in the tool.</p>
 <h2 id="linting-inside-bodies">Linting inside <code>$$</code> bodies<a class="anchor" href="#linting-inside-bodies" aria-label="Link to this section">#</a></h2>
 <p>sqlfluff cannot lint a plpgsql body. To its parser the whole body is one string
-literal, so a function full of badly-written SQL passes clean — and in a
+literal, so a function full of badly-written SQL passes clean, and in a
 repository that keeps logic in functions, that is a large blind spot. It is not
 a rule sqlfluff is missing; it is the shape of the parse.</p>
 <p>sqlalign already has to find those statements in order to format them, so
@@ -458,7 +458,7 @@ All Finished!
 L:   8 | P:   1 | AM04 | Query produces an unknown number of result columns. [ambiguous.column_count]
 L:   8 | P:   8 | RF02 | Unqualified reference '*' found in select with more than one referenced table/view. [references.qualification]
 </code></pre>
-<p>Line 8 is line 8 of the file. sqlalign lints a <em>view</em> of it — the same text with
+<p>Line 8 is line 8 of the file. sqlalign lints a <em>view</em> of it: the same text with
 the plpgsql scaffolding replaced by spaces, so every line and column stays where
 it was. Blanking rather than deleting is the point: delete, and every column
 after it shifts, and a finding would point at the wrong place.</p>
@@ -466,13 +466,13 @@ after it shifts, and a finding would point at the wrong place.</p>
 <ul>
 <li><strong>The body is linted after formatting</strong>, like the rest of the file, so
 whitespace and keyword-case findings inside a body are already fixed by the
-time sqlfluff sees it. What surfaces is what formatting cannot fix — the
+time sqlfluff sees it. What surfaces is what formatting cannot fix: the
 semantic rules.</li>
 <li><strong>Statements inside an <code>IF … THEN</code> branch are not covered.</strong> The layout
 models a single-statement branch, so there is no statement span to lint.</li>
 </ul>
 <h2 id="running-sqlfluff-alongside-it">Running sqlfluff alongside it<a class="anchor" href="#running-sqlfluff-alongside-it" aria-label="Link to this section">#</a></h2>
-<p>sqlalign and sqlfluff overlap, and left alone they fight — <code>sqlfluff fix</code> will
+<p>sqlalign and sqlfluff overlap, and left alone they fight: <code>sqlfluff fix</code> will
 undo the alignment on every run:</p>
 <pre><code class="language-sql">-- sqlalign's output                  -- after stock `sqlfluff fix`
 SELECT cust.customer_id               SELECT
@@ -490,13 +490,13 @@ formatter owns layout, and the linter is told to stop having opinions about it.<
 </code></pre>
 <p>With that in place <code>sqlfluff fix</code> leaves sqlalign's output byte-identical.</p>
 <p>The generated config does two things. It excludes sqlfluff's whole <code>layout</code>
-rule <strong>group</strong> — by group rather than by name, so a sqlfluff upgrade that adds a
+rule <strong>group</strong>, by group rather than by name, so a sqlfluff upgrade that adds a
 layout rule cannot start failing your formatted SQL. And it translates the
 settings where both tools have an opinion (<code>keyword_case</code>, <code>table_alias_style</code>,
 <code>neq_style</code>) into the matching sqlfluff rule config, so the two agree instead of
 contradicting each other.</p>
 <p>Every <strong>semantic</strong> rule stays on. Those lint your SQL rather than sqlalign's
-whitespace, and sqlalign preserves the choices they are about — it would be the
+whitespace, and sqlalign preserves the choices they are about, and it would be the
 wrong trade to silence them for a formatting truce.</p>
 <p>It reads your effective settings, so run it where your config lives:</p>
 <pre><code class="language-console">sqlalign --print-sqlfluff-config models/orders.sql &gt; .sqlfluff
@@ -509,12 +509,12 @@ $ sqlalign --lint models/orders.sql
 L:   4 | P:   1 | AM05 | Join clauses should be fully qualified. [ambiguous.join]
 All Finished!
 </code></pre>
-<p>sqlfluff stays an <strong>optional</strong> dependency — sqlalign's own guarantee does not
+<p>sqlfluff stays an <strong>optional</strong> dependency: sqlalign's own guarantee does not
 rest on a linter, so neither does its install.</p>
 <p>It lints what <em>would</em> be written, so <code>--lint --check</code> reports on the formatted
 result rather than on whatever is currently on disk. Exit codes are <code>0</code> clean,
 <code>1</code> findings (or <code>--check</code> changes), <code>2</code> an error.</p>
-<p>A committed <code>.sqlfluff</code> wins — your file is a decision someone made, and
+<p>A committed <code>.sqlfluff</code> wins: your file is a decision someone made, and
 overriding it silently would be the wrong kind of helpful. The generated
 coexistence config is only the fallback when there is nothing to respect. If
 you write one by hand rather than generating it, expect <code>AL01</code> noise: sqlfluff
@@ -526,12 +526,12 @@ that path, so name it:</p>
 <pre><code class="language-sh">sqlalign --lint --sqlfluff-config ~/team/shared.sqlfluff models/
 </code></pre>
 <p>It wins over anything discovered. One editor action can then format and report
-your team's findings together — in a JetBrains External Tool, that is
+your team's findings together. In a JetBrains External Tool, that is
 <code>--lint --sqlfluff-config /path/to/shared.sqlfluff &quot;$FilePath$&quot;</code>.</p>
 <p>It is refused without <code>--lint</code>, and refused if the path does not exist: taking a
 config nobody reads would leave you believing your rules had run.</p>
-<p><strong><code>--lint</code> reports; it never fixes.</strong> <code>sqlfluff fix</code> rewrites SQL — qualifying
-joins, changing cast styles — which is the thing sqlalign does not do, and a
+<p><strong><code>--lint</code> reports; it never fixes.</strong> <code>sqlfluff fix</code> rewrites SQL (qualifying
+joins, changing cast styles), which is the thing sqlalign does not do, and a
 flag that reads like a reporter is a poor place to hide a rewriter. Run it
 yourself as a second step if you want it; the generated <code>.sqlfluff</code> excludes the
 whole <code>layout</code> group, so <code>sqlfluff fix</code> will not undo the alignment.</p>
@@ -543,7 +543,7 @@ behaviour may change without a major version. The CLI and the config file are
 the supported surface.</p>
 </blockquote>
 <p>Eighteen knobs is more than anyone wants to read about. <code>sqlalign --gui</code> opens a
-panel next to a live preview — every control re-runs the real engine on the text
+panel next to a live preview: every control re-runs the real engine on the text
 in the pane, so what you see is what the CLI would write:</p>
 <pre><code class="language-console">sqlalign --gui
 sqlalign --gui --dialect tsql
@@ -553,7 +553,7 @@ formatted result, with a status line counting statements and naming anything tha
 declined. A setting that currently does nothing is greyed out, with a line saying
 which control it is waiting on rather than leaving it looking broken.</p>
 <p><strong>Save settings</strong> writes a <code>.sqlalign.toml</code> with the values written out live,
-because they are choices you just made — the opposite of what <code>--init</code> writes,
+because they are choices you just made, the opposite of what <code>--init</code> writes,
 and for the opposite reason. The file records which preset it matches, if any,
 and the dialect you previewed with as a comment, since <code>dialect</code> has no config
 key. <strong>Open</strong> loads a real <code>.sql</code> file in place of the bundled samples.</p>
@@ -562,8 +562,8 @@ key. <strong>Open</strong> loads a real <code>.sql</code> file in place of the b
 is the one-click path and matches what <code>sqlalign &lt;file&gt;</code> writes byte for byte;
 the dialog still asks before overwriting. <strong>Copy formatted</strong> is <code>⌘⇧C</code> rather than
 <code>⌘C</code>, which stays yours for ordinary copying.</p>
-<p><strong>Save config…</strong> writes a <code>.sqlalign.toml</code> — the same text <code>--show-config</code>
-prints — so the panel is a way to <em>find</em> a style, not a second place to keep
+<p><strong>Save config…</strong> writes a <code>.sqlalign.toml</code> with the same text <code>--show-config</code>
+prints, so the panel is a way to <em>find</em> a style, not a second place to keep
 one.</p>
 <p>It is Tkinter, from the standard library, so it needs no extra install. On Debian
 and Ubuntu that means <code>apt install python3-tk</code>; the flag says so if it is missing
@@ -577,14 +577,14 @@ stdout, and starts in about a tenth of a second, which is what every editor's
 </code></pre>
 <p><code>-</code> resolves <code>.sqlalign.toml</code> from the working directory, so a committed config
 is picked up. <code>/dev/stdin</code> also works as a path, but config discovery walks up
-from the <em>path you named</em> and <code>/dev/stdin</code> is not in your repository — so that
+from the <em>path you named</em> and <code>/dev/stdin</code> is not in your repository, so that
 route needs an explicit <code>--config</code> and <code>-</code> does not.</p>
 <p><strong>Format on save.</strong> Point any &quot;run a command on save&quot; extension at the file and
 let the editor reload it:</p>
 <pre><code class="language-sh">sqlalign &quot;$FILE&quot;
 </code></pre>
 <p><strong>VS Code.</strong> sqlalign reads stdin, so it can be registered as a real formatter
-rather than as a command bolted onto save — which is what makes <code>Format Document</code>, format-on-save and format-selection all work through the same path.
+rather than as a command bolted onto save, which is what makes <code>Format Document</code>, format-on-save and format-selection all work through the same path.
 With the <a href="https://marketplace.visualstudio.com/items?itemName=jkillian.custom-local-formatters">Custom Local Formatters</a>
 extension:</p>
 <pre><code class="language-json">{
@@ -594,14 +594,14 @@ extension:</p>
   &quot;[sql]&quot;: { &quot;editor.formatOnSave&quot;: true }
 }
 </code></pre>
-<p>Any &quot;run a command on save&quot; extension works too, pointed at <code>$FILE</code> as above —
+<p>Any &quot;run a command on save&quot; extension works too, pointed at <code>$FILE</code> as above,
 but it formats the file behind the editor's back and makes you reload, where the
 formatter route does not.</p>
 <p><strong>JetBrains (DataGrip, PyCharm, IntelliJ).</strong> Use the bundled <strong>File Watchers</strong>
-plugin rather than looking for a marketplace listing — Settings → Tools → File
+plugin rather than looking for a marketplace listing: Settings → Tools → File
 Watchers → <code>+</code> → <code>&lt;custom&gt;</code>:</p>
 <p>If your projects target different engines, put <code>dialect = &quot;redshift&quot;</code> (or
-<code>postgres</code>, <code>snowflake</code>, <code>databricks</code>, <code>tsql</code>) in each one's <code>.sqlalign.toml</code> — the watcher then needs no
+<code>postgres</code>, <code>snowflake</code>, <code>databricks</code>, <code>tsql</code>) in each one's <code>.sqlalign.toml</code>, and the watcher then needs no
 <code>--dialect</code> and is right in every project.</p>
 <table>
 <thead>
@@ -645,7 +645,7 @@ repos:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
 </code></pre>
-<p><code>sqlalign</code> rewrites and fails so you restage — the pre-commit convention for a
+<p><code>sqlalign</code> rewrites and fails so you restage, which is the pre-commit convention for a
 formatter. <code>sqlalign-check</code> only reports, which is what a repository you do not
 own wants.</p>
 <p>For CI there is a published action, which defaults to <code>--check</code> because an
@@ -714,7 +714,7 @@ result.outcomes      # for every other statement: formatted, cased, unchanged or
 <p><code>format</code> returns the text. <code>format_result</code> also tells you what happened, which
 matters more than it sounds: a statement sqlalign cannot model comes back
 <strong>byte-identical rather than raising</strong>, so <code>format</code> alone cannot distinguish
-&quot;formatted&quot; from &quot;left alone&quot; — both are valid SQL. Anything that gates on the
+&quot;formatted&quot; from &quot;left alone&quot;, since both are valid SQL. Anything that gates on the
 result should read <code>declines</code>.</p>
 <p><code>style</code> takes a <code>Style</code>, so a preset carries across:</p>
 <pre><code class="language-python">from sqlalign.style import preset_style
@@ -726,7 +726,7 @@ keywords the target engine may not accept.</p>
 <p>These two names are the API. Everything else under <code>sqlalign.*</code> is internal and
 moves between releases.</p>
 <p>Because sqlalign does not lint, it slots in beside a linter rather than replacing
-one — running <code>sqlfluff lint</code> in a neighbouring step is the intended setup.</p>
+one: running <code>sqlfluff lint</code> in a neighbouring step is the intended setup.</p>
 <h2 id="exit-codes">Exit codes<a class="anchor" href="#exit-codes" aria-label="Link to this section">#</a></h2>
 <table>
 <thead>
@@ -768,9 +768,9 @@ final exit code is the worst one seen.</p>
 </code></pre>
 <h2 id="where-to-go-next">Where to go next<a class="anchor" href="#where-to-go-next" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><strong>The full flag reference:</strong> <a href="cli.html"><code>cli.md</code></a> — every flag, its default, and
+<li><strong>The full flag reference:</strong> <a href="cli.html"><code>cli.md</code></a>: every flag, its default, and
 which ones conflict.</li>
-<li><strong>Committing a team style:</strong> <a href="configuration.html"><code>configuration.md</code></a> — config
+<li><strong>Committing a team style:</strong> <a href="configuration.html"><code>configuration.md</code></a>: config
 file discovery, presets, and precedence.</li>
 <li><strong>What the output looks like, construct by construct:</strong> <a href="style.html"><code>style.md</code></a>.</li>
 <li><strong>The style itself, in the repo:</strong> <code>samples/queries.sql</code> is 33 hand-formatted

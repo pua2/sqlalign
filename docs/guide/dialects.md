@@ -23,10 +23,10 @@ Three things to know before you read the per-dialect sections:
 **The dialect can be declared in the config, or given as a flag.** `--dialect`
 wins for a one-off run; `dialect` in `.sqlalign.toml` is what a repository
 commits. If a repository holds SQL for more than one engine, put a config beside
-each tree rather than running once per directory — see below.
+each tree rather than running once per directory (see below).
 
 **There is no dialect auto-detection.** sqlalign will not sniff your file, and
-naming the wrong dialect is not covered by the safety guarantee — that guarantee
+naming the wrong dialect is not covered by the safety guarantee: that guarantee
 is scoped to the dialect you asked for, and the layout handlers emit *that*
 dialect's keywords. Name the engine the file will run on.
 
@@ -37,7 +37,7 @@ dialect's keywords. Name the engine the file will run on.
 dialect = "redshift"
 ```
 
-The dialect is then resolved per file, from the config nearest it — so one
+The dialect is then resolved per file, from the config nearest it, so one
 command, one editor action or one pre-commit hook can span a Postgres repository
 and a Redshift one and be right in both, without anyone choosing correctly each
 time. `--dialect` still overrides it for a one-off run, and an unknown value is
@@ -91,7 +91,7 @@ WHERE ord.order_date >= '2026-07-01'
   AND cust.segment    = 'enterprise';
 ```
 
-Both cast forms survive as written, at every nesting depth — sqlalign will not
+Both cast forms survive as written, at every nesting depth, and sqlalign will not
 unify them for you:
 
 ```console
@@ -102,7 +102,7 @@ FROM t;
 ```
 
 Redshift behaves identically here. T-SQL does not, because it has no `::`
-operator at all — see below.
+operator at all (see below).
 
 ### Dollar-quoted bodies
 
@@ -159,11 +159,11 @@ ELSIF x > 0
 END IF;
 ```
 
-A structure the layout does not read — `FOR` and `WHILE` loops, a labelled block,
-a `CASE` statement — declines the procedure by name.
+A structure the layout does not read (`FOR` and `WHILE` loops, a labelled block,
+a `CASE` statement) declines the procedure by name.
 
 `LANGUAGE sql` bodies format too. They are a bare statement list rather than a
-DECLARE/BEGIN/END block, so they get their own branch — but each statement goes
+DECLARE/BEGIN/END block, so they get their own branch, but each statement goes
 through the same renderer a plpgsql body's statements do, so the two cannot
 drift apart. A body in a language that is not SQL at all (`plpythonu`,
 `plperl`) is declined at the header.
@@ -187,8 +187,8 @@ FROM source;
 
 `PIVOT`/`UNPIVOT` declines **under Postgres only**, and not because it is hard:
 Postgres has no such syntax. sqlglot's Postgres generator drops the clause
-silently — `SELECT * FROM t PIVOT(...)` comes back as `SELECT * FROM t`, the
-whole thing gone — so declining is the only safe answer, and the re-parse guard
+silently: `SELECT * FROM t PIVOT(...)` comes back as `SELECT * FROM t`, the
+whole thing gone. So declining is the only safe answer, and the re-parse guard
 is what noticed. Under `--dialect redshift` and `--dialect tsql`, which do have
 it, `PIVOT` formats:
 
@@ -202,21 +202,21 @@ FROM (SELECT a
 ```
 
 The check renders the node and looks at what comes out, rather than consulting a
-list of dialects — so if sqlglot ever grows Postgres support, this stops
+list of dialects, so if sqlglot ever grows Postgres support, this stops
 declining on its own.
 
 Run `sqlalign --report --check` over your own SQL rather than trusting this
-list — it counts what actually declined, ranked, so you can see whether any of
+list. It counts what actually declined, ranked, so you can see whether any of
 it matters to you. `--check` is what keeps it a survey: `--report` adds output
 without changing the mode, so on its own it would rewrite the files it counted.
 
-The legacy comma join — `FROM a, b` — formats, and is worth a note because it
+The legacy comma join (`FROM a, b`) formats, and is worth a note because it
 was once declined. It parses as a join with no condition, exactly like
 `CROSS JOIN` does, and rebuilding it through the join keyword would emit
 `FROM a JOIN b`, which Postgres rejects: a bare `JOIN` requires a condition.
 The re-parse check cannot catch that either, because sqlglot reads its own
 lenient output back without complaint. The option that was missed is the
-obvious one — emit the comma, which is both valid and what the author wrote:
+obvious one: emit the comma, which is both valid and what the author wrote:
 
 ```sql
 SELECT 1
@@ -227,7 +227,7 @@ WHERE x.id = y.id;
 
 ## Redshift
 
-Use `--dialect redshift` for Redshift DDL in particular — the column encodings
+Use `--dialect redshift` for Redshift DDL in particular: the column encodings
 and table attributes get their own aligned columns and clause lines:
 
 ```console
@@ -244,7 +244,7 @@ COMPOUND SORTKEY (order_date, customer_id);
 ```
 
 Two details worth noting in that output. The `ENCODE` keyword is uppercased but
-its *value* is passed through as written — `az64` stays `az64`, and `AZ64` would
+its *value* is passed through as written: `az64` stays `az64`, and `AZ64` would
 stay `AZ64`. And the constraint alignment is per kind: the `NOT NULL` column pads
 over only the lines that carry `NOT NULL`, and the `ENCODE` column pads over only
 the lines that carry `ENCODE`, so a row with no nullability constraint does not
@@ -315,7 +315,7 @@ avoided.
 | Construct | What happens |
 |---|---|
 | `UNLOAD ('…') TO 's3://…'` | left as written and counted as verbatim: sqlglot cannot parse it |
-| Python/Perl UDFs (`LANGUAGE plpythonu`) | `unsupported construct, passed through` — the body is not SQL |
+| Python/Perl UDFs (`LANGUAGE plpythonu`) | `unsupported construct, passed through`: the body is not SQL |
 | `TEXT` in a type position | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted` |
 
 ## Snowflake
@@ -443,8 +443,8 @@ Each of these is left as written, cased only or untouched, never rewritten:
 
 `--dialect tsql` covers ordinary queries and DDL, plus three T-SQL specifics:
 `TOP` with bracketed identifiers, `AS BEGIN … END` procedures, and `GO` batches.
-It is the narrowest of the five — the declines below are longer than
-the other dialects' for that reason.
+It is the narrowest of the five, which is why the declines below are longer than
+the other dialects'.
 
 ### `TOP` and bracketed identifiers
 
@@ -469,7 +469,7 @@ bracket.
 
 `TOP` is worth calling out because it is where the T-SQL support began. sqlglot
 parses `TOP n` into the same `Limit` node Postgres uses, so a dialect-agnostic
-layout handler emitted `LIMIT n` — valid SQL to sqlglot, rejected by SQL Server.
+layout handler emitted `LIMIT n`, valid SQL to sqlglot but rejected by SQL Server.
 See [Adding a dialect](#adding-a-dialect-is-more-than-registering-a-parser)
 below.
 
@@ -617,7 +617,7 @@ one spelling swapped for the other.
 
 | Construct | Example |
 |---|---|
-| `IF`/`WHILE` inside a procedure body | sqlglot does not parse it — part of the body comes back as raw text, and an `IF … ELSE` is indistinguishable from an `IF` without one, so laying out the tree would drop the ELSE |
+| `IF`/`WHILE` inside a procedure body | sqlglot does not parse it: part of the body comes back as raw text, and an `IF … ELSE` is indistinguishable from an `IF` without one, so laying out the tree would drop the ELSE |
 | `TRY`/`CATCH` blocks | `create procedure q as begin begin try … end try begin catch … end catch end` |
 
 All of these pass through byte-identical with a warning and exit code `0`.
@@ -627,7 +627,7 @@ control flow declines as a whole.
 ## Adding a dialect is more than registering a parser
 
 `SUPPORTED_DIALECTS` is a whitelist of five, and it is not the list of dialects
-sqlglot can parse — sqlglot parses many more. It is the list whose *emitted
+sqlglot can parse (sqlglot parses many more). It is the list whose *emitted
 keywords* have been audited against a real engine.
 
 The distinction is not theoretical. It shipped once. The chain:
@@ -635,8 +635,8 @@ The distinction is not theoretical. It shipped once. The chain:
 1. sqlglot parses T-SQL `SELECT TOP 10 id FROM users` into the same `Limit` node
    it uses for Postgres `LIMIT 10`.
 2. The layout handler emitted its hard-coded `LIMIT` keyword. Handlers are
-   dialect-agnostic, which is true for Postgres and Redshift — they share the
-   syntax — and false for SQL Server.
+   dialect-agnostic, which is true for Postgres and Redshift (they share the
+   syntax) and false for SQL Server.
 3. sqlglot then parsed that `LIMIT` back *as T-SQL*, because its grammar accepts
    it, so `ast_equal` compared the two trees **equal** and reported nothing.
 
@@ -651,7 +651,7 @@ invalid to your engine is invisible to the comparison. "sqlalign cannot change
 what your SQL means" holds *within* a verified dialect.
 
 That is why `format_sql` raises for an unlisted dialect instead of doing its best.
-A passthrough would be the wrong response — an unsupported dialect is a caller
+A passthrough would be the wrong response: an unsupported dialect is a caller
 error, not an unmodelled statement, so it fails where you can see it rather than
 silently mid-file.
 
@@ -662,7 +662,7 @@ golden fixtures pinning the result. Registering the parser is the easy part.
 
 ## See also
 
-- [Configuration](configuration.md) — the config keys, and why `dialect` is not one
-- [Command-line reference](cli.md) — every flag and the exit codes
-- [Architecture](architecture.md) — the safety model and the decline contract in full
-- [FAQ](faq.md) — why a statement did not get formatted, and what to do about it
+- [Configuration](configuration.md): the config keys, and why `dialect` is not one
+- [Command-line reference](cli.md): every flag and the exit codes
+- [Architecture](architecture.md): the safety model and the decline contract in full
+- [FAQ](faq.md): why a statement did not get formatted, and what to do about it

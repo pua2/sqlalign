@@ -67,7 +67,7 @@ def test_the_policy_is_written_down():
     their repository, and the answer only counts if it is published."""
     style = (ROOT / "docs" / "guide" / "style.md").read_text()
     assert "## Stability" in style
-    assert "does not change in a patch release" in style
+    assert "A patch release never changes output" in style
 
 
 def test_the_policy_names_the_mechanism_that_enforces_it():

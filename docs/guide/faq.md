@@ -54,9 +54,9 @@ The declines you are most likely to meet in ordinary Postgres SQL:
 | Construct | Note |
 |---|---|
 | Cursors, `FOR` loops, `EXCEPTION` blocks in a `$$` body | declines per statement inside the body, so the rest of the procedure still formats |
-| T-SQL `IF`/`WHILE` inside a procedure body | sqlglot leaves part of the body unparsed, so there is no tree to lay out — see [Dialects](dialects.md) |
-| A comment buried inside an expression (a `CASE` condition or a nested `CASE` included), in a positional `GROUP BY 1, 2`, or between two CTEs; a comment before `LIMIT`, at the end of a CTE body, or before the terminating `;`; in an `INSERT` column list or before `SET`'s keyword on the `UPDATE` line | the whole statement passes through rather than the comment being moved or restyled. A comment on its own line elsewhere stays on its own line, directly above the row it preceded, and one on the line after a clause keyword goes above that clause's first row. Every clause that gets one row per term — the select list, `FROM`, `WHERE`/`HAVING`/`QUALIFY`, `GROUP BY`, `ORDER BY`, an `UPDATE`'s `SET` — and each `WHEN` / `ELSE` branch of a `CASE` is modelled, in the main query, in each CTE body, in the query under an `INSERT` or a `CREATE TABLE ... AS`, and in an `UPDATE` or `DELETE` |
-| Single-line DDL with a spelling sqlglot does not keep — `ALTER COLUMN x TYPE t`, `DROP FUNCTION f()`, `COPY … WITH CSV HEADER` | reported as `would respell this statement`; see below |
+| T-SQL `IF`/`WHILE` inside a procedure body | sqlglot leaves part of the body unparsed, so there is no tree to lay out. See [Dialects](dialects.md) |
+| A comment buried inside an expression (a `CASE` condition or a nested `CASE` included), in a positional `GROUP BY 1, 2`, or between two CTEs; a comment before `LIMIT`, at the end of a CTE body, or before the terminating `;`; in an `INSERT` column list or before `SET`'s keyword on the `UPDATE` line | the whole statement passes through rather than the comment being moved or restyled. A comment on its own line elsewhere stays on its own line, directly above the row it preceded, and one on the line after a clause keyword goes above that clause's first row. Every clause that gets one row per term (the select list, `FROM`, `WHERE`/`HAVING`/`QUALIFY`, `GROUP BY`, `ORDER BY`, an `UPDATE`'s `SET`) and each `WHEN` / `ELSE` branch of a `CASE` is modelled, in the main query, in each CTE body, in the query under an `INSERT` or a `CREATE TABLE ... AS`, and in an `UPDATE` or `DELETE` |
+| Single-line DDL with a spelling sqlglot does not keep: `ALTER COLUMN x TYPE t`, `DROP FUNCTION f()`, `COPY … WITH CSV HEADER` | reported as `would respell this statement`; see below |
 
 Per-dialect decline lists are on the [Dialects](dialects.md) page.
 
@@ -78,8 +78,8 @@ is passed through byte-identical, exactly as any other decline. Before 1.2 these
 were rewritten silently, which was the worse of the two.
 
 The check counts the tokens either side of formatting and fires when one is
-gained or lost. Order is not compared — the tree check already covers anything
-that moved — and the spellings sqlalign's own settings choose between
+gained or lost. Order is not compared (the tree check already covers anything
+that moved), and the spellings sqlalign's own settings choose between
 (`!=`/`<>`, `DECIMAL`/`NUMERIC`, an optional `AS`, type synonyms like
 `INT`/`INTEGER`) are normalised away, so an ordinary reformat never trips it.
 
@@ -97,7 +97,7 @@ one. sqlalign will not:
 
 Every one of those changes the AST, and a changed AST means the statement is
 passed through untouched. The two knobs where sqlalign does pick a spelling for
-you — `--neq-style` and `--decimal-style` — exist only because sqlglot's parser
+you (`--neq-style` and `--decimal-style`) exist only because sqlglot's parser
 collapses each of those pairs to a single node, so a form has to be chosen when
 printing. Both are configurable, and both can keep what you wrote (`preserve`).
 
@@ -105,7 +105,7 @@ Linting is sqlfluff's job. The two are designed to run together.
 
 ## How do I run it alongside sqlfluff?
 
-Run **`sqlfluff fix` first, then sqlalign.** sqlfluff rewrites your SQL — that is
+Run **`sqlfluff fix` first, then sqlalign.** sqlfluff rewrites your SQL, which is
 the point of a linter:
 
 ```sql
@@ -183,7 +183,7 @@ aliasing = implicit
 
 Linting the 22 Postgres golden fixtures under exactly that config produces **zero
 `LT*` layout violations**. What remains are ordinary lint opinions with nothing to
-do with formatting — `AM05` (fully qualify joins), `RF02`/`RF04` (references and
+do with formatting: `AM05` (fully qualify joins), `RF02`/`RF04` (references and
 keyword-shaped identifiers), `ST05`/`ST06`/`ST09` (subquery placement, column
 order, `ON` operand order), `PG01` (excessive locks). Those are for you and your
 team to settle; sqlalign neither causes nor fixes them, because it preserves
@@ -197,10 +197,10 @@ $ sqlfluff lint tests/fixtures/expected/13.sql
 All Finished!
 ```
 
-Read it as a worked example, not as a config to copy wholesale — most of what is
+Read it as a worked example, not as a config to copy wholesale, since most of what is
 in there is one team's taste in linting.
 
-Wire both into CI in whichever order you like — they do not interact at that
+Wire both into CI in whichever order you like, because they do not interact at that
 point:
 
 ```sh
@@ -350,7 +350,7 @@ padding) if you want output that reads like the rest of a dbt project.
 The design answer is yes, and the reason is the safety net rather than a promise:
 every statement is re-parsed after rendering and its AST compared against the
 input's. If they differ, the original bytes are kept and you get a warning. A
-statement is either laid out or passed through byte-identical — there is no third
+statement is either laid out or passed through byte-identical. There is no third
 outcome.
 
 Run it in this order anyway, because trust should be earned per repo:
@@ -379,18 +379,18 @@ Three honest caveats on the guarantee:
 
 1. **It is a within-dialect guarantee.** The AST net cannot detect output that is
    valid to sqlglot but invalid to your engine, because the round trip never
-   leaves sqlglot's grammar. That is why only five audited dialects are offered —
-   see [Dialects](dialects.md#adding-a-dialect-is-more-than-registering-a-parser).
+   leaves sqlglot's grammar. That is why only five audited dialects are offered.
+   See [Dialects](dialects.md#adding-a-dialect-is-more-than-registering-a-parser).
 2. **Comments are compared separately, because they are not in the AST.** sqlglot
    hangs a comment off the token it precedes rather than putting it in the tree,
    so the AST comparison passes whether or not a comment survived. That was once
-   a real gap — a lost comment was invisible to the one check meant to catch a
+   a real gap: a lost comment was invisible to the one check meant to catch a
    change in meaning, and two of the worst bugs this project had were exactly
    that: `SELECT a -- c,` lost a separator, and `SELECT a -- note;` left the
    statement unterminated so it swallowed the next one. Since 1.1 each statement
    is also compared on the comments it carries, and one that would differ is
    passed through like any other. Inside a `$$` body the tokenizer sees one
-   string literal, so those statements are compared structurally instead — and
+   string literal, so those statements are compared structurally instead, and
    the body renderer holds the same line by construction: a same-line trailing
    comment is reproduced verbatim, and a comment position it does not model
    declines as `comment inside a procedural clause` rather than guessing.
@@ -407,7 +407,7 @@ test suite asserts that byte-for-byte for all 33 golden fixtures.
 
 Fast enough for a pre-commit hook on a whole repository. Reproduce these with
 `uv run python tools/benchmark.py`, which builds a tree from the vendored corpus
-and times the CLI end to end — interpreter start, imports and all, because that
+and times the CLI end to end, with interpreter start, imports and all, because that
 is what you actually wait for.
 
 On an Apple M3 Pro, Python 3.12, 500 files totalling 1.4 MB:
@@ -416,14 +416,14 @@ On an Apple M3 Pro, Python 3.12, 500 files totalling 1.4 MB:
 |---|---|---|
 | `sqlalign --check .` | 2.8 s | 180 files/s |
 | Rewriting in place | 2.8 s | 177 files/s |
-| Startup alone | 0.10 s | — |
+| Startup alone | 0.10 s | n/a |
 
 Which projects to about **5.5 s for a thousand files** and **54 s for ten
 thousand**.
 
 **There is no `--jobs` flag, deliberately.** These numbers are why: a thousand-file
 project checks in the time a test suite spends collecting, and the case that
-actually runs often — a pre-commit hook over the handful of files you changed —
+actually runs often (a pre-commit hook over the handful of files you changed)
 is dominated by startup rather than by formatting. Parallelism would buy a few
 seconds on the largest repositories and cost ordered output, aggregated
 `--report` counts, and a second way for the tool to fail. If your repository is
@@ -431,10 +431,10 @@ large enough that this is wrong, that is worth an issue.
 
 About 0.10 s of every run is Python startup plus importing sqlglot, so a
 one-file-per-invocation hook pays that each time. If you are wiring up a
-pre-commit hook, pass all the changed files in one invocation rather than looping
-— which is what the [hooks in this repository](getting-started.md) do.
+pre-commit hook, pass all the changed files in one invocation rather than looping,
+which is what the [hooks in this repository](getting-started.md) do.
 
-sqlalign never connects to a database. It parses, lays out, and re-parses — that
+sqlalign never connects to a database. It parses, lays out, and re-parses, and that
 is all it does, and it works on files that reference tables you do not have.
 
 ## What is this warning that doesn't say `sqlalign:`?
@@ -452,7 +452,7 @@ sqlalign itself emits is prefixed `sqlalign: <file>:`.
 
 | Code | Meaning |
 |---|---|
-| `0` | Success. Also the code when statements were declined — a passthrough is not an error |
+| `0` | Success. Also the code when statements were declined, because a passthrough is not an error |
 | `1` | `--check` or `--diff` found a file that would change, or `--lint` reported findings |
 | `2` | An unreadable file, a broken config file, or an internal error on a statement. Other files in the same run still process |
 | `3` | More statements were declined than `--max-declines` allows (new in 1.7: it was `1`) |
@@ -465,8 +465,8 @@ from the `1` of "needs formatting".
 
 ## See also
 
-- [Getting started](getting-started.md) — install and first run
-- [Command-line reference](cli.md) — every flag, with worked invocations
-- [Configuration](configuration.md) — committing your team's style
-- [Dialects](dialects.md) — what each dialect supports and declines
-- [Architecture](architecture.md) — the safety model and decline contract in full
+- [Getting started](getting-started.md): install and first run
+- [Command-line reference](cli.md): every flag, with worked invocations
+- [Configuration](configuration.md): committing your team's style
+- [Dialects](dialects.md): what each dialect supports and declines
+- [Architecture](architecture.md): the safety model and decline contract in full

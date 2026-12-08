@@ -13,8 +13,8 @@ change what your SQL means, and it does not lint.
 
 ## Two rules generate most of the layout
 
-**One element per line, separator first.** In any stacked list — select items,
-`GROUP BY` columns, `SET` assignments, `CREATE TABLE` columns — each item gets its
+**One element per line, separator first.** In any stacked list: select items,
+`GROUP BY` columns, `SET` assignments, `CREATE TABLE` columns, each item gets its
 own line, opened by the comma rather than closed by it. In a clause, the first
 item rides the clause keyword's line.
 
@@ -145,7 +145,7 @@ dialect that rewrites `||` as `CONCAT`).
 ### GROUP BY, ORDER BY, LIMIT
 
 `GROUP BY` and `ORDER BY` use the same stacking rule as the select list, with two
-exceptions. A **single item stays inline** — `ORDER BY revenue DESC` above. So do
+exceptions. A **single item stays inline**: `ORDER BY revenue DESC` above. So do
 **positional references**, however many: `GROUP BY 1, 2` stays on one line (see the
 CTE example further down). Two or more named columns stack. `LIMIT` gets its own
 line.
@@ -204,7 +204,7 @@ LIMIT 10;
 
 ## The FROM block
 
-Table aliases align into one column that spans the whole `FROM` block — the base
+Table aliases align into one column that spans the whole `FROM` block: the base
 table and every join together, not each join on its own. Table aliases render
 implicitly, so `FROM orders AS o` comes back as `FROM orders o`.
 
@@ -247,13 +247,13 @@ LEFT JOIN shipping_addresses addr       ON addr.order_id       = ord.order_id
 
 Three columns run the full height of the block: the aliases, the `ON` keyword, and
 the `=` operators. The join conditions therefore read as a two-column table of left
-operand and right operand — across every join at once, not per join. (Table names
+operand and right operand, across every join at once and not per join. (Table names
 are not a column; they start wherever their join keyword ends.)
 
 An extra condition drops to its own line and its `AND` right-aligns to end where
 `ON` ends, so `ON` and `AND` read as one stack of connectives.
 
-Aligning aliases is not unusual — sqlfluff aligns alias expressions too. Carrying
+Aligning aliases is not unusual: sqlfluff aligns alias expressions too. Carrying
 one `ON`/`AND` column across an entire `FROM` block is the unusual part: the other
 formatters surveyed in the README break the line instead of padding it. If you
 want it gone, `--align-targets` drops `join_conditions` and keeps the rest.
@@ -261,7 +261,7 @@ want it gone, `--align-targets` drops `join_conditions` and keeps the rest.
 ## WHERE and HAVING
 
 The first condition rides the keyword's line. Later conditions get their own
-lines, and their `AND`/`OR` right-aligns to **end where the keyword ends** —
+lines, and their `AND`/`OR` right-aligns to **end where the keyword ends**:
 column 5 for `WHERE`, column 6 for `HAVING`. That is why `AND` is indented two
 under `WHERE` and three under `HAVING`.
 
@@ -346,7 +346,7 @@ under `CASE`.
 it when a `WHEN` condition is a compound boolean (`AND`/`OR`), or when a
 `WHEN … THEN …` row would not fit the width limit.
 
-Both forms in one query — the second `CASE` goes long because its second `WHEN`
+Both forms in one query: the second `CASE` goes long because its second `WHEN`
 is compound, even though every row would have fit:
 
 ```sql
@@ -373,7 +373,7 @@ FROM orders;
 
 `CASE` is never left alone on a line: the first `WHEN` always stays with it.
 
-Here is the width trigger on its own — no compound condition, just a result string
+Here is the width trigger on its own: no compound condition, just a result string
 too long for the line:
 
 ```sql
@@ -393,7 +393,7 @@ FROM orders;
 
 ## Window functions
 
-`OVER` takes a space before its paren — it is a keyword, not a function name. A
+`OVER` takes a space before its paren, because it is a keyword, not a function name. A
 window that fits stays on one line. One that does not breaks at window sub-clause
 boundaries, with continuation lines aligned under `PARTITION`. The `AS` alias
 still joins the select list's alias column, measured against the last line:
@@ -516,7 +516,7 @@ WHERE u.id IN (SELECT user_id
 ```
 
 A derived table is deliberately excluded from the `FROM` block's alias and `ON`
-columns — its alias sits on the closing-paren line, anchored to the subquery.
+columns: its alias sits on the closing-paren line, anchored to the subquery.
 
 An inline `VALUES` list, in `FROM` or as a join source, is laid out the same way
 with one row per line and the same leading commas `INSERT ... VALUES` uses. The
@@ -583,10 +583,10 @@ forces a fixed count instead.
 ## MERGE
 
 `MERGE INTO`, `USING` and every `WHEN` branch start a line at column 1, and a
-branch's `THEN` stays on its `WHEN` line. The branch's action — `SET`, the
-column list, `VALUES` — is indented two under it. The `ON` block uses
-`WHERE`-clause geometry — `ON` and `AND` right-aligned to end at column 5, with
-the operators padded — `SET` behaves exactly like an `UPDATE`, and the `INSERT`
+branch's `THEN` stays on its `WHEN` line. The branch's action (`SET`, the
+column list, `VALUES`) is indented two under it. The `ON` block uses
+`WHERE`-clause geometry: `ON` and `AND` right-aligned to end at column 5, with
+the operators padded. `SET` behaves exactly like an `UPDATE`, and the `INSERT`
 column list and `VALUES` tuple stay on one line while they fit, like an
 `INSERT`'s. Aliases follow `table_alias_style`, as in a `SELECT`:
 
@@ -634,7 +634,7 @@ after the comma.
 
 On Redshift, constraints align **per kind** rather than sharing one column, and
 table attributes follow the closing paren, one clause per line. `ENCODE` values
-are identifiers, so they come through exactly as you wrote them — `az64` stays
+are identifiers, so they come through exactly as you wrote them: `az64` stays
 lowercase, `AZ64` stays uppercase:
 
 ```sql
@@ -725,7 +725,7 @@ $$;
 ```
 
 The `WHERE` clause inside the body is aligned by the same rules as one at the top
-level. A larger body shows the full treatment — `DELETE`, an `INSERT` with its
+level. A larger body shows the full treatment: `DELETE`, an `INSERT` with its
 column list, `GET DIAGNOSTICS`, and an `IF`/`THEN`/`ELSE` block:
 
 ```sql
@@ -775,19 +775,32 @@ included, while other statements in the same file still format.
 
 ## Stability
 
-**The style does not change in a patch release.** If you pin `sqlalign~=1.1`,
-every file it formats today it formats identically tomorrow, and a patch upgrade
-cannot land a reformatting commit in your repository.
+**A patch release never changes output.** Pin `sqlalign~=1.7.0` and every file
+formats identically after any 1.7.x upgrade, so a patch upgrade cannot land a
+reformatting commit in your repository.
 
-That is not a promise so much as a property. `samples/queries.sql` and
-`tests/fixtures/expected/` are hand-formatted and compared **byte for byte**, and
-they run as their own CI job. A change to the layout — even one nobody intended —
-turns that job red before it can reach a release. The goldens are the
-specification; the code is what has to agree with them.
+**A minor release changes output only in two named ways**, each listed under
+"Output changes" in [CHANGELOG.md](../../CHANGELOG.md):
 
-When the style does change, it changes in a **minor** release, the changelog says
-which construct moved and why, and the goldens change in their own commit with
-the reason. A style change that arrives without those three things is a bug.
+- a statement that used to be declined (passed through untouched) now formats;
+- output that broke the documented style or a guarantee is fixed.
+
+**A new layout decision waits for the year's style release.** A change to how a
+construct that already formats correctly is laid out lands only in the first
+minor release of a calendar year. Before that it ships behind an opt-in
+`--preview` flag (`preview = true` in `.sqlalign.toml`), so you can try it first.
+The flag arrives with the first change that needs it. Today there is nothing
+behind it, so it does not exist yet.
+
+**If `--check` gates CI,** pin the minor version (`sqlalign~=1.7.0`) and upgrade
+it in its own commit, after running `sqlalign --diff .` to see what would move.
+
+The patch guarantee is a property of the test suite, not only a promise.
+`samples/queries.sql` and `tests/fixtures/expected/` are hand-formatted and
+compared **byte for byte**, and they run as their own CI job. A change to the
+layout, even one nobody intended, turns that job red before it can reach a
+release. The goldens are the specification; the code is what has to agree with
+them.
 
 There is deliberately no `style_version` key to pin. A version selector is worth
 having the day there are two styles to select between and not before: today it
@@ -864,7 +877,7 @@ outputs directly:
 select cust.email, ord.total, ord.order_date from customers cust join orders ord on ord.customer_id = cust.customer_id left join shipping_addresses addr on addr.order_id = ord.order_id and addr.address_type = 'shipping' where ord.order_date >= '2026-07-01' and cust.segment = 'enterprise';
 ```
 
-The default output — the baseline for every comparison that follows:
+The default output, which is the baseline for every comparison that follows:
 
 ```sql
 SELECT cust.email
@@ -878,7 +891,7 @@ WHERE ord.order_date >= '2026-07-01'
   AND cust.segment    = 'enterprise';
 ```
 
-### align — turn the padding off
+### align: turn the padding off
 
 `--no-align` (or `align = false`) keeps sqlalign's line structure and emits one
 space between tokens instead of padding into columns. This is what most published
@@ -903,7 +916,7 @@ WHERE ord.order_date >= '2026-07-01'
 Same lines, same breaks, no padding. Note that the trailing `AND` condition, which
 had been right-aligned under `ON`, falls back to a two-space indent.
 
-### align_targets — keep some columns, drop others
+### align_targets: keep some columns, drop others
 
 `--align-targets` takes a comma-separated list. Anything you leave out collapses
 to a single space; `--no-align` is the shorthand for leaving them all out. An
@@ -919,7 +932,7 @@ unrecognised name is an error, not a silent no-op.
 | `column_constraints` | `NOT NULL`/`DEFAULT`, and Redshift `ENCODE` |
 | `column_aliases` | the alias column alone, inside a select list |
 | `table_aliases` | the alias column alone, across a `FROM`/`JOIN` block |
-| `table_names` | table names padded to a shared column — opt-in, not in the default set |
+| `table_names` | table names padded to a shared column (opt-in, not in the default set) |
 
 Keeping only the alias column:
 
@@ -968,7 +981,7 @@ GROUP BY o.order_id;
 
 The `WHERE` operators still line up; the `AS`, alias and `THEN` columns are gone.
 That same query with everything **except** `case_results` shows how narrow a
-single target's effect is — only the `THEN` column disappears:
+single target's effect is: only the `THEN` column disappears:
 
 ```sh
 sqlalign --align-targets aliases,operators,join_conditions,column_types,column_constraints wide.sql
@@ -1025,7 +1038,7 @@ CREATE TABLE daily_revenue (
 );
 ```
 
-### comma_position — trailing commas
+### comma_position: trailing commas
 
 `--comma-position trailing` moves every separator comma to the end of the
 preceding line. The item column does not move, and no other alignment changes:
@@ -1047,7 +1060,7 @@ WHERE ord.order_date >= '2026-07-01'
   AND cust.segment    = 'enterprise';
 ```
 
-### boolean_operator_position — trailing AND/OR
+### boolean_operator_position: trailing AND/OR
 
 `--boolean-operator-position trailing` moves `AND`/`OR` to the end of the line
 they follow. Conditions then start under the first condition rather than being
@@ -1072,7 +1085,7 @@ WHERE ord.order_date >= '2026-07-01' AND
 This setting and `comma_position` are independent, but the `trailing` preset sets
 both at once.
 
-### on_placement — drop ON below the table
+### on_placement: drop ON below the table
 
 `--on-placement own_line` moves each join's `ON` off the table line and onto its
 own, right-aligned to end at column 5 like a `WHERE`. The alias column stays, and
@@ -1098,7 +1111,7 @@ WHERE ord.order_date >= '2026-07-01'
 
 The condition operators still align across the whole block.
 
-### keyword_case — lowercase keywords
+### keyword_case: lowercase keywords
 
 `--keyword-case lower` lowercases keywords, built-in function names and type names. No
 setting recases identifiers, aliases or string literals.
@@ -1119,7 +1132,7 @@ where ord.order_date >= '2026-07-01'
   and cust.segment    = 'enterprise';
 ```
 
-Type names go with them — and so do the dialect's built-in function names, so
+Type names go with them, and so do the dialect's built-in function names, so
 `SUM(o.total)` renders as `sum(o.total)` and `COUNT(*)` as `count(*)`. A function
 you wrote is an identifier and keeps its spelling in either setting, as does any
 schema-qualified call (`dbo.udf_GetTotal(o.id)`): on a case-sensitive collation
@@ -1145,7 +1158,7 @@ If one of the six presets is close enough, start there and override the rest.
 
 | Preset | Sets |
 |---|---|
-| `house` | nothing — the default style on this page |
+| `house` | nothing set, so the default style on this page applies |
 | `compact` | `align = false` |
 | `trailing` | `comma_position = "trailing"`, `boolean_operator_position = "trailing"` |
 | `dbt` | `keyword_case = "lower"`, `comma_position = "trailing"`, `align = false` |
@@ -1169,7 +1182,7 @@ where ord.order_date >= '2026-07-01'
 ```
 
 Precedence runs built-in defaults, then preset, then config file, then
-command-line flags — so a flag always wins.
+command-line flags, so a flag always wins.
 
 ### Settings sqlalign has to choose for you
 

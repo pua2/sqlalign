@@ -269,14 +269,14 @@ passes through until the quote is fixed.</p>
 </tr>
 <tr>
 <td>T-SQL <code>IF</code>/<code>WHILE</code> inside a procedure body</td>
-<td>sqlglot leaves part of the body unparsed, so there is no tree to lay out — see <a href="dialects.html">Dialects</a></td>
+<td>sqlglot leaves part of the body unparsed, so there is no tree to lay out. See <a href="dialects.html">Dialects</a></td>
 </tr>
 <tr>
 <td>A comment buried inside an expression (a <code>CASE</code> condition or a nested <code>CASE</code> included), in a positional <code>GROUP BY 1, 2</code>, or between two CTEs; a comment before <code>LIMIT</code>, at the end of a CTE body, or before the terminating <code>;</code>; in an <code>INSERT</code> column list or before <code>SET</code>'s keyword on the <code>UPDATE</code> line</td>
-<td>the whole statement passes through rather than the comment being moved or restyled. A comment on its own line elsewhere stays on its own line, directly above the row it preceded, and one on the line after a clause keyword goes above that clause's first row. Every clause that gets one row per term — the select list, <code>FROM</code>, <code>WHERE</code>/<code>HAVING</code>/<code>QUALIFY</code>, <code>GROUP BY</code>, <code>ORDER BY</code>, an <code>UPDATE</code>'s <code>SET</code> — and each <code>WHEN</code> / <code>ELSE</code> branch of a <code>CASE</code> is modelled, in the main query, in each CTE body, in the query under an <code>INSERT</code> or a <code>CREATE TABLE ... AS</code>, and in an <code>UPDATE</code> or <code>DELETE</code></td>
+<td>the whole statement passes through rather than the comment being moved or restyled. A comment on its own line elsewhere stays on its own line, directly above the row it preceded, and one on the line after a clause keyword goes above that clause's first row. Every clause that gets one row per term (the select list, <code>FROM</code>, <code>WHERE</code>/<code>HAVING</code>/<code>QUALIFY</code>, <code>GROUP BY</code>, <code>ORDER BY</code>, an <code>UPDATE</code>'s <code>SET</code>) and each <code>WHEN</code> / <code>ELSE</code> branch of a <code>CASE</code> is modelled, in the main query, in each CTE body, in the query under an <code>INSERT</code> or a <code>CREATE TABLE ... AS</code>, and in an <code>UPDATE</code> or <code>DELETE</code></td>
 </tr>
 <tr>
-<td>Single-line DDL with a spelling sqlglot does not keep — <code>ALTER COLUMN x TYPE t</code>, <code>DROP FUNCTION f()</code>, <code>COPY … WITH CSV HEADER</code></td>
+<td>Single-line DDL with a spelling sqlglot does not keep: <code>ALTER COLUMN x TYPE t</code>, <code>DROP FUNCTION f()</code>, <code>COPY … WITH CSV HEADER</code></td>
 <td>reported as <code>would respell this statement</code>; see below</td>
 </tr>
 </tbody>
@@ -294,8 +294,8 @@ empty argument list names the overload, and to <code>COPY … WITH CSV HEADER FO
 is passed through byte-identical, exactly as any other decline. Before 1.2 these
 were rewritten silently, which was the worse of the two.</p>
 <p>The check counts the tokens either side of formatting and fires when one is
-gained or lost. Order is not compared — the tree check already covers anything
-that moved — and the spellings sqlalign's own settings choose between
+gained or lost. Order is not compared (the tree check already covers anything
+that moved), and the spellings sqlalign's own settings choose between
 (<code>!=</code>/<code>&lt;&gt;</code>, <code>DECIMAL</code>/<code>NUMERIC</code>, an optional <code>AS</code>, type synonyms like
 <code>INT</code>/<code>INTEGER</code>) are normalised away, so an ordinary reformat never trips it.</p>
 <h2 id="why-won-t-it-fix-my-sql">Why won't it fix my SQL?<a class="anchor" href="#why-won-t-it-fix-my-sql" aria-label="Link to this section">#</a></h2>
@@ -311,12 +311,12 @@ one. sqlalign will not:</p>
 </ul>
 <p>Every one of those changes the AST, and a changed AST means the statement is
 passed through untouched. The two knobs where sqlalign does pick a spelling for
-you — <code>--neq-style</code> and <code>--decimal-style</code> — exist only because sqlglot's parser
+you (<code>--neq-style</code> and <code>--decimal-style</code>) exist only because sqlglot's parser
 collapses each of those pairs to a single node, so a form has to be chosen when
 printing. Both are configurable, and both can keep what you wrote (<code>preserve</code>).</p>
 <p>Linting is sqlfluff's job. The two are designed to run together.</p>
 <h2 id="how-do-i-run-it-alongside-sqlfluff">How do I run it alongside sqlfluff?<a class="anchor" href="#how-do-i-run-it-alongside-sqlfluff" aria-label="Link to this section">#</a></h2>
-<p>Run <strong><code>sqlfluff fix</code> first, then sqlalign.</strong> sqlfluff rewrites your SQL — that is
+<p>Run <strong><code>sqlfluff fix</code> first, then sqlalign.</strong> sqlfluff rewrites your SQL, which is
 the point of a linter:</p>
 <pre><code class="language-sql">-- q.sql, before
 SELECT c.id, o.total
@@ -380,7 +380,7 @@ aliasing = implicit
 </code></pre>
 <p>Linting the 22 Postgres golden fixtures under exactly that config produces <strong>zero
 <code>LT*</code> layout violations</strong>. What remains are ordinary lint opinions with nothing to
-do with formatting — <code>AM05</code> (fully qualify joins), <code>RF02</code>/<code>RF04</code> (references and
+do with formatting: <code>AM05</code> (fully qualify joins), <code>RF02</code>/<code>RF04</code> (references and
 keyword-shaped identifiers), <code>ST05</code>/<code>ST06</code>/<code>ST09</code> (subquery placement, column
 order, <code>ON</code> operand order), <code>PG01</code> (excessive locks). Those are for you and your
 team to settle; sqlalign neither causes nor fixes them, because it preserves
@@ -390,9 +390,9 @@ why the project's lint gate passes on every one of those 22 fixtures:</p>
 <pre><code class="language-console">$ sqlfluff lint tests/fixtures/expected/13.sql
 All Finished!
 </code></pre>
-<p>Read it as a worked example, not as a config to copy wholesale — most of what is
+<p>Read it as a worked example, not as a config to copy wholesale, since most of what is
 in there is one team's taste in linting.</p>
-<p>Wire both into CI in whichever order you like — they do not interact at that
+<p>Wire both into CI in whichever order you like, because they do not interact at that
 point:</p>
 <pre><code class="language-sh">sqlfluff lint .
 sqlalign --check .
@@ -519,7 +519,7 @@ padding) if you want output that reads like the rest of a dbt project.</p>
 <p>The design answer is yes, and the reason is the safety net rather than a promise:
 every statement is re-parsed after rendering and its AST compared against the
 input's. If they differ, the original bytes are kept and you get a warning. A
-statement is either laid out or passed through byte-identical — there is no third
+statement is either laid out or passed through byte-identical. There is no third
 outcome.</p>
 <p>Run it in this order anyway, because trust should be earned per repo:</p>
 <pre><code class="language-sh">sqlalign --check .          # which files would change, exit 1 if any would
@@ -540,18 +540,18 @@ can skip it and <code>git log --follow</code> stays usable. <code>git blame</cod
 <ol>
 <li><strong>It is a within-dialect guarantee.</strong> The AST net cannot detect output that is
 valid to sqlglot but invalid to your engine, because the round trip never
-leaves sqlglot's grammar. That is why only five audited dialects are offered —
-see <a href="dialects.html#adding-a-dialect-is-more-than-registering-a-parser">Dialects</a>.</li>
+leaves sqlglot's grammar. That is why only five audited dialects are offered.
+See <a href="dialects.html#adding-a-dialect-is-more-than-registering-a-parser">Dialects</a>.</li>
 <li><strong>Comments are compared separately, because they are not in the AST.</strong> sqlglot
 hangs a comment off the token it precedes rather than putting it in the tree,
 so the AST comparison passes whether or not a comment survived. That was once
-a real gap — a lost comment was invisible to the one check meant to catch a
+a real gap: a lost comment was invisible to the one check meant to catch a
 change in meaning, and two of the worst bugs this project had were exactly
 that: <code>SELECT a -- c,</code> lost a separator, and <code>SELECT a -- note;</code> left the
 statement unterminated so it swallowed the next one. Since 1.1 each statement
 is also compared on the comments it carries, and one that would differ is
 passed through like any other. Inside a <code>$$</code> body the tokenizer sees one
-string literal, so those statements are compared structurally instead — and
+string literal, so those statements are compared structurally instead, and
 the body renderer holds the same line by construction: a same-line trailing
 comment is reproduced verbatim, and a comment position it does not model
 declines as <code>comment inside a procedural clause</code> rather than guessing.</li>
@@ -566,7 +566,7 @@ test suite asserts that byte-for-byte for all 33 golden fixtures.</p>
 <h2 id="how-fast-is-it">How fast is it?<a class="anchor" href="#how-fast-is-it" aria-label="Link to this section">#</a></h2>
 <p>Fast enough for a pre-commit hook on a whole repository. Reproduce these with
 <code>uv run python tools/benchmark.py</code>, which builds a tree from the vendored corpus
-and times the CLI end to end — interpreter start, imports and all, because that
+and times the CLI end to end, with interpreter start, imports and all, because that
 is what you actually wait for.</p>
 <p>On an Apple M3 Pro, Python 3.12, 500 files totalling 1.4 MB:</p>
 <table>
@@ -591,7 +591,7 @@ is what you actually wait for.</p>
 <tr>
 <td>Startup alone</td>
 <td>0.10 s</td>
-<td>—</td>
+<td>n/a</td>
 </tr>
 </tbody>
 </table>
@@ -599,16 +599,16 @@ is what you actually wait for.</p>
 thousand</strong>.</p>
 <p><strong>There is no <code>--jobs</code> flag, deliberately.</strong> These numbers are why: a thousand-file
 project checks in the time a test suite spends collecting, and the case that
-actually runs often — a pre-commit hook over the handful of files you changed —
+actually runs often (a pre-commit hook over the handful of files you changed)
 is dominated by startup rather than by formatting. Parallelism would buy a few
 seconds on the largest repositories and cost ordered output, aggregated
 <code>--report</code> counts, and a second way for the tool to fail. If your repository is
 large enough that this is wrong, that is worth an issue.</p>
 <p>About 0.10 s of every run is Python startup plus importing sqlglot, so a
 one-file-per-invocation hook pays that each time. If you are wiring up a
-pre-commit hook, pass all the changed files in one invocation rather than looping
-— which is what the <a href="getting-started.html">hooks in this repository</a> do.</p>
-<p>sqlalign never connects to a database. It parses, lays out, and re-parses — that
+pre-commit hook, pass all the changed files in one invocation rather than looping,
+which is what the <a href="getting-started.html">hooks in this repository</a> do.</p>
+<p>sqlalign never connects to a database. It parses, lays out, and re-parses, and that
 is all it does, and it works on files that reference tables you do not have.</p>
 <h2 id="what-is-this-warning-that-doesn-t-say-sqlalign">What is this warning that doesn't say <code>sqlalign:</code>?<a class="anchor" href="#what-is-this-warning-that-doesn-t-say-sqlalign" aria-label="Link to this section">#</a></h2>
 <pre><code class="language-console">'GRANT SELECT ON ALL TABLES IN SCHEMA analytics TO readonly_user' contains unsupported syntax. Falling back to parsing as a 'Command'.
@@ -628,7 +628,7 @@ sqlalign itself emits is prefixed <code>sqlalign: &lt;file&gt;:</code>.</p>
 <tbody>
 <tr>
 <td><code>0</code></td>
-<td>Success. Also the code when statements were declined — a passthrough is not an error</td>
+<td>Success. Also the code when statements were declined, because a passthrough is not an error</td>
 </tr>
 <tr>
 <td><code>1</code></td>
@@ -651,11 +651,11 @@ consisting entirely of statements sqlalign cannot format is reported clean by
 from the <code>1</code> of &quot;needs formatting&quot;.</p>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
 <ul>
-<li><a href="getting-started.html">Getting started</a> — install and first run</li>
-<li><a href="cli.html">Command-line reference</a> — every flag, with worked invocations</li>
-<li><a href="configuration.html">Configuration</a> — committing your team's style</li>
-<li><a href="dialects.html">Dialects</a> — what each dialect supports and declines</li>
-<li><a href="architecture.html">Architecture</a> — the safety model and decline contract in full</li>
+<li><a href="getting-started.html">Getting started</a>: install and first run</li>
+<li><a href="cli.html">Command-line reference</a>: every flag, with worked invocations</li>
+<li><a href="configuration.html">Configuration</a>: committing your team's style</li>
+<li><a href="dialects.html">Dialects</a>: what each dialect supports and declines</li>
+<li><a href="architecture.html">Architecture</a>: the safety model and decline contract in full</li>
 </ul>
 </main>
   <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#why-did-my-statement-not-get-formatted">Why did my statement not get formatted?</a><a class="lvl3" href="#why-quot-would-respell-this-statement-quot">Why &amp;quot;would respell this statement&amp;quot;?</a><a class="lvl2" href="#why-won-t-it-fix-my-sql">Why won&#x27;t it fix my SQL?</a><a class="lvl2" href="#how-do-i-run-it-alongside-sqlfluff">How do I run it alongside sqlfluff?</a><a class="lvl2" href="#how-do-i-make-sqlalign-leave-one-statement-alone">How do I make sqlalign leave one statement alone?</a><a class="lvl2" href="#does-it-work-on-windows-with-crlf-files">Does it work on Windows / with CRLF files?</a><a class="lvl2" href="#does-it-handle-dbt-and-jinja">Does it handle dbt and Jinja?</a><a class="lvl2" href="#is-it-safe-to-run-on-my-whole-repo">Is it safe to run on my whole repo?</a><a class="lvl2" href="#how-fast-is-it">How fast is it?</a><a class="lvl2" href="#what-is-this-warning-that-doesn-t-say-sqlalign">What is this warning that doesn&#x27;t say sqlalign:?</a><a class="lvl2" href="#why-did-the-exit-code-come-back-non-zero">Why did the exit code come back non-zero?</a><a class="lvl2" href="#see-also">See also</a></aside>

@@ -17,7 +17,7 @@ which thing broke:
 
 | Job | What it protects |
 |---|---|
-| `goldens` | the style, byte for byte — this is what makes the stability policy true |
+| `goldens` | the style, byte for byte, which is what makes the stability policy true |
 | `docs` | the committed site still matches its generator |
 | `action` | `action.yml` is a published interface; nothing else runs it |
 | `sqlfluff-floor` | the oldest sqlfluff the `lint` extra allows |
@@ -42,7 +42,7 @@ green once). Check the printed version every time.
 ## The goldens are the specification
 
 `samples/queries.sql` holds hand-formatted SQL, and `tests/fixtures/expected/`
-holds what the formatter must produce for each one — **byte for byte**. They are
+holds what the formatter must produce for each one, **byte for byte**. They are
 not regression snapshots to be regenerated when they disagree with the code;
 they are the definition of the house style, and the code is what has to change.
 
@@ -61,8 +61,8 @@ is passed through unchanged instead. Their tokens are compared too, one for one
 and in order: output that differs from its input by anything but a documented
 respelling (`src/sqlalign/tokenguard.py` lists them) is declined the same way.
 If you find a decline whose reason is `formatting would change semantics`, that
-is a **bug in the renderer**, not a construct nobody implemented
-— `tests/test_no_silent_declines.py` exists to catch exactly that, and it is
+is a **bug in the renderer**, not a construct nobody implemented.
+`tests/test_no_silent_declines.py` exists to catch exactly that, and it is
 worth reading before adding a layout handler.
 
 **Formatting must be idempotent.** `format(format(x)) == format(x)`, always. A
@@ -73,7 +73,7 @@ than a single run.
 ## Declining is a feature
 
 A construct the layout does not model is passed through byte-identical with a
-warning, and the run still exits `0`. That is the contract, not a shortcoming —
+warning, and the run still exits `0`. That is the contract, not a shortcoming:
 it is what makes the tool safe to run across a repository you did not write.
 
 When you add a decline, name it. `raise Unsupported("CTE MATERIALIZED")` tells
@@ -99,5 +99,5 @@ generator produces, so a forgotten rebuild cannot ship.
 ## Style
 
 Match the surrounding code. Comments explain what the code is and why it has to
-be that way — not what it used to be, or how a bug was found. That belongs in
+be that way, not what it used to be or how a bug was found. That belongs in
 the commit message.

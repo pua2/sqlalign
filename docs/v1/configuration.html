@@ -228,7 +228,7 @@ file it is about to format. At each directory it takes the first of:</p>
 </tr>
 </tbody>
 </table>
-<p>The first directory that has either one wins, and it stops there — settings are
+<p>The first directory that has either one wins, and it stops there: settings are
 <strong>not</strong> merged across levels. A <code>pyproject.toml</code> without a <code>[tool.sqlalign]</code>
 table is skipped entirely, so a repo that already has a <code>pyproject.toml</code> for
 other tools is unaffected until you add the table.</p>
@@ -261,8 +261,8 @@ comma_position = &quot;trailing&quot;
 <p>Settings compose in this order, each layer winning over the one before it:</p>
 <pre><code>built-in defaults  &lt;  preset  &lt;  config file  &lt;  command-line flags
 </code></pre>
-<p>A <strong>preset only supplies a base</strong>. Any key you set explicitly — in the config
-file or on the command line — layers on top of it, so <code>preset</code> plus an override
+<p>A <strong>preset only supplies a base</strong>. Any key you set explicitly (in the config
+file or on the command line) layers on top of it, so <code>preset</code> plus an override
 means both, not one or the other:</p>
 <pre><code class="language-toml">preset         = &quot;compact&quot;    # base: no alignment padding
 comma_position = &quot;trailing&quot;   # ...and trailing commas on top
@@ -313,7 +313,7 @@ error (see <a href="#unknown-keys-are-an-error">Unknown keys</a>).</p>
 <td><code>width</code></td>
 <td>integer</td>
 <td><code>100</code></td>
-<td>Target line width for wrapping decisions. A target, not a hard cap — see below.</td>
+<td>Target line width for wrapping decisions. A target, not a hard cap (see below).</td>
 </tr>
 <tr>
 <td><code>align</code></td>
@@ -325,7 +325,7 @@ error (see <a href="#unknown-keys-are-an-error">Unknown keys</a>).</p>
 <td><code>align_targets</code></td>
 <td>list of strings</td>
 <td>all but <code>table_names</code></td>
-<td>Which alignment columns are padded — the nine names in the <a href="cli.html#alignment-targets">CLI reference's target table</a>. Anything omitted collapses to a single space.</td>
+<td>Which alignment columns are padded: the nine names in the <a href="cli.html#alignment-targets">CLI reference's target table</a>. Anything omitted collapses to a single space.</td>
 </tr>
 <tr>
 <td><code>comma_position</code></td>
@@ -427,7 +427,7 @@ error (see <a href="#unknown-keys-are-an-error">Unknown keys</a>).</p>
 <td><code>exclude</code></td>
 <td>list of glob strings (a bare string is also accepted)</td>
 <td>none</td>
-<td>Skip matching files when a directory is expanded. Selects files, not style — see <a href="#excluding-files">Excluding files</a>.</td>
+<td>Skip matching files when a directory is expanded. Selects files, not style. See <a href="#excluding-files">Excluding files</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -438,8 +438,8 @@ Type names are not among them: sqlglot collapses those too (<code>int</code> and
 <code>decimal</code> and <code>numeric</code>), but the renderer puts back the spelling the statement
 used. <code>decimal_style</code> exists to make <code>decimal</code>/<code>numeric</code> uniform if you want it.</p>
 <h3 id="not-config-keys">Not config keys<a class="anchor" href="#not-config-keys" aria-label="Link to this section">#</a></h3>
-<p><code>--line-ending</code> is the only setting with no config key. <code>--dialect</code> has one —
-see the <code>dialect</code> row above — and the flag overrides it for a one-off run.</p>
+<p><code>--line-ending</code> is the only setting with no config key. <code>--dialect</code> has one
+(see the <code>dialect</code> row above), and the flag overrides it for a one-off run.</p>
 <h3 id="width-is-a-target-not-a-limit"><code>width</code> is a target, not a limit<a class="anchor" href="#width-is-a-target-not-a-limit" aria-label="Link to this section">#</a></h3>
 <p><code>width</code> drives wrapping decisions, but a construct anchored deep in an indent is
 allowed some room past it rather than being shredded. On the multi-join sample,
@@ -474,7 +474,7 @@ team's existing style and override the rest.</p>
 <tbody>
 <tr>
 <td><code>house</code></td>
-<td>nothing — the built-in defaults</td>
+<td>nothing set, so the built-in defaults apply</td>
 <td>Teams adopting sqlalign's columnar style as-is: aligned, leading separators, <code>ON</code> inline, uppercase keywords.</td>
 </tr>
 <tr>
@@ -494,7 +494,7 @@ team's existing style and override the rest.</p>
 </tr>
 </tbody>
 </table>
-<p>Everything a preset does not set stays at the built-in default — <code>dbt</code> leaves
+<p>Everything a preset does not set stays at the built-in default: <code>dbt</code> leaves
 <code>boolean_operator_position</code> at <code>leading</code>, for instance. Run
 <code>sqlalign --isolated --preset NAME --show-config file.sql</code> to see the full
 picture for any of them.</p>
@@ -640,7 +640,7 @@ WHERE a = 1
   AND b = 2;
 </code></pre>
 <p>Use it when one config file is shared with a <strong>newer</strong> sqlalign that knows keys
-your version does not — a mixed-version team, or a rollout in progress. Do not
+your version does not, such as a mixed-version team, or a rollout in progress. Do not
 use it as a default in CI: that gives you the silent no-op the strict behaviour
 exists to prevent. Note that it only relaxes unknown <strong>keys</strong>; a bad <em>value</em> is
 still a hard error either way.</p>
@@ -668,7 +668,7 @@ protect_templating = true
 # blank_lines_between_statements is unset: one blank line between two
 # multi-line statements, none otherwise. Set an integer to force a count.
 </code></pre>
-<p>The body is valid TOML you can paste straight into a <code>.sqlalign.toml</code> — that
+<p>The body is valid TOML you can paste straight into a <code>.sqlalign.toml</code>. That
 round trip is a tested guarantee, which is why an unset
 <code>blank_lines_between_statements</code> is emitted commented out rather than as
 something with no TOML spelling.</p>
@@ -677,7 +677,7 @@ something with no TOML spelling.</p>
 <li>It reports on the <strong>first path</strong> you give it, since config resolution is per
 file. To compare two directories, run it twice.</li>
 <li>The path does not have to be a file that exists, or a file at all. A directory
-works, and so does a filename you are about to create — sqlalign only needs a
+works, and so does a filename you are about to create, since sqlalign only needs a
 location to start the walk from.</li>
 <li>With <code>--isolated</code> it prints <code># built-in defaults (no config file found)</code> even
 when a config file exists nearby. That header means &quot;none was consulted&quot;, not
@@ -694,7 +694,7 @@ when a config file exists nearby. That header means &quot;none was consulted&quo
 <tbody>
 <tr>
 <td><code>--config PATH</code></td>
-<td>Use this file instead of discovering one. Any filename works — it does not have to be called <code>.sqlalign.toml</code>. A <code>pyproject.toml</code> passed this way is still read from its <code>[tool.sqlalign]</code> table.</td>
+<td>Use this file instead of discovering one. Any filename works, and it does not have to be called <code>.sqlalign.toml</code>. A <code>pyproject.toml</code> passed this way is still read from its <code>[tool.sqlalign]</code> table.</td>
 </tr>
 <tr>
 <td><code>--isolated</code></td>
@@ -708,7 +708,7 @@ discovery:</p>
 sqlalign: /tmp/nope.toml: [Errno 2] No such file or directory: '/tmp/nope.toml'
 </code></pre>
 <p>Reach for <code>--isolated</code> when you want to prove what sqlalign does with no local
-influence — reproducing a bug report, or checking whether a config is the reason
+influence: reproducing a bug report, or checking whether a config is the reason
 for a diff you did not expect.</p>
 <h2 id="excluding-files">Excluding files<a class="anchor" href="#excluding-files" aria-label="Link to this section">#</a></h2>
 <p><code>exclude</code> skips files when you hand sqlalign a <strong>directory</strong>. It selects files
@@ -745,7 +745,7 @@ at all. Expect it to pick up files your normal runs skip.</li>
 <h2 id="a-realistic-committed-config">A realistic committed config<a class="anchor" href="#a-realistic-committed-config" aria-label="Link to this section">#</a></h2>
 <p>This is the shape most repos end up with: a preset, two or three deliberate
 overrides, and the excludes.</p>
-<pre><code class="language-toml"># .sqlalign.toml — committed at the repo root
+<pre><code class="language-toml"># .sqlalign.toml, committed at the repo root
 #
 # Style is `trailing`: sqlalign's columnar alignment, but with the commas and
 # AND/OR at end of line, which is what our existing SQL already does.
