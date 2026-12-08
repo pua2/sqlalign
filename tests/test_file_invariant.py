@@ -82,3 +82,41 @@ def test_the_file_guard_sees_literals_inside_commands(dialect, sql, literal):
 def test_the_file_guard_sees_literals_inside_a_body():
     sql = "CREATE FUNCTION f() RETURNS int AS $$ SELECT 'x;y'; $$ LANGUAGE sql;\n"
     assert opaque_text(sql, "postgres")[0] == ["'x;y'"]
+
+
+def test_a_doubled_quote_under_redshift_is_kept_and_the_file_is_formatted():
+    sql = ("comment on view a.b is 'Today''s snapshot';\n"
+           "comment on column a.b.c is 'x';\nselect 1;\n")
+    result = format_sql(sql, "redshift")
+    assert result.text == ("COMMENT ON VIEW a.b IS 'Today''s snapshot';\n"
+                           "COMMENT ON COLUMN a.b.c IS 'x';\nSELECT 1;\n")
+    assert result.declines == () and result.warnings == []
+    assert format_sql(result.text, "redshift").text == result.text
+
+
+def test_a_value_written_both_ways_under_redshift_is_not_respelt():
+    sql = "select 'it''s' as a, 'it\\'s' as b;\n"
+    result = format_sql(sql, "redshift")
+    assert "'it''s'" in result.text or result.text == sql
+    assert formatter.file_opaque_equal(sql, result.text, "redshift")
+
+
+def test_one_statement_that_changes_a_literal_is_passed_through_alone(monkeypatch):
+    real = formatter._format_statement
+
+    def corrupting(stmt, dialect, style):
+        out = real(stmt, dialect, style)
+        return out.replace("'keep'", "'kept'")
+
+    monkeypatch.setattr(formatter, "_format_statement", corrupting)
+    # The per-statement checks would catch this first; the file check is under test.
+    monkeypatch.setattr(formatter, "ast_equal", lambda *a: True)
+    monkeypatch.setattr(formatter, "spelling_equal", lambda *a: True)
+    monkeypatch.setattr(formatter, "_check_tokens", lambda *a: None)
+    text = "select 'keep' as a from t;\nselect b from u where c = 1;\n"
+    result = format_sql(text, "postgres")
+    assert result.text == "select 'keep' as a from t;\nSELECT b\nFROM u\nWHERE c = 1;\n"
+    assert any("string literal or comment" in w and "select 'keep'" in w
+               for w in result.warnings)
+    assert result.outcomes == ("formatted",)
+    assert [d.kind for d in result.declines] == ["safety"]

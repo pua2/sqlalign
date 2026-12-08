@@ -137,8 +137,11 @@ def test_a_trailing_comment_does_not_grow_the_gap_between_statements():
 def test_ordinary_statement_spacing_is_unchanged():
     assert fmt("select a from t;\nselect c from u;") == (
         "SELECT a\nFROM t;\n\nSELECT c\nFROM u;")
+
+
+def test_two_statements_on_one_line_each_start_their_own_line():
     assert fmt("select a from t; select c from u;") == (
-        "SELECT a\nFROM t; SELECT c\nFROM u;")
+        "SELECT a\nFROM t;\n\nSELECT c\nFROM u;")
 
 
 def test_an_empty_semicolon_is_not_a_statement():

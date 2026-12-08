@@ -45,7 +45,7 @@ def test_qualify_sits_between_having_and_order_by():
 
 def test_do_nothing():
     assert fmt("insert into t (a) values (1) on conflict do nothing;") == (
-        "INSERT INTO t\n(  a)\nVALUES (1)\nON CONFLICT DO NOTHING;"
+        "INSERT INTO t (a)\nVALUES (1)\nON CONFLICT DO NOTHING;"
     )
 
 
@@ -56,10 +56,7 @@ def test_do_update_reuses_the_update_set_geometry():
                "values (1, 'a@b.c', 'now') "
                "on conflict (customer_id) do update set email = excluded.email, "
                "updated_at = 'now';") == (
-        "INSERT INTO customers\n"
-        "(  customer_id\n"
-        " , email\n"
-        " , updated_at)\n"
+        "INSERT INTO customers (customer_id, email, updated_at)\n"
         "VALUES (1, 'a@b.c', 'now')\n"
         "ON CONFLICT (customer_id) DO UPDATE\n"
         "SET email      = excluded.email\n"

@@ -56,7 +56,7 @@ from sqlalign.layout import (
     table_hints,
     table_name,
 )
-from sqlalign.layout.conditions import predicate_segs, split_conjunction
+from sqlalign.layout.conditions import on_condition, split_conjunction
 from sqlalign.layout.subquery import derived_from_lines, derived_table_lines
 
 # Join args (verified empirically against pinned sqlglot v30.14, exp.Join.arg_types)
@@ -97,14 +97,14 @@ def from_join_lines(select, anchor, dialect, width):
     # scope. Without this it fell through to `_ref_text` and came out flattened
     # onto one line: the same statement laid out two different ways depending
     # on whether it happened to have a JOIN.
-    from_derived = isinstance(frm.this, exp.Subquery)
-    # `FROM (VALUES ...) AS v(a, b)` beside a JOIN. `_ref_text` renders the
-    # Values node without its parens, which Postgres rejects, and `ast_equal`
+    #
+    # `FROM (VALUES ...) v(a, b)` is a derived table too: `_ref_text` would render
+    # the Values node without its parens, which Postgres rejects, and `ast_equal`
     # cannot see it, since sqlglot reads its own lenient output back happily.
-    from_values = isinstance(frm.this, exp.Values)
+    from_derived = isinstance(frm.this, (exp.Subquery, exp.Values))
 
     # (join_keyword_or_"FROM", table_node, join_node_or_None) per REGULAR row.
-    regular = [] if (from_derived or from_values) else [("FROM", frm.this, None)]
+    regular = [] if from_derived else [("FROM", frm.this, None)]
     regular += [(row_keyword(j), j.this, j)
                 for j in joins if not _is_derived(j)]
 
@@ -171,10 +171,11 @@ def from_join_lines(select, anchor, dialect, width):
             # operator column still align across the block.
             by_id[id(join)] = _on_own_line_rows(
                 lead, conditions, joiner, scope, row_anchor, dialect, bools_trail,
-                _block_keyword_width(regular))
+                _block_keyword_width(regular), width)
             continue
-        rows = [Line(row_anchor, [*lead, Seg("ON", scope=scope, kind="on"),
-                                  *predicate_segs(conditions[0], scope, dialect)])]
+        first_col = row_anchor + len(" ".join(seg.text for seg in lead)) + len(" ON ")
+        segs, extra = on_condition(conditions[0], scope, first_col, row_anchor, dialect, width)
+        rows = [Line(row_anchor, [*lead, Seg("ON", scope=scope, kind="on"), *segs]), *extra]
         # A continuation AND/OR row carries a base indent of anchor + 2 (the same
         # 2-space continuation WHERE/HAVING use) rather than bare `anchor`. Its
         # ON-column position still comes from the kind="on" tag, which the
@@ -197,18 +198,16 @@ def from_join_lines(select, anchor, dialect, width):
                 head = Seg("", scope=scope, kind="on")
             else:
                 head = Seg(joiner, scope=scope, kind="on")
-            rows.append(Line(row_anchor + 2, [head, *predicate_segs(cond, scope, dialect)]))
+            segs, extra = on_condition(cond, scope, row_anchor + 2 + len(joiner) + 1,
+                                       row_anchor + 2, dialect, width)
+            rows.append(Line(row_anchor + 2, [head, *segs]))
+            rows.extend(extra)
         by_id[id(join)] = rows
 
     if from_derived:
         lines = derived_from_lines(frm, anchor, dialect, width)
-    elif from_values:
-        kw_anchor, kw_text = clause_head("FROM", anchor)
-        lines = [Line(kw_anchor, [Seg(kw_text), Seg(render_expr(frm.this, dialect))])]
     else:
-        lines = list(by_id[None])
-    if not from_derived and not from_values:
-        lines = attach_comments(lines, frm.this, anchor)
+        lines = attach_comments(list(by_id[None]), frm.this, anchor)
     for j in joins:
         rows = (derived_table_lines(j, anchor, dialect, width)
                 if _is_derived(j) else by_id[id(j)])
@@ -227,7 +226,9 @@ def _ref_text(table, dialect):
     if isinstance(table, exp.Lateral):
         bare = table.copy()
         bare.set("alias", None)
-        return render_expr(bare, dialect)
+        # An APPLY row names its keyword itself: the call is all that is left.
+        return render_expr(bare.this if bare.args.get("cross_apply") is not None else bare,
+                           dialect)
     return table_name(table, dialect)
 
 
@@ -236,7 +237,7 @@ def _is_derived(join):
     LATERAL. Both get subquery.py's derived-table geometry rather than this
     module's shared columns."""
     inner = join.this.this if isinstance(join.this, exp.Lateral) else join.this
-    return isinstance(inner, exp.Subquery)
+    return isinstance(inner, (exp.Subquery, exp.Values))
 
 
 def _table_col(anchor):
@@ -262,7 +263,8 @@ def _block_keyword_width(regular):
     return max(widths)
 
 
-def _on_own_line_rows(lead, conditions, joiner, scope, anchor, dialect, bools_trail, max_kw):
+def _on_own_line_rows(lead, conditions, joiner, scope, anchor, dialect, bools_trail, max_kw,
+                      width):
     """`Style.on_placement == "own_line"`: the table reference keeps its own row
     and every ON/AND condition follows indented 2, keywords right-justified
     against each other (`ON` ending where `AND` ends), which is exactly the
@@ -280,7 +282,9 @@ def _on_own_line_rows(lead, conditions, joiner, scope, anchor, dialect, bools_tr
         else:
             head = Seg(kw if river else kw.rjust(max_kw))
         row_indent = anchor + (len("ON ") if river and i else 0) if river else anchor + 2
-        rows.append(Line(row_indent, [head, *predicate_segs(cond, scope, dialect)]))
+        segs, extra = on_condition(cond, scope, row_indent + max_kw + 1, row_indent, dialect, width)
+        rows.append(Line(row_indent, [head, *segs]))
+        rows.extend(extra)
     return rows
 
 
@@ -294,8 +298,8 @@ def _guard_joins(joins):
             # reference. One wrapping a SUBQUERY needs the derived-table layout,
             # and its alias lives on the Lateral rather than on the subquery, so
             # it is a distinct shape: declined until it is modelled.
-            guard_args(j.this, {"this", "alias"}, "LATERAL")
-        elif not isinstance(j.this, (exp.Table, exp.Subquery)):
+            guard_args(j.this, {"this", "alias", "cross_apply"}, "LATERAL")
+        elif not isinstance(j.this, (exp.Table, exp.Subquery, exp.Values)):
             raise Unsupported("join: non-table")
         has_on = j.args.get("on") is not None
         has_using = bool(j.args.get("using"))

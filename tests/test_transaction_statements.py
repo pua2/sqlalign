@@ -41,10 +41,10 @@ def test_an_analyze_table_name_keeps_its_case_in_either_keyword_case(keyword_cas
     assert "MyTable (a, B)" in result.text
 
 
-def test_a_function_name_still_follows_the_keyword_case():
-    """Only a table misparsed as a call is the author's; a real call keeps the
-    house rule that function names are cased like keywords."""
-    assert format_sql("set x = MyFunc(1);\n").text == "SET x = MYFUNC(1);\n"
+def test_a_user_function_name_keeps_its_case():
+    """A call to a function the dialect does not ship is the author's, like a
+    table misparsed as a call."""
+    assert format_sql("set x = MyFunc(1);\n").text == "SET x = MyFunc(1);\n"
 
 
 def test_lower_keyword_case():

@@ -12,12 +12,17 @@ def test_a_short_in_subquery_in_on_stays_on_its_row(negation):
     assert f"AND u.k {negation.upper()}IN (SELECT k FROM v);" in r.text
 
 
-def test_a_long_in_subquery_in_on_declines():
+def test_a_long_in_subquery_in_on_hangs_from_the_row():
     sql = ("select a from t join u on u.k in (select k from v where v.something_long = 1"
            " and v.other_long_name = 2 and v.third = 3);\n")
     r = format_sql(sql, "postgres")
-    assert r.text == sql
-    assert [d.reason for d in r.declines] == ["IN (subquery) too long for its row"]
+    assert not r.declines
+    assert r.text == ("SELECT a\nFROM t\nJOIN u ON u.k IN (\n"
+                      "        SELECT k\n        FROM v\n"
+                      "        WHERE v.something_long  = 1\n"
+                      "          AND v.other_long_name = 2\n"
+                      "          AND v.third           = 3\n    );\n")
+    assert format_sql(r.text, "postgres").text == r.text
 
 
 def test_snowflake_not_in_subquery_is_laid_out_as_written():

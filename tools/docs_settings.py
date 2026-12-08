@@ -162,7 +162,9 @@ SETTINGS: tuple[Setting, ...] = (
         summary=SETTING_SUMMARIES["neq_style"],
         detail="`<>` and `!=` parse to the same node, so the distinction is lost "
                "before layout ever runs and one of them has to be chosen. Set it "
-               "to whatever your linter expects.",
+               "to whatever your linter expects, or to `preserve` to read each "
+               "comparison's own spelling back from its source, so a statement "
+               "that writes both keeps each.",
         values=("!=", "<>"),
         sample="select a from t where status != 'draft' and total <> 0;",
     ),

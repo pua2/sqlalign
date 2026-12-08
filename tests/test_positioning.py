@@ -149,15 +149,30 @@ def test_the_decline_examples_in_the_guide_actually_decline():
         assert result.declines, f"{page} presents {sql!r} as a decline, but it formats"
 
 
+def _exit_rows(text):
+    return {line.split("|")[1].strip(): line for line in text.splitlines()
+            if line.startswith("| `") and line.split("|")[1].strip().strip("`").isdigit()}
+
+
 def test_the_exit_code_table_matches_the_gates():
-    """`--max-declines` and `--lint` return 1 on their own findings; the table
-    said only --check/--diff ever did, so CI reading 1 as "would reformat"
-    misread both."""
-    cli = GUIDE["cli.md"]
-    row = next(line for line in cli.splitlines() if line.startswith("| `1` |"))
-    for gate in ("--check", "--diff", "--max-declines", "--lint"):
-        assert gate in row, f"the exit-1 row does not mention {gate}"
-    assert "141" in cli, "the SIGPIPE exit is undocumented"
+    """Each gate has its own code: `--check`, `--diff` and `--lint` return 1,
+    `--max-declines` returns 3 so CI can tell "cannot format" from "needs
+    formatting", and an internal error returns 2."""
+    rows = _exit_rows(GUIDE["cli.md"])
+    for gate in ("--check", "--diff", "--lint"):
+        assert gate in rows["`1`"], f"the exit-1 row does not mention {gate}"
+    assert "--max-declines" in rows["`3`"] and "--max-declines" not in rows["`1`"]
+    assert "internal error" in rows["`2`"]
+    assert "141" in GUIDE["cli.md"], "the SIGPIPE exit is undocumented"
+
+
+def test_the_exit_code_table_is_the_same_in_every_place_it_appears():
+    """The README, the CLI reference and the getting-started page each carry the
+    table; the 0/1/2/3 rows must not drift apart."""
+    tables = [_exit_rows(GUIDE["cli.md"]), _exit_rows(GUIDE["getting-started.md"]),
+              _exit_rows(README)]
+    for code in ("`0`", "`1`", "`2`", "`3`"):
+        assert len({t[code] for t in tables}) == 1, f"exit {code} reads differently"
 
 
 def test_the_shipped_hooks_are_documented():

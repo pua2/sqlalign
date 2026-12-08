@@ -39,15 +39,9 @@ GROUP BY 1;
 MERGE INTO dim_customer t
 USING stg_customer s
   ON t.id = s.id
-WHEN MATCHED
-THEN UPDATE
-SET name       = s.name
-  , updated_at = CURRENT_TIMESTAMP
-WHEN NOT MATCHED
-THEN INSERT
-(  id
- , name)
-VALUES
-(  s.id
- , s.name
-);
+WHEN MATCHED THEN UPDATE
+  SET name       = s.name
+    , updated_at = CURRENT_TIMESTAMP
+WHEN NOT MATCHED THEN INSERT
+  (id, name)
+  VALUES (s.id, s.name);

@@ -150,13 +150,12 @@ def test_the_guard_still_rejects_a_real_change():
 
 @pytest.mark.parametrize("dialect,quoted", [("postgres", '"cte"'),
                                             ("redshift", '"cte"'),
-                                            ("tsql", "[cte]")])
+                                            ("tsql", '"cte"')])
 def test_a_quoted_cte_name_keeps_its_quotes(dialect, quoted):
     """`WITH "cte" AS` came out as bare `WITH cte AS`, which names a different
     relation in Postgres and is a syntax error whenever the name needs quoting.
 
-    T-SQL spells the quoting `[cte]`, which is sqlglot rendering the identifier
-    in the target dialect rather than the quoting being lost.
+    T-SQL keeps the delimiters the name was written with (#247), here `"cte"`.
     """
     result = format_sql('WITH "cte" AS (SELECT a FROM x) SELECT a FROM "cte";', dialect)
     assert not result.warnings, result.warnings

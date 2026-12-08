@@ -77,6 +77,17 @@ CORPUS = [
     "with c as (select 1 as x) select * from c union all select 2;",
     "create table t (a int primary key, b text not null, c numeric(10, 2));",
     "create function f() returns int as $$ begin return 1; end; $$ language plpgsql;",
+    # Constructs that wrap at the width (tests/test_wrap_at_width.py has their output).
+    "select a, is_x and is_y and is_z and some_long_flag_name_number_one and "
+    "some_long_flag_name_number_two and some_long_flag_name_number_three as ok, b from t "
+    "where c in ('lender_principal', 'lender_co_principal', 'participant_principal', "
+    "'participant_co_principal', 'lender_interest', 'lender_customary_fee');",
+    "select first_name_column || ' ' || middle_name_column || ' ' || last_name_column "
+    "|| ' ' || suffix_name_column || ' ' || nickname_column as full_name from people "
+    "where x = (select max(y) from b bb where bb.k = a.k and bb.longcolumnname = "
+    "a.longcolumnname and bb.other = 1);",
+    "create unique index some_long_index_name_uniq on a.some_long_table_name "
+    "(report_month, cost_type, customer_source, product_type, customer_type) where is_current;",
 ]
 
 

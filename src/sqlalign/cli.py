@@ -12,6 +12,7 @@ from pathlib import Path
 
 from sqlalign import configfile
 from sqlalign.formatter import format_sql
+from sqlalign.layout import UNPARSED
 from sqlalign.lint import LintUnavailable, lint, version_warning
 from sqlalign.sqlfluffconfig import sqlfluff_config
 from sqlalign.style import (
@@ -22,6 +23,11 @@ from sqlalign.style import (
 )
 
 DEFAULT_DIALECT = "postgres"
+
+# The exit codes, in the order they win when several apply: 2 beats 3 beats 1.
+EXIT_CHANGES = 1       # --check/--diff: a file would change; --lint: findings
+EXIT_ERROR = 2         # a file could not be processed, or sqlalign hit an internal error
+EXIT_DECLINES = 3      # more statements declined than --max-declines allows
 
 
 def _write_atomically(path: Path, text: str) -> None:
@@ -124,6 +130,9 @@ def _report(seen: int, declined: int, causes: dict[tuple[str, str], int],
     parts += [f"{outcomes[key]:,} {label}" for key, label in _OUTCOME_LABELS.items()
               if outcomes.get(key)]
     parts.append(f"{declined:,} declined")
+    # Everything but a decline: what --max-declines measures. `formatted` alone
+    # reads 0% for a file of statements that need nothing.
+    parts.append(f"{(seen - declined) / seen * 100:.1f}% handled" if seen else "n/a handled")
     lines = ["  " + "   ".join(parts)]
     if causes:
         lines += ["", "  declined by cause"]
@@ -166,8 +175,9 @@ def _ask_for_construct(causes: dict[tuple[str, str], int]) -> str | None:
     round-trip failure is not sqlalign's to implement, and a URL per cause would
     turn a summary into a wall of links.
     """
+    # Not a construct to ask for: an unparsed definition is sqlglot's gap.
     unsupported = {reason: count for (kind, reason), count in causes.items()
-                   if kind == "unsupported"}
+                   if kind == "unsupported" and not reason.startswith(UNPARSED)}
     if not unsupported:
         return None
     base = _issue_url()
@@ -248,7 +258,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "rewrites; pair it with `--check` to survey without "
                         "writing")
     p.add_argument("--max-declines", type=int, metavar="N",
-                   help="exit 1 if more than N statements are passed through "
+                   help="exit 3 if more than N statements are passed through "
                         "unformatted (implies --report)")
     p.add_argument("--lint", action="store_true",
                    help="after formatting, run sqlfluff over the result "
@@ -307,9 +317,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--river-gutter", type=int, metavar="N",
                    help="column a river right-aligns clause keywords to (default: 6)")
     p.add_argument("--keyword-case", choices=["upper", "lower"],
-                   help="case for keywords, function names and types (default: upper)")
-    p.add_argument("--neq-style", choices=["!=", "<>"],
-                   help="spelling for the not-equal operator (default: !=)")
+                   help="case for keywords, built-in function names and types (default: upper)")
+    p.add_argument("--neq-style", choices=["!=", "<>", "preserve"],
+                   help="spelling for the not-equal operator (default: !=; preserve "
+                        "keeps what each statement wrote)")
     p.add_argument("--table-alias-style", choices=["bare", "as"],
                    help="print a table alias as `t a` (bare) or `t AS a`")
     p.add_argument("--decimal-style", choices=["preserve", "NUMERIC", "DECIMAL"],
@@ -427,19 +438,19 @@ def main(argv: list[str] | None = None) -> int:
         if target.exists():
             print(f"sqlalign: {target} already exists — nothing written",
                   file=sys.stderr)
-            return 2
+            return EXIT_ERROR
         try:
             starter = configfile.starter(style_for(Path(".")), args.preset)
         except configfile.ConfigError as e:
             # The starter shows the settings currently in effect, so it resolves
             # config like any other mode -- and fails like one: message, exit 2.
             print(f"sqlalign: {e}", file=sys.stderr)
-            return 2
+            return EXIT_ERROR
         try:
             target.write_text(starter, encoding="utf-8")
         except OSError as e:
             print(f"sqlalign: {e}", file=sys.stderr)
-            return 2
+            return EXIT_ERROR
         print(f"wrote {target}")
         return 0
 
@@ -447,7 +458,8 @@ def main(argv: list[str] | None = None) -> int:
         from sqlalign.gui import run
         return run(dialect_for(Path(".")))
 
-    if not args.files and not (args.print_sqlfluff_config or args.gui or args.init):
+    if not args.files and not (args.print_sqlfluff_config or args.show_config
+                               or args.gui or args.init):
         p.error("the following arguments are required: files")
 
     # stdin is read once, so `-` alongside paths has no sensible reading: it
@@ -484,9 +496,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.show_config:
+        # With no file, the settings that apply in the current directory.
+        subject = Path(args.files[0]) if args.files else Path(".")
         try:
             style, source, warns = configfile.resolve(
-                Path(args.files[0]), overrides, explicit=args.config,
+                subject, overrides, explicit=args.config,
                 isolated=args.isolated, strict=not args.no_strict_config)
         except configfile.ConfigError as e:
             p.error(str(e))
@@ -498,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
         # make the pasted config mean something different. Kept above the style
         # block, and out of Style, because it selects the grammar rather than
         # the layout.
-        print(f'dialect = "{dialect_for(Path(args.files[0]))}"')
+        print(f'dialect = "{dialect_for(subject)}"')
         print(configfile.describe(style))
         return 0
 
@@ -512,7 +526,7 @@ def main(argv: list[str] | None = None) -> int:
             warning = version_warning()
         except LintUnavailable as e:
             print(f"sqlalign: {e}", file=sys.stderr)
-            return 2
+            return EXIT_ERROR
         if warning:
             print(f"sqlalign: {warning}", file=sys.stderr)
 
@@ -539,7 +553,7 @@ def main(argv: list[str] | None = None) -> int:
                     original = f.read()
         except OSError as e:
             print(f"sqlalign: {e}", file=sys.stderr)
-            rc = 2
+            rc = EXIT_ERROR
             continue
         except UnicodeDecodeError:
             # Guessing at an encoding would mean writing the file back in a
@@ -547,13 +561,13 @@ def main(argv: list[str] | None = None) -> int:
             # exists not to make. The file is reported and left exactly as it is.
             print(f"sqlalign: {name}: not valid UTF-8 — left unchanged",
                   file=sys.stderr)
-            rc = 2
+            rc = EXIT_ERROR
             continue
         try:
             style = style_for(path)
         except configfile.ConfigError as e:   # a broken config must not be guessed past
             print(f"sqlalign: {e}", file=sys.stderr)
-            rc = 2
+            rc = EXIT_ERROR
             continue
         # CRLF files are formatted normally: normalize to LF for the engine, then
         # restore the file's own ending on the way out (--line-ending overrides).
@@ -575,12 +589,14 @@ def main(argv: list[str] | None = None) -> int:
             result = format_sql(normalized, dialect_for(path), style, line_ranges)
         except Exception as e:  # parse/safety failures surface as exit 2, file untouched
             print(f"sqlalign: {name}: {e}", file=sys.stderr)
-            rc = 2
+            rc = EXIT_ERROR
             continue
         seen += result.statements
         declined += len(result.declines)
         for d in result.declines:
             causes[(d.kind, d.reason)] = causes.get((d.kind, d.reason), 0) + 1
+            if d.kind == "error":
+                rc = EXIT_ERROR            # a bug in sqlalign: never a clean run
         for outcome in result.outcomes:
             outcomes[outcome] = outcomes.get(outcome, 0) + 1
         for w in result.warnings:
@@ -607,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     print(f"would reformat {name}")
                     last_out = "\n"
-                rc = max(rc, 1)
+                rc = max(rc, EXIT_CHANGES)
         # `-` has no file to rewrite, so the formatted text IS the output. Ordered
         # after --check/--diff so those still report on stdin rather than writing.
         elif args.stdout or name == "-":
@@ -620,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
                 # A per-file failure is reported and skipped, like an unreadable
                 # file above -- one unwritable file must not abort the run.
                 print(f"sqlalign: {e}", file=sys.stderr)
-                rc = 2
+                rc = EXIT_ERROR
                 continue
 
         if args.lint:
@@ -632,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
             last_out = out[-1:] or last_out
             sys.stderr.write(err)
             if code:
-                rc = max(rc, 1)
+                rc = max(rc, EXIT_CHANGES)
 
     if args.report or args.max_declines is not None:
         if last_out != "\n":
@@ -641,7 +657,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.max_declines is not None and declined > args.max_declines:
         print(f"sqlalign: {declined} declined, over the --max-declines limit of "
               f"{args.max_declines}", file=sys.stderr)
-        rc = max(rc, 1)
+        if rc != EXIT_ERROR:
+            rc = EXIT_DECLINES
     return rc
 
 

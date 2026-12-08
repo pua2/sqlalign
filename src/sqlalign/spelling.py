@@ -26,6 +26,8 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.tokens import TokenType
 
+from sqlalign import sqlcache
+
 # Tokens whose text is CONTENT rather than syntax: a string literal, a quoted
 # identifier, a `$$ ... $$` body. Casefolding these before comparing made the
 # census blind to a change inside one -- `INTERVAL '14 days'` came back as
@@ -41,9 +43,9 @@ _VERBATIM = frozenset({TokenType.STRING, TokenType.IDENTIFIER,
 # remove exactly this token. It carries no meaning of its own -- `FROM t a` and
 # `FROM t AS a` are the same tree -- so it is dropped from both sides rather
 # than compared.
-# `;` joins it for the same reason: the formatter terminates statements that
-# arrived without one -- a T-SQL `CREATE PROCEDURE ... END` comes back as
-# `END;` -- so counting terminators reports every such statement as rewritten.
+# `;` joins it for the same reason: the formatter terminates a statement that
+# arrived without one in a `LANGUAGE sql` body, so counting terminators reports
+# every such statement as rewritten.
 # Losing one cannot hide here: it changes where statements begin and end, and
 # both the splitter and the per-statement tree comparison see that.
 _OPTIONAL = frozenset({"AS", ";"})
@@ -59,9 +61,11 @@ _DECIMAL_CANON = {"NUMERIC": "DECIMAL", "DECIMAL": "DECIMAL"}
 
 def _canon() -> dict[str, str]:
     from sqlalign.casing import active_style
-    if active_style().decimal_style == "preserve":
-        return _NEQ_CANON
-    return {**_NEQ_CANON, **_DECIMAL_CANON}
+    style = active_style()
+    canon = {} if style.neq_style == "preserve" else dict(_NEQ_CANON)
+    if style.decimal_style != "preserve":
+        canon.update(_DECIMAL_CANON)
+    return canon
 
 
 # The words SQL uses inside a multi-word type name the parser assembles
@@ -105,7 +109,7 @@ def type_spellings(sql: str, dialect: str) -> dict[exp.DataType.Type, str]:
     words after it (`_TYPE_CONTINUATION`) that sqlglot still reads as one type,
     so `timestamp without time zone` is one spelling and `int not null` is
     `int`. A `$$` body is one token here and is left out: each statement in it
-    is rendered with its own text as the source (`plpgsql._render_sql_stmt`),
+    is rendered with its own text as the source (`plpgsql._attempt`),
     so a body's `int` and a header's `integer` are not one type spelled two
     ways. A type the statement spells two ways is left out: there is no
     telling which node was which, so the generator's spelling stands and the
@@ -113,7 +117,7 @@ def type_spellings(sql: str, dialect: str) -> dict[exp.DataType.Type, str]:
     """
 
     try:
-        tokens = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class().tokenize(sql)
+        tokens = sqlcache.class_tokens(sql, sqlglot.Dialect.get_or_raise(dialect).tokenizer_class)
     except sqlglot.errors.TokenError:
         return {}
     found: dict[exp.DataType.Type, str] = {}
@@ -180,20 +184,25 @@ _OTHER_QUOTES = ('"', "$", "r", "R")
 
 
 def quoted_spellings(sql: str, dialect: str) -> dict[str, str]:
-    """`sql`'s string literals written in a quote other than `'`, keyed by
+    """`sql`'s string literals that sqlglot's generator would respell, keyed by
     their value, each mapped to its exact source text.
 
-    A value the statement writes two ways (`"a"` and `'a'`, or `N'a'`) is left
-    out: either spelling would respell the other. Only Snowflake and Databricks
-    read this (`casing._HouseQuotesMixin`); other dialects get an empty map
-    without a tokenizing pass.
+    Snowflake and Databricks: a literal written in a quote other than `'`.
+    Redshift: a `'...'` literal holding a doubled quote (`'it''s'`), which its
+    generator prints with a backslash (`'it\\'s'`). A value the statement writes
+    two ways (`"a"` and `'a'`, or `N'a'`) is left out: either spelling would
+    respell the other. Only those three read this (`casing._HouseQuotesMixin`);
+    other dialects get an empty map without a tokenizing pass.
     """
-    if dialect not in ("snowflake", "databricks"):
+    if dialect not in ("snowflake", "databricks", "redshift"):
         return {}
     raws: dict[str, set[str]] = {}
-    for token in sqlglot.Dialect.get_or_raise(dialect).tokenize(sql):
+    for token in sqlcache.tokens(sql, dialect):
         if token.token_type in LITERAL_TOKENS:
             raws.setdefault(token.text, set()).add(sql[token.start:token.end + 1])
+    if dialect == "redshift":
+        return {text: raw for text, (raw, *more) in raws.items()
+                if not more and raw.startswith("'") and "''" in raw}
     return {text: raw for text, (raw, *more) in raws.items()
             if not more and raw.startswith(_OTHER_QUOTES)}
 
@@ -208,10 +217,9 @@ def literal_spellings(sql: str, dialect: str) -> dict[str, str]:
 
     A statement that writes one literal two ways offers neither.
     """
-    tokenizer = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class()
     spellings: dict[str, str] = {}
     ambiguous: set[str] = set()
-    for token in tokenizer.tokenize(sql):
+    for token in sqlcache.class_tokens(sql, sqlglot.Dialect.get_or_raise(dialect).tokenizer_class):
         if token.token_type is TokenType.STRING:
             key = token.text.upper()
             if spellings.setdefault(key, token.text) != token.text:
@@ -266,11 +274,10 @@ def significant_tokens(sql: str, dialect: str) -> list[str]:
     -- is compared as written, since nothing sqlalign does may change a byte
     inside one. What survives is what sqlalign has no licence to change.
     """
-    tokenizer = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class()
     canon = _canon()
     tokens = []
     previous = None
-    for token in tokenizer.tokenize(sql):
+    for token in sqlcache.class_tokens(sql, sqlglot.Dialect.get_or_raise(dialect).tokenizer_class):
         if (token.token_type is TokenType.STRING
                 and previous is TokenType.COMMAND
                 and len(token.text) < len(sql)):

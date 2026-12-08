@@ -1,7 +1,7 @@
 import contextvars
 import itertools
 from contextlib import contextmanager
-from functools import cache
+from functools import cache, lru_cache
 from typing import ClassVar, NamedTuple
 
 import sqlglot
@@ -13,7 +13,10 @@ from sqlglot.dialects.snowflake import Snowflake
 from sqlglot.dialects.tsql import TSQL
 from sqlglot.tokens import TokenType
 
+from sqlalign import builtins, sqlcache
 from sqlalign.style import HOUSE, Style
+from sqlalign.written import EQ_ALIAS, WrittenGenerator, WrittenParser, typed_literal_sql
+from sqlalign.written import neq_operator as neq_stamp
 
 # The ambient render style. `render_expr` is called from ~57 sites across every
 # layout handler, all of which care only about LAYOUT knobs (width), so the two
@@ -94,6 +97,27 @@ def written_type(kind: exp.DataType.Type) -> str | None:
     return None if source is None else source.types.get(kind)
 
 
+@cache
+def _written_neq(sql: str, dialect: str) -> str | None:
+    """The one spelling `sql` writes for not-equal (`<>` or `!=`), or None when
+    it writes none or both."""
+    spellings = {t.text for t in sqlcache.tokens(sql, dialect)
+                 if t.token_type is TokenType.NEQ}
+    return spellings.pop() if len(spellings) == 1 else None
+
+
+def neq_operator(node: exp.NEQ) -> str:
+    """How `node` spells not-equal: `Style.neq_style`, or under "preserve" the
+    operator the parser stamped on it. A node without a stamp (a comparison the
+    parser wrapped) takes the statement's one spelling, else `!=`, and the token
+    guard falls a statement that guessed wrong back to cased."""
+    style = active_style().neq_style
+    if style != "preserve":
+        return style
+    source = _SOURCE.get()
+    return neq_stamp(node, (source and _written_neq(source.sql, source.dialect)) or "!=")
+
+
 def as_written(literal: str) -> str:
     """`literal` respelt as the source spelt it, when the source spelt it.
 
@@ -114,6 +138,31 @@ def as_written(literal: str) -> str:
 # every Cast node (including `::`-form ones) additionally carries an
 # incidental 'join_mark' key, which breaks a raw `len(args) <= 2` check.
 _CAST_FORM_KEYS = ("format", "safe", "action", "default")
+
+
+@cache
+def _registry_names(dialect: str) -> frozenset[str]:
+    """Lower-case names sqlglot's parser recognises for `dialect`: its function
+    registry plus its special-form parsers (`CAST`, `TRIM`, ...), which include
+    the house `DATE_TRUNC`/`DATE_SUB` overrides below."""
+    parser = sqlglot.Dialect.get_or_raise(dialect).parser_class
+    return frozenset(n.lower() for n in {*parser.FUNCTIONS, *parser.FUNCTION_PARSERS})
+
+
+def is_builtin_function(name: str, dialect: str) -> bool:
+    """Whether `name` is a function `dialect` ships.
+
+    Only these are respelt in the house case; any other name is the author's own
+    function, kept as written. T-SQL answers from Microsoft's list alone, because
+    a case-sensitive collation resolves the name by exact spelling and sqlglot's
+    registry holds other dialects' names (`SPLIT`). The other dialects are
+    case-insensitive, so they accept sqlglot's registry plus the vendor
+    names it misses. See `sqlalign.builtins`.
+    """
+    dialect = dialect.lower()
+    if dialect == "tsql":
+        return name.upper() in builtins.TSQL
+    return name.lower() in _registry_names(dialect) | builtins.SUPPLEMENT.get(dialect, frozenset())
 
 
 class _HouseCastMixin:
@@ -167,6 +216,19 @@ class _HouseCastMixin:
                     return target + sql[len(name):]
         return sql
 
+    def anonymous_sql(self, expression: exp.Anonymous) -> str:
+        """A call sqlglot has no node for: upper-cased only when it is a built-in.
+
+        The stock generator upper-cases every unqualified name. A user-defined
+        function (`fn_Split(...)`) is not the dialect's to respell, and on a
+        case-sensitive collation the respelt name no longer resolves. A
+        schema-qualified call is kept as written by `super()`.
+        """
+        name = expression.this
+        if isinstance(name, str) and not is_builtin_function(name, self.DIALECT):
+            return self.func(name, *expression.expressions, normalize=False)
+        return super().anonymous_sql(expression)
+
     def interval_sql(self, expression: exp.Interval) -> str:
         """`INTERVAL '14 days'`, not `INTERVAL '14 DAYS'`.
 
@@ -187,7 +249,7 @@ class _HouseCastMixin:
         # sqlglot erases the source `<>`/`!=` spelling at parse, so a form must be
         # chosen when printing: Style.neq_style (house: `!=`). conditions.py's
         # laid-out path reads the same knob, so both stay consistent.
-        return self.binary(expression, active_style().neq_style)
+        return self.binary(expression, neq_operator(expression))
 
     # Each negatable predicate and the word NOT goes after, as the layout prints
     # it in WHERE (`conditions.predicate_segs`).
@@ -260,7 +322,7 @@ def _written_current_time(sql: str, dialect: str) -> str | None:
     A name counts as a call only when `(` follows it, and not when it is quoted
     or follows INTO, TABLE or a dot; a bare word counts only for the keyword
     forms. So a table or column named `now` is not a spelling."""
-    tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+    tokens = sqlcache.tokens(sql, dialect)
     spellings = set()
     for i, token in enumerate(tokens):
         name = token.text.upper()
@@ -291,18 +353,11 @@ def _current_time_as_written(generator_cls):
     return transform
 
 
-class _HousePostgresGenerator(_HouseCastMixin, Postgres.Generator):
+class _HousePostgresGenerator(WrittenGenerator, _HouseCastMixin, Postgres.Generator):
     DIALECT = "postgres"
     TRANSFORMS: ClassVar[dict] = {
         **Postgres.Generator.TRANSFORMS,
         exp.CurrentTimestamp: _current_time_as_written(Postgres.Generator)}
-
-
-class _HouseRedshiftGenerator(_HouseCastMixin, Redshift.Generator):
-    DIALECT = "redshift"
-    TRANSFORMS: ClassVar[dict] = {
-        **Redshift.Generator.TRANSFORMS,
-        exp.CurrentTimestamp: _current_time_as_written(Redshift.Generator)}
 
 
 @cache
@@ -310,7 +365,7 @@ def _writes_call(sql: str, dialect: str, keyword: TokenType) -> bool:
     """Whether `sql` writes `keyword(` (`CURRENT_TIMESTAMP(`, `CURRENT_DATE(`)
     as code, read from tokens so a comment or string that mentions it does not
     count."""
-    tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+    tokens = sqlcache.tokens(sql, dialect)
     return any(a.token_type is keyword and b.token_type is TokenType.L_PAREN
                for a, b in itertools.pairwise(tokens))
 
@@ -319,7 +374,7 @@ def _writes_call(sql: str, dialect: str, keyword: TokenType) -> bool:
 def _bare_interval_numbers(sql: str, dialect: str) -> frozenset[str]:
     """The numbers `sql` writes unquoted right after INTERVAL (`INTERVAL 1 HOUR`),
     less any value it also writes quoted there (`INTERVAL '1' DAY`)."""
-    tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+    tokens = sqlcache.tokens(sql, dialect)
     after = [(b.token_type, b.text) for a, b in itertools.pairwise(tokens)
              if a.token_type is TokenType.INTERVAL]
     numbers = {text for kind, text in after if kind is TokenType.NUMBER}
@@ -329,8 +384,9 @@ def _bare_interval_numbers(sql: str, dialect: str) -> frozenset[str]:
 class _HouseQuotesMixin:
     """String literals in the quotes the author used. Snowflake's and
     Databricks's generators print every string as `'...'`, so `$$Hi$$`,
-    `"Hi"` and `r'a\\b'` came back respelt; the source text is printed instead
-    whenever the statement writes that value one way (`written_quoted`)."""
+    `"Hi"` and `r'a\\b'` came back respelt; Redshift's prints a doubled quote
+    as `\\'`. The source text is printed instead whenever the statement writes
+    that value one way (`written_quoted`)."""
 
     def literal_sql(self, expression: exp.Literal) -> str:
         if expression.is_string and (raw := written_quoted(expression.this)):
@@ -341,6 +397,14 @@ class _HouseQuotesMixin:
         if raw := written_quoted(expression.this):
             return raw
         return super().rawstring_sql(expression)
+
+
+class _HouseRedshiftGenerator(WrittenGenerator, _HouseQuotesMixin, _HouseCastMixin,
+                              Redshift.Generator):
+    DIALECT = "redshift"
+    TRANSFORMS: ClassVar[dict] = {
+        **Redshift.Generator.TRANSFORMS,
+        exp.CurrentTimestamp: _current_time_as_written(Redshift.Generator)}
 
 
 class _HouseCurrentDateMixin:
@@ -354,16 +418,16 @@ class _HouseCurrentDateMixin:
         return super().currentdate_sql(expression)
 
 
-class _HouseSnowflakeGenerator(_HouseCurrentDateMixin, _HouseQuotesMixin, _HouseCastMixin,
-                               Snowflake.Generator):
+class _HouseSnowflakeGenerator(WrittenGenerator, _HouseCurrentDateMixin, _HouseQuotesMixin,
+                               _HouseCastMixin, Snowflake.Generator):
     DIALECT = "snowflake"
     TRANSFORMS: ClassVar[dict] = {
         **Snowflake.Generator.TRANSFORMS,
         exp.CurrentTimestamp: _current_time_as_written(Snowflake.Generator)}
 
 
-class _HouseDatabricksGenerator(_HouseCurrentDateMixin, _HouseQuotesMixin, _HouseCastMixin,
-                                Databricks.Generator):
+class _HouseDatabricksGenerator(WrittenGenerator, _HouseCurrentDateMixin, _HouseQuotesMixin,
+                                _HouseCastMixin, Databricks.Generator):
     DIALECT = "databricks"
     TRANSFORMS: ClassVar[dict] = {
         **Databricks.Generator.TRANSFORMS,
@@ -379,7 +443,34 @@ class _HouseDatabricksGenerator(_HouseCurrentDateMixin, _HouseQuotesMixin, _Hous
         return super().interval_sql(expression)
 
 
-class _HouseTSQLGenerator(_HouseCastMixin, TSQL.Generator):
+@lru_cache(maxsize=8)
+def _identifier_tokens(body: str) -> dict[tuple[int, int], tuple[str, str]]:
+    """The quoted identifiers `body` writes: (start, end) of the token, which is
+    the span the parser stamps on its node, -> (source text, unescaped name)."""
+    return {(t.start, t.end): (body[t.start:t.end + 1], t.text)
+            for t in TSQL().tokenize(body) if t.token_type is TokenType.IDENTIFIER}
+
+
+def _written_identifier(node: exp.Identifier) -> str | None:
+    """The source text of the quoted identifier `node`, or None when it cannot be
+    vouched for. The parser stamps each node with its token's span in the text it
+    parsed, which is the statement less its leading trivia (`_split_prefix`). The
+    text is used only when that exact span is one quoted-identifier token of the
+    same text, written in `"` or `[` delimiters, whose unescaped name is the
+    node's own; anything else falls back to sqlglot's output."""
+    from sqlalign.formatter import _split_prefix  # lazy: breaks the import cycle
+
+    sql = source_sql()
+    start, end = node.meta.get("start"), node.meta.get("end")
+    if sql is None or start is None or end is None:
+        return None
+    found = _identifier_tokens(_split_prefix(sql)[1]).get((start, end))
+    if found is None or found[1] != node.name or found[0][0] not in '"[':
+        return None
+    return found[0]
+
+
+class _HouseTSQLGenerator(WrittenGenerator, _HouseCastMixin, TSQL.Generator):
     """T-SQL wants the mixin's neq/decimal handling but NOT its cast form.
 
     `_HouseCastMixin.cast_sql` emits the `::` shorthand when the source used it —
@@ -394,8 +485,19 @@ class _HouseTSQLGenerator(_HouseCastMixin, TSQL.Generator):
         **TSQL.Generator.TRANSFORMS,
         exp.CurrentTimestamp: _current_time_as_written(TSQL.Generator)}
 
+    def identifier_sql(self, expression: exp.Identifier) -> str:
+        """A quoted name in the delimiters it was written with. T-SQL reads `"x"`
+        and `[x]` as the same identifier under QUOTED_IDENTIFIER ON, but under
+        OFF `"x"` is a string, so printing every name in brackets can change what
+        a statement means. The parser records where each token sits; the source
+        text there is printed when it still spells this name."""
+        if expression.quoted and (raw := _written_identifier(expression)):
+            return raw
+        return super().identifier_sql(expression)
+
     def cast_sql(self, expression: exp.Cast, safe_prefix: str | None = None) -> str:
-        return TSQL.Generator.cast_sql(self, expression, safe_prefix=safe_prefix)
+        return (typed_literal_sql(self, expression)
+                or TSQL.Generator.cast_sql(self, expression, safe_prefix=safe_prefix))
 
 
 # dialect name (lowercase) -> (Dialect class, house Generator class)
@@ -432,7 +534,7 @@ def _house_date_trunc(args):
     return exp.Anonymous(this="DATE_TRUNC", expressions=list(args))
 
 
-class _WrittenTypesMixin:
+class _WrittenTypesMixin(WrittenParser):
     """Stamps each DataType the layout parse builds with its own spelling.
 
     `type_spellings` maps a type to one spelling per statement, which cannot
@@ -442,6 +544,16 @@ class _WrittenTypesMixin:
     same `spelling.type_spelling_at`; `datatype_sql` prefers it."""
 
     DIALECT_NAME = ""          # the stock dialect `_cast_type` checks against
+
+    def _parse_function_call(self, *args, **kwargs):
+        """Stamp a call sqlglot has no node for with where its name is written,
+        so casing the statement's own text can tell this call's name from a
+        keyword that happens to be spelt the same (`KEY(1)` and `primary key`)."""
+        token = self._curr
+        node = super()._parse_function_call(*args, **kwargs)
+        if isinstance(node, exp.Anonymous) and token is not None:
+            node.meta["sqlalign_name_span"] = (token.start, token.end + 1)
+        return node
 
     def _parse_types(self, *args, **kwargs):
         from sqlalign.spelling import type_spelling_at
@@ -510,8 +622,60 @@ class _HouseRedshiftParseDialect(Redshift):
     Parser = _HouseRedshiftParser
 
 
+def _written_call(name: str):
+    """A T-SQL function kept as the call the author wrote. sqlglot reads `SPACE(n)`
+    as a node that prints `REPLICATE(' ', n)`, and `DATEDIFF` as one that swaps
+    its arguments and wraps them in casts: neither re-parses to the tree it came
+    from. Layout parse only; the comparison parses still read both sides the
+    stock way."""
+    return lambda args: exp.Anonymous(this=name, expressions=list(args))
+
+
+def _is_string(node) -> bool:
+    return isinstance(node, exp.Literal) and node.is_string
+
+
 class _HouseTSQLParser(_WrittenTypesMixin, TSQL.Parser):
     DIALECT_NAME = "tsql"
+    # sqlglot's registry holds every dialect's functions, so `Split(a, b)` parses
+    # to its `Split` node and prints `SPLIT(...)`. Only Microsoft's own functions
+    # keep a node; any other call is the author's function and stays a call by
+    # name, which the generator prints as written (`is_builtin_function`).
+    FUNCTIONS: ClassVar[dict] = {
+        **{name: build for name, build in TSQL.Parser.FUNCTIONS.items() if name in builtins.TSQL},
+        "SPACE": _written_call("SPACE"), "DATEDIFF": _written_call("DATEDIFF"),
+        "DATEDIFF_BIG": _written_call("DATEDIFF_BIG")}
+
+    def _parse_projections(self):
+        """T-SQL's `alias = expr` select items, as sqlglot reads them (an alias
+        in place of the `=`), stamped as written so the layout keeps the form.
+        Differs from sqlglot's reading in three ways, each so the tree still
+        says what the author wrote: a qualified `a.b = 1` is no alias and stays
+        a comparison, the alias always wraps its value (sqlglot sets a subquery's
+        alias on the subquery itself, where no layout looks), and the comments
+        written around the item stay with it."""
+        projections = []
+        for item in self._parse_expressions():
+            if isinstance(item, exp.EQ) and isinstance(item.this, exp.Column) \
+                    and not item.this.table:
+                comments = [*(item.comments or []), *(item.this.comments or []),
+                            *(item.this.this.comments or [])]
+                item.this.this.comments = item.this.comments = None
+                item = exp.Alias(this=item.expression, alias=item.this.this)
+                item.add_comments(comments)
+                item.meta[EQ_ALIAS] = True
+            elif isinstance(item, exp.EQ) and (isinstance(item.this, exp.National)
+                                               or _is_string(item.this)):
+                # `'Total' = a` and `N'Total' = a`: a string literal names a
+                # column too, and a comparison cannot stand alone in a T-SQL
+                # select list, so it is the same alias.
+                comments = [*(item.comments or []), *(item.this.comments or [])]
+                item.this.comments = None
+                item = exp.Alias(this=item.expression, alias=item.this)
+                item.add_comments(comments)
+                item.meta[EQ_ALIAS] = True
+            projections.append(item)
+        return projections, None
 
 
 class _HouseTSQLParseDialect(TSQL):

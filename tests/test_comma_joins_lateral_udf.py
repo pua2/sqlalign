@@ -35,19 +35,20 @@ def fmt(sql, style=None, dialect="postgres"):
 # ---- user-defined functions ----------------------------------------------
 
 @pytest.mark.parametrize("sql,expect", [
-    ("select my_custom_func(a, b) from t;", "SELECT MY_CUSTOM_FUNC(a, b)"),
+    ("select my_custom_func(a, b) from t;", "SELECT my_custom_func(a, b)"),
     ("select jsonb_array_elements(x) from t;", "SELECT JSONB_ARRAY_ELEMENTS(x)"),
     ("select compute_ltv(cust.id) as ltv from customers cust;",
-     "SELECT COMPUTE_LTV(cust.id) AS ltv"),
+     "SELECT compute_ltv(cust.id) AS ltv"),
 ])
 def test_unknown_functions_format(sql, expect):
     assert fmt(sql).startswith(expect)
 
 
-def test_a_udf_follows_keyword_case():
-    """Function names are cased like any other keyword — the documented rule."""
-    assert fmt("select MY_UDF(a) from t;", Style(keyword_case="lower")).startswith(
-        "select my_udf(a)")
+def test_a_builtin_follows_keyword_case_and_a_udf_does_not():
+    """A built-in is cased like any other keyword; a function the author wrote
+    keeps its spelling."""
+    assert fmt("select SUM(MY_UDF(a)) from t;", Style(keyword_case="lower")).startswith(
+        "select sum(MY_UDF(a))")
 
 
 def test_the_net_still_catches_a_real_change():
@@ -55,7 +56,10 @@ def test_the_net_still_catches_a_real_change():
     anything that actually differs."""
     assert not ast_equal("select foo(a) from t;", "select bar(a) from t;", "postgres")
     assert not ast_equal("select foo(a) from t;", "select foo(b) from t;", "postgres")
-    assert ast_equal("select foo(a) from t;", "select FOO(a) from t;", "postgres")
+    assert ast_equal("select jsonb_array_elements(a) from t;",
+                     "select JSONB_ARRAY_ELEMENTS(a) from t;", "postgres")
+    # A function the author wrote is never respelt, so a case change is a change.
+    assert not ast_equal("select foo(a) from t;", "select FOO(a) from t;", "postgres")
 
 
 @pytest.mark.parametrize("sql", [

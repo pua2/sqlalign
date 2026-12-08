@@ -116,7 +116,7 @@ def test_the_tag_pattern_has_one_definition():
     from sqlalign.layout import comments
 
     assert not hasattr(comments, "_DOLLAR")
-    assert comments._region_end is splitter._region_end
+    assert comments.regions is splitter.regions
     assert splitter.DOLLAR_TAG is DOLLAR_TAG
 
 
@@ -168,7 +168,7 @@ def test_a_body_with_no_comment_is_not_tokenized_twice():
 @pytest.mark.parametrize(("body", "language", "expected"), [
     pytest.param("select 1 -- why", "sql", "SELECT 1; -- why", id="language-sql"),
     pytest.param("begin\n  insert into t select 1; -- why\n  return 1;\nend;",
-                 "plpgsql", "INSERT INTO t SELECT 1; -- why", id="plpgsql-sql-clause"),
+                 "plpgsql", "INSERT INTO t\nSELECT 1; -- why", id="plpgsql-sql-clause"),
 ])
 def test_the_terminator_never_lands_inside_a_trailing_comment(body, language, expected):
     """`_render_sql_stmt` appended `;` to the raw clause, so a trailing comment

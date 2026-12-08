@@ -7,7 +7,7 @@ are not obvious from the code, and that will otherwise cost you an afternoon.
 
 ```sh
 uv sync                 # Python 3.10+
-uv run pytest -q        # ~5,000 tests, about a minute
+uv run pytest -q        # ~7,500 tests, about a minute and a half
 uv run ruff check .
 ```
 
@@ -22,6 +22,22 @@ which thing broke:
 | `action` | `action.yml` is a published interface; nothing else runs it |
 | `sqlfluff-floor` | the oldest sqlfluff the `lint` extra allows |
 | `sqlglot-newest` | the newest sqlglot the range allows, which the lockfile never covers |
+
+To run the suite on the newest sqlglot the range allows, the way the
+`sqlglot-newest` job does, install it over the locked one, check which version
+you got, run with `--no-sync` so `uv` does not put the lock back, and restore the
+lock afterwards:
+
+```sh
+uv pip install --upgrade 'sqlglot>=30.14,<31'
+uv run --no-sync python -c "import sqlglot; print(sqlglot.__version__)"
+uv run --no-sync pytest -q
+uv sync --locked --all-extras      # back to the locked versions
+```
+
+`uv run --with 'sqlglot==X'` does **not** override the lock: the run still uses the
+locked sqlglot, and a green result says nothing about version X (it gave a false
+green once). Check the printed version every time.
 
 ## The goldens are the specification
 
@@ -41,10 +57,13 @@ A new construct needs a new golden. `scripts/build_fixtures.py` splits
 
 **The output must mean what the input meant.** Every statement is re-parsed
 after formatting and compared as a syntax tree; a difference means the statement
-is passed through unchanged instead. If you find a decline whose reason is
-`formatting would change semantics`, that is a **bug in the renderer**, not a
-construct nobody implemented — `tests/test_no_silent_declines.py` exists to
-catch exactly that, and it is worth reading before adding a layout handler.
+is passed through unchanged instead. Their tokens are compared too, one for one
+and in order: output that differs from its input by anything but a documented
+respelling (`src/sqlalign/tokenguard.py` lists them) is declined the same way.
+If you find a decline whose reason is `formatting would change semantics`, that
+is a **bug in the renderer**, not a construct nobody implemented
+— `tests/test_no_silent_declines.py` exists to catch exactly that, and it is
+worth reading before adding a layout handler.
 
 **Formatting must be idempotent.** `format(format(x)) == format(x)`, always. A
 surprising number of layout bugs are only visible on the second pass, so tests

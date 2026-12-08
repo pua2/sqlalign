@@ -12,7 +12,7 @@ def test_ast_equal_detects_difference():
 def test_unparseable_statement_passes_through_with_warning():
     r = format_sql("FROBNICATE THE THINGS;\n")
     assert r.text == "FROBNICATE THE THINGS;\n"
-    assert any("passthrough" in w for w in r.warnings)
+    assert any("parse error" in w for w in r.warnings)
 
 
 def test_semantic_change_is_caught_and_passed_through(monkeypatch):
@@ -31,8 +31,9 @@ def test_warning_line_number_correct_for_duplicate_statements():
     r = format_sql(text)
     lines = list(r.warnings)
     assert len(lines) == 2
-    assert "line 2" in lines[0]   # first chunk's content starts at its comment block, line 2
-    assert "line 5" in lines[1]
+    # Where the parser failed, not where the statement starts (its comments, line 2).
+    assert lines[0].startswith("line 4: parse error near 'THINGS'")
+    assert lines[1].startswith("line 5: parse error near 'THINGS'")
 
 
 def test_comment_only_tail_no_warning():

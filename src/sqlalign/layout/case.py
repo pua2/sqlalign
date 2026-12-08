@@ -85,7 +85,7 @@ everywhere else.
 from sqlglot import exp
 
 from sqlalign.casing import render_expr
-from sqlalign.ir import Line, Seg
+from sqlalign.ir import Line, Seg, comment_seg
 from sqlalign.layout import Unsupported, select_item_col
 from sqlalign.layout.conditions import (
     _render_condition,
@@ -165,6 +165,13 @@ def _short_form(case_node, ifs, default, anchor, item_col, when_col, dialect,
     if default is not None:
         lines.append(Line(when_col, [Seg("ELSE"), Seg(render_expr(default, dialect))]))
     lines.append(Line(item_col, [Seg("END")]))
+    rows = {}
+    for i in range(len(ifs)):
+        rows[("when", i)] = rows[("then", i)] = lines[i]
+    if default is not None:
+        rows[("else",)] = lines[len(ifs)]
+    rows[("end",)] = lines[-1]
+    _branch_comments(case_node, rows)
     return lines
 
 
@@ -192,17 +199,36 @@ def long_form_case_lines(case_node, ifs, default, anchor, when_col, dialect, *,
     """
     scope = f"case@{id(case_node)}"
     lines = []
+    rows = {}
     for i, iff in enumerate(ifs):
         cond_lines = _when_condition_lines(iff.this, scope, when_col, dialect, width)
         if i == 0:
             cond_lines[0] = Line(anchor, [Seg(head), *cond_lines[0].segs])
         val_text = render_expr(iff.args["true"], dialect)
         lines.extend(cond_lines)
-        lines.append(Line(when_col + 2, [Seg("THEN"), Seg(val_text)]))
+        rows[("when", i)] = cond_lines[0]
+        rows[("then", i)] = Line(when_col + 2, [Seg("THEN"), Seg(val_text)])
+        lines.append(rows[("then", i)])
     if default is not None:
-        lines.append(Line(when_col, [Seg("ELSE"), Seg(render_expr(default, dialect))]))
-    lines.append(Line(end_indent, [Seg("END" + end_suffix)]))
+        rows[("else",)] = Line(when_col, [Seg("ELSE"), Seg(render_expr(default, dialect))])
+        lines.append(rows[("else",)])
+    rows[("end",)] = Line(end_indent, [Seg("END" + end_suffix)])
+    lines.append(rows[("end",)])
+    _branch_comments(case_node, rows)
     return lines
+
+
+def _branch_comments(case_node, rows) -> None:
+    """Apply the comments the engine attached to this CASE's branches
+    (comments.py): a trailing one ends its branch's row, an own-line one sits
+    above the row it precedes."""
+    note = case_node.meta.get("sqlalign_case")
+    if note is None:
+        return
+    for key, comments in note["above"].items():
+        rows[key].above = [*comments, *rows[key].above]
+    for key, comment in note["trail"].items():
+        rows[key].segs.append(comment_seg(comment))
 
 
 def _is_subquery_predicate(cond) -> bool:

@@ -39,7 +39,7 @@ def _format(sql, dialect="snowflake"):
     ("// header\nselect a // first\n, b from t;\n",
      "// header\nSELECT a // first\n     , b\nFROM t;\n"),
     ("select a from t where x = 1\n// lead y\nand y = 2; // tail\n",
-     "SELECT a\nFROM t\nWHERE x = 1 // lead y\n  AND y = 2; // tail\n"),
+     "SELECT a\nFROM t\nWHERE x = 1\n  // lead y\n  AND y = 2; // tail\n"),
 ])
 def test_snowflake_slash_comments_are_laid_out(sql, laid_out):
     r = _format(sql)
@@ -56,12 +56,12 @@ def test_snowflake_skip_directive_with_slashes(where):
 
 
 @pytest.mark.parametrize(("sql", "laid_out"), [
-    ("select a,\n// why b\nb from t;\n", "SELECT a // why b\n     , b\nFROM t;\n"),
+    ("select a,\n// why b\nb from t;\n", "SELECT a\n     // why b\n     , b\nFROM t;\n"),
     ("select a from t where x = 1 and\n// why y\ny = 2;\n",
-     "SELECT a\nFROM t\nWHERE x = 1 // why y\n  AND y = 2;\n"),
+     "SELECT a\nFROM t\nWHERE x = 1\n  // why y\n  AND y = 2;\n"),
 ])
-def test_a_leading_slash_comment_goes_to_the_row_above(sql, laid_out):
-    """It leads the next item; inline, it would swallow that item."""
+def test_an_own_line_slash_comment_stays_above_its_row(sql, laid_out):
+    """It leads the next item, so it sits on its own line above it."""
     r = _format(sql)
     assert r.outcomes == ("formatted",)
     assert r.text == laid_out

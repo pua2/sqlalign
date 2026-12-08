@@ -34,5 +34,5 @@ def test_a_set_in_a_tsql_procedure_body_formats():
     result = format_sql(src, "tsql")
     assert result.declines == ()
     assert result.text.count("CREATE PROCEDURE") == 1
-    assert "SET nocount on;" in result.text and "SET @x = 1;" in result.text
+    assert "SET NOCOUNT ON;" in result.text and "SET @x = 1;" in result.text
     assert format_sql(result.text, "tsql").text == result.text

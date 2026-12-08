@@ -50,8 +50,9 @@ def test_merge_star_actions():
 @pytest.mark.parametrize(("sql", "outcome"), [
     ("select a from t where a rlike 'x' and regexp_like(b, 'y', 'i');\n", "formatted"),
     # The generator prints the function `RLIKE(...)` as `REGEXP_LIKE(...)`;
-    # the census catches the respelling, and the flag is never dropped.
-    ("select a from t where rlike(a, 'x', 'i');\n", "cased"),
+    # the call is printed under the name it was written with (#218), and the
+    # flag is never dropped.
+    ("select a from t where rlike(a, 'x', 'i');\n", "formatted"),
 ])
 def test_a_flags_argument_keeps_the_function_form(sql, outcome):
     r = _format(sql, "snowflake")
@@ -76,4 +77,4 @@ def test_merge_not_matched_by_source_keeps_its_qualifier():
     r = _format("merge into t using s on t.id = s.id when matched then update set *"
                 " when not matched by source then delete;\n", "databricks")
     assert r.outcomes == ("formatted",)
-    assert "WHEN NOT MATCHED BY SOURCE\nTHEN DELETE;" in r.text
+    assert "WHEN NOT MATCHED BY SOURCE THEN DELETE;" in r.text

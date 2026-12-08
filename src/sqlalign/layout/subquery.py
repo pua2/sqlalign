@@ -45,10 +45,11 @@ from sqlalign.layout import (
     COMMA_ROW,
     Unsupported,
     clause_head,
+    guard_args,
     row_keyword,
     table_alias,
 )
-from sqlalign.layout.conditions import predicate_segs, split_conjunction
+from sqlalign.layout.conditions import on_condition, split_conjunction
 
 
 def guard_subquery(subquery: exp.Subquery, *, allow_alias: bool = False) -> None:
@@ -72,6 +73,44 @@ def guard_subquery(subquery: exp.Subquery, *, allow_alias: bool = False) -> None
             continue
         if name not in allowed:
             raise Unsupported(f"subquery arg: {name}")
+
+
+def derived_parts(source, dialect):
+    """`(body, alias_holder, pivots)` of a derived table: a subquery, or an inline
+    `(VALUES ...)` list, which is laid out the same way (rows stacked where a
+    query's clauses would be, the closing paren on its own line before the alias).
+
+    The alias hangs off the `Values` node itself, so it is stripped from the body
+    that gets laid out. A `VALUES` list may go without an alias; a subquery may not.
+    """
+    if isinstance(source, exp.Values):
+        guard_args(source, {"expressions", "alias"}, "VALUES")
+        body = source.copy()
+        body.set("alias", None)
+        return body, source, []
+    guard_subquery(source, allow_alias=True)
+    return source.this, source, source.args.get("pivots") or []
+
+
+def _close_tail(holder, pivots, dialect):
+    """`)` then the alias then any PIVOT, as the segments that end a derived table."""
+    tail = [Seg(")")]
+    alias = table_alias(holder, dialect)
+    if alias is None:
+        if not isinstance(holder, exp.Values):
+            raise Unsupported("derived table: missing alias")
+    else:
+        tail.append(Seg(alias))
+    return tail + [Seg(render_expr(pivot, dialect)) for pivot in pivots]
+
+
+def _close_on_open_row(first_line, close_lines):
+    """A one-row `VALUES` has no body to hang the closing paren from, so it
+    closes on its own row, alias and join condition following. Returns the
+    rows that remain after the first."""
+    first_line.segs[-1].text += close_lines[0].segs[0].text
+    first_line.segs += close_lines[0].segs[1:]
+    return close_lines[1:]
 
 
 def _open_inline(select, dialect, width, inner_anchor):
@@ -133,10 +172,9 @@ def derived_table_lines(join: exp.Join, anchor: int, dialect: str, width) -> lis
     lateral = subquery if isinstance(subquery, exp.Lateral) else None
     if lateral is not None:
         subquery = lateral.this
-    guard_subquery(subquery, allow_alias=True)
-    alias = (lateral or subquery).args.get("alias")
-    if alias is None:
-        raise Unsupported("derived table: missing alias")
+    body, holder, pivots = derived_parts(subquery, dialect)
+    if lateral is not None:
+        holder = lateral
 
     keyword = row_keyword(join)
     if keyword is COMMA_ROW:
@@ -147,17 +185,16 @@ def derived_table_lines(join: exp.Join, anchor: int, dialect: str, width) -> lis
         anchor, keyword = from_anchor + len(from_kw) + 1 - 2, ","
     else:
         anchor, keyword = clause_head(keyword, anchor, hang=True)
-    if lateral is not None:
+    if lateral is not None and lateral.args.get("cross_apply") is None:
         keyword = f"{keyword} LATERAL"
     open_col = anchor + len(keyword) + 1              # column of the derived table's "("
     inner_anchor = open_col + 1                        # the subquery's own SELECT column
-    open_segs, body_lines = _open_inline(subquery.this, dialect, width, inner_anchor)
+    open_segs, body_lines = _open_inline(body, dialect, width, inner_anchor)
     first_line = Line(anchor, [_prefixed(open_segs[0], f"{keyword} "), *open_segs[1:]])
 
     scope = f"dtjoin@{id(join)}"
     # The alias is untagged: excluded from the fj@ scope.
-    tail = [Seg(")"), Seg(table_alias(lateral or subquery, dialect))]
-    tail += [Seg(render_expr(pivot, dialect)) for pivot in subquery.args.get("pivots") or []]
+    tail = _close_tail(holder, pivots, dialect)
     using = join.args.get("using")
     if join.args.get("on") is None and not using:
         # No condition: a LATERAL, or a CROSS JOIN of a derived table. The
@@ -185,20 +222,28 @@ def derived_table_lines(join: exp.Join, anchor: int, dialect: str, width) -> lis
                     head = Seg(" " * max_kw)
                 else:
                     head = Seg(kw.rjust(max_kw))
-                close_lines.append(
-                    Line(open_col + 2, [head, *predicate_segs(cond, scope, dialect)]))
+                segs, extra = on_condition(cond, scope, open_col + 2 + max_kw + 1,
+                                           open_col + 2, dialect, width)
+                close_lines.append(Line(open_col + 2, [head, *segs]))
+                close_lines.extend(extra)
         else:
-            close_lines = [Line(open_col, [*tail, Seg("ON", scope=scope, kind="on"),
-                                           *predicate_segs(conditions[0], scope, dialect)])]
+            tail_col = open_col + len(" ".join(seg.text for seg in tail)) + len(" ON ")
+            segs, extra = on_condition(conditions[0], scope, tail_col, open_col, dialect, width)
+            close_lines = [Line(open_col, [*tail, Seg("ON", scope=scope, kind="on"), *segs]),
+                           *extra]
             for cond in conditions[1:]:
                 if bools_trail:
                     close_lines[-1].segs[-1].text += " " + joiner
                     head = Seg("", scope=scope, kind="on")
                 else:
                     head = Seg(joiner, scope=scope, kind="on")
-                close_lines.append(
-                    Line(open_col, [head, *predicate_segs(cond, scope, dialect)]))
+                segs, extra = on_condition(cond, scope, open_col + len(joiner) + 1, open_col,
+                                           dialect, width)
+                close_lines.append(Line(open_col, [head, *segs]))
+                close_lines.extend(extra)
 
+    if isinstance(subquery, exp.Values) and not body_lines:
+        close_lines = _close_on_open_row(first_line, close_lines)
     return [first_line, *body_lines, *close_lines]
 
 
@@ -216,7 +261,8 @@ def _prefixed(seg: Seg, prefix: str) -> Seg:
 
 
 def derived_from_lines(frm: exp.From, anchor: int, dialect: str, width) -> list[Line]:
-    """`FROM (SELECT ...) d` -- a derived table in the FROM position.
+    """`FROM (SELECT ...) d` -- a derived table in the FROM position (or an
+    inline `FROM (VALUES ...) v(a, b)`, laid out the same way).
 
     Geometry identical to a derived-table JOIN, minus the join condition a FROM
     cannot have: `FROM (` opens inline, the body recurses at its own SELECT
@@ -231,15 +277,13 @@ def derived_from_lines(frm: exp.From, anchor: int, dialect: str, width) -> list[
     a derived table does not join the enclosing FROM block's alias column.
     """
     subquery = frm.this
-    guard_subquery(subquery, allow_alias=True)
-    alias = subquery.args.get("alias")
-    if alias is None:
-        raise Unsupported("derived table: missing alias")
+    body, holder, pivots = derived_parts(subquery, dialect)
 
     kw_anchor, kw_text = clause_head("FROM", anchor)
     open_col = kw_anchor + len(kw_text) + 1
-    open_segs, body_lines = _open_inline(subquery.this, dialect, width, open_col + 1)
+    open_segs, body_lines = _open_inline(body, dialect, width, open_col + 1)
     first = Line(kw_anchor, [_prefixed(open_segs[0], f"{kw_text} "), *open_segs[1:]])
-    tail = [Seg(")"), Seg(table_alias(subquery, dialect))]
-    tail += [Seg(render_expr(pivot, dialect)) for pivot in subquery.args.get("pivots") or []]
-    return [first, *body_lines, Line(open_col, tail)]
+    close = [Line(open_col, _close_tail(holder, pivots, dialect))]
+    if isinstance(subquery, exp.Values) and not body_lines:
+        close = _close_on_open_row(first, close)
+    return [first, *body_lines, *close]

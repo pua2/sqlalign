@@ -224,7 +224,7 @@ sqlalign --stdout passthru.sql
 ```
 
 ```
-sqlalign: passthru.sql: unsupported construct (PIVOT: this dialect has no such syntax), passed through: select * from t pivot (sum(x) for y in (
+sqlalign: passthru.sql: line 1: unsupported construct (PIVOT: this dialect has no such syntax), passed through: select * from t pivot (sum(x) for y in (
 ```
 
 ```sql
@@ -234,13 +234,13 @@ select * from t pivot (sum(x) for y in (1, 2)) p;
 Unparseable input behaves the same way rather than blowing up the run:
 
 ```
-sqlalign: broken.sql: passthrough (parse error line 1): this is not sql at all ((( ;
+sqlalign: broken.sql: line 1: parse error near 'all', passed through: this is not sql at all ((( ;
 ```
 
 There is a second kind of message, and it means something different:
 
 ```
-sqlalign: q.sql: formatting would change semantics (a sqlalign bug, please report), passed through unformatted: ...
+sqlalign: q.sql: line 1: formatting would change semantics (a sqlalign bug, please report), passed through unformatted: ...
 ```
 
 That one is a **bug report**, not a decline. It means sqlalign rendered the
@@ -260,7 +260,7 @@ counts it:
 
 ```console
 $ sqlalign --report --check models/
-  1,204 statements   1,102 formatted (91.5%)   31 cased only   12 unchanged   6 verbatim   53 declined
+  1,204 statements   1,102 formatted (91.5%)   31 cased only   12 unchanged   6 verbatim   53 declined   95.6% handled
 
   declined by cause
       38  unsupported  Pivot
@@ -268,7 +268,9 @@ $ sqlalign --report --check models/
        3  parse        parse error
 ```
 
-Only statements the layout ran on count as formatted. The other buckets appear
+Only statements the layout ran on count as formatted. `handled` is every statement
+except a decline (`--max-declines` measures the same thing), so a file of `GRANT`
+lines that need nothing reads 100% handled and 0% formatted. The other buckets appear
 when there is something in them:
 
 - **cased only**: the statement's keywords were recased and nothing else
@@ -281,7 +283,7 @@ when there is something in them:
   under `--no-format-bodies`. These are
   not declines and never count against `--max-declines`.
 
-`--max-declines N` turns that into a gate — exit `1` if more than N statements
+`--max-declines N` turns that into a gate — exit `3` if more than N statements
 were passed through. Start it at whatever your repository reports today and
 ratchet it down; it stops new unformattable SQL arriving unnoticed.
 
@@ -547,7 +549,7 @@ the no-maintenance route:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.5.0
+    rev: v1.7.0
     hooks:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
@@ -561,7 +563,7 @@ For CI there is a published action, which defaults to `--check` because an
 action that silently reformats a checkout is not what a gate is for:
 
 ```yaml
-- uses: pua2/sqlalign@v1.5.0
+- uses: pua2/sqlalign@v1.7.0
   # with:
   #   args: --diff          # show the change, not just the file names
   #   paths: models/
@@ -677,9 +679,13 @@ one — running `sqlfluff lint` in a neighbouring step is the intended setup.
 
 | Code | Meaning |
 |---|---|
-| `0` | Success. Files were formatted, or `--check`/`--diff` found nothing to change. Statements that passed through untouched still exit `0`. |
-| `1` | `--check` or `--diff` found at least one file that would change. `--max-declines` and `--lint` return `1` on their own findings too — `1` always means a gate found something, never a malfunction. |
-| `2` | A file could not be read, a config file is invalid, or an argument is invalid (an unsupported `--dialect`, an unknown `--align-targets` name, two output modes at once). Also an unexpected engine error on a single file. |
+| `0` | Success, including `--check`/`--diff` finding nothing to change, and including statements that passed through untouched with a warning. A file that only has parse errors exits `0` unless `--max-declines` says otherwise. |
+| `1` | `--check` or `--diff` found a file that would change, or `--lint` reported findings. |
+| `2` | A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, or sqlalign hit an internal error on a statement (`internal formatter error` on stderr: a bug, please report it). |
+| `3` | More statements were declined than `--max-declines` allows. New in 1.7: this was `1`. |
+| `141` | The reader closed the pipe (`sqlalign - \| head`). The shell's spelling of death-by-SIGPIPE; not an error. |
+
+When several apply the run returns `2`, then `3`, then `1`: a malfunction outranks a gate, and a decline gate outranks a file that would change.
 
 Exit `2` is per-file where it can be: an unreadable or misconfigured file is
 reported on stderr and skipped, and **the rest of the run still processes**. The

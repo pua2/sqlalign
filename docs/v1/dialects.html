@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.6 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -321,9 +321,26 @@ $$;
 </code></pre>
 <p><code>--no-format-bodies</code> leaves every <code>$$</code> body byte-identical if you would rather it
 did not.</p>
-<p>Unmodelled plpgsql constructs — cursors, <code>FOR</code> loops, <code>EXCEPTION</code> blocks — pass
-through per statement inside the body, so the rest of the procedure still
-formats.</p>
+<p>A body is laid out statement by statement, each one through the same checks as a
+statement at top level. One the engine cannot lay out (a comment inside it, a
+construct without a layout) stays exactly as written and is reported by name, and
+the rest of the procedure still formats. <code>IF</code> takes any number of statements per
+branch, <code>ELSIF</code> arms and nested <code>BEGIN ... END</code> blocks; a branch of one
+single-line statement stays on its <code>THEN</code> line, and any other puts <code>THEN</code> alone
+with its statements one level in:</p>
+<pre><code class="language-sql">IF x &gt; 1
+  THEN
+    DELETE FROM a.t;
+
+    INSERT INTO a.t
+    SELECT 1;
+ELSIF x &gt; 0
+  THEN RAISE NOTICE 'b';
+  ELSE RAISE NOTICE 'c';
+END IF;
+</code></pre>
+<p>A structure the layout does not read — <code>FOR</code> and <code>WHILE</code> loops, a labelled block,
+a <code>CASE</code> statement — declines the procedure by name.</p>
 <p><code>LANGUAGE sql</code> bodies format too. They are a bare statement list rather than a
 DECLARE/BEGIN/END block, so they get their own branch — but each statement goes
 through the same renderer a plpgsql body's statements do, so the two cannot
@@ -333,13 +350,12 @@ drift apart. A body in a language that is not SQL at all (<code>plpythonu</code>
 <p>Anything without a layout handler passes through byte-identical with a warning.
 <code>PIVOT</code> is a current example:</p>
 <pre><code class="language-console">$ sqlalign --stdout declines.sql
-sqlalign: declines.sql: unsupported construct (PIVOT: this dialect has no such syntax), passed through: select * from t pivot (sum(x) for y in (
+sqlalign: declines.sql: line 1: unsupported construct (PIVOT: this dialect has no such syntax), passed through: select * from t pivot (sum(x) for y in (
 select * from t pivot (sum(x) for y in (1, 2)) p;
 INSERT INTO staging
 VALUES (1, 2);
 
-INSERT INTO staging
-(  a)
+INSERT INTO staging (a)
 SELECT a
 FROM source;
 </code></pre>
@@ -608,52 +624,59 @@ T-SQL generator would print <code>INTEGER</code> and <code>NUMERIC</code>; see <
 spelling</a> below for why that matters more under
 T-SQL than anywhere else.</p>
 <h3 id="begin-end-procedures"><code>BEGIN</code>/<code>END</code> procedures<a class="anchor" href="#begin-end-procedures" aria-label="Link to this section">#</a></h3>
-<p>A procedure body is ordinary T-SQL — there is no dollar quoting — so it goes
-through the main engine. Statements sit at column 1 inside the block, separated
-by blank lines:</p>
+<p>sqlglot has no grammar for most of a procedure body (<code>IF</code> / <code>ELSE</code>, <code>TRY</code> /
+<code>CATCH</code>, <code>WHILE</code>, a body with no <code>BEGIN</code>), so sqlalign does not parse the
+procedure whole. The header is read as a tree; the body is cut into statements
+the way a script is (with or without <code>;</code>), and each statement goes through the
+same engine, and the same safety checks, as a statement at the top level:</p>
 <pre><code class="language-console">$ sqlalign --stdout --dialect tsql refresh_daily.sql
-CREATE PROCEDURE refresh_daily @target DATE
-AS
+CREATE PROCEDURE refresh_daily @target DATE AS
 BEGIN
+  DELETE FROM daily_revenue
+  WHERE report_date = @target;
 
-DELETE FROM daily_revenue
-WHERE report_date = @target;
-
-INSERT INTO daily_revenue
-(  report_date
- , channel
- , revenue)
-SELECT order_date
-     , channel
-     , SUM(total)
-FROM orders
-WHERE order_date = @target
-GROUP BY order_date
-       , channel;
-
-END;
+  INSERT INTO daily_revenue (report_date, channel, revenue)
+  SELECT order_date
+       , channel
+       , SUM(total)
+  FROM orders
+  WHERE order_date = @target
+  GROUP BY order_date
+         , channel;
+END
 </code></pre>
-<p>The splitter keeps the whole routine as one statement rather than cutting at the
-semicolons inside it. It does that with a small stack that records what opened
-each block, so a <code>CASE … END</code> inside the body does not look like the end of the
-procedure, and <code>BEGIN TRANSACTION</code> — which never gets a matching <code>END</code> — does not
-open one.</p>
-<p>sqlalign closes the block with <code>END;</code> whichever way the source spells it — with
-or without a terminating semicolon:</p>
-<pre><code class="language-console">$ sqlalign --stdout --dialect tsql proc.sql
-CREATE PROCEDURE refresh_daily @target DATE
-AS
-BEGIN
-
-DELETE FROM daily_revenue
-WHERE report_date = @target;
-
-END;
-</code></pre>
-<p>A source that wrote <code>END;</code> used to decline here, which this guide described as a
-sharp edge. It was a bug, not an edge: the layout owns that semicolon, and the
-statement emitter appended the source's own on top of it, producing <code>END;;</code> —
-which re-parses differently, so the safety net stopped it. Fixed.</p>
+<p>The layout follows what you wrote:</p>
+<ul>
+<li><code>AS</code> stays where it was. <code>WITH EXECUTE AS ...</code> and <code>WITH RECOMPILE</code> take a line
+of their own before it.</li>
+<li><code>PROC</code> stays <code>PROC</code>, <code>PROCEDURE</code> stays <code>PROCEDURE</code>, and <code>CREATE OR ALTER</code> is
+kept.</li>
+<li><code>BEGIN</code> and <code>END</code> are lines of their own with the body one level in. A body
+with no <code>BEGIN</code> gains none, and neither does the <code>END</code> gain a <code>;</code>: it keeps the
+terminator you gave it. <code>BEGIN TRY</code> / <code>END TRY</code> and <code>BEGIN CATCH</code> / <code>END CATCH</code>
+are blocks like any other.</li>
+<li><code>IF</code>, <code>ELSE IF</code>, <code>ELSE</code> and <code>WHILE</code> are lines of their own. A one-statement
+body sits one level under them; a <code>BEGIN</code> block under one starts on its own
+line at the same level. A condition is kept as written, with <code>AND</code>, <code>OR</code>,
+<code>NOT</code>, <code>IS</code>, <code>NULL</code>, <code>IN</code>, <code>EXISTS</code>, <code>LIKE</code> and <code>BETWEEN</code> cased (a condition
+holding a subquery is left exactly as written).</li>
+<li>A comment after <code>AS</code>, between statements, before an <code>ELSE</code> or at the end of a
+<code>BEGIN</code> / <code>END</code> line stays where it is.</li>
+<li>A blank line separates a multi-line statement from its neighbour; two
+one-line statements stay together, and a blank line you wrote stays.</li>
+<li><code>SET NOCOUNT ON</code> and the other <code>SET &lt;option&gt; ON|OFF</code> statements are cased
+whole.</li>
+</ul>
+<p>A body statement sqlalign cannot lay out (<code>PRINT</code>, a cursor, a statement
+sqlglot cannot parse) stays exactly as you wrote it, inside a body that is
+otherwise formatted, and <code>--report</code> counts it as a decline under its own name.
+<code>EXEC</code> and <code>WAITFOR</code> stay as written too, but by decision: they are counted as
+verbatim, not as declines. A
+body whose structure cannot be read (an <code>END</code> with no <code>BEGIN</code>, an <code>IF</code> with no
+statement under it, a comment inside the header) declines the whole procedure,
+byte for byte, and says which.</p>
+<p>Under a Postgres <code>$$</code> body the layout is unchanged: statements at column 1,
+separated by blank lines.</p>
 <h3 id="go-batches"><code>GO</code> batches<a class="anchor" href="#go-batches" aria-label="Link to this section">#</a></h3>
 <p><code>GO</code> is a client directive, not SQL. sqlglot cannot parse it, and worse, it
 swallows the following statement into the <code>GO</code> as a string literal. sqlalign
@@ -662,9 +685,7 @@ independently, and passes the <code>GO</code> line through verbatim:</p>
 <pre><code class="language-console">$ sqlalign --stdout --dialect tsql batches.sql
 TRUNCATE TABLE staging;
 GO
-INSERT INTO staging
-(  a
- , b)
+INSERT INTO staging (a, b)
 SELECT a
      , b
 FROM source

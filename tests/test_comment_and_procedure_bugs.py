@@ -99,24 +99,22 @@ def test_golden_12_is_unchanged():
 
 @pytest.mark.parametrize("source_end", ["end", "end;"])
 def test_a_procedure_formats_either_way(source_end):
-    """It used to decline whenever the source wrote `END;`."""
+    """It used to decline whenever the source wrote `END;`. The block's `END`
+    keeps the terminator the author gave it."""
     sql = f"create procedure p as begin select 1; {source_end}"
     out = fmt(sql, "tsql")
-    assert out == "CREATE PROCEDURE p\nAS\nBEGIN\n\nSELECT 1;\n\nEND;"
+    assert out == f"CREATE PROCEDURE p AS\nBEGIN\n  SELECT 1;\n{source_end.upper()}"
     assert ast_equal(sql, out, "tsql")
 
 
 def test_the_parameterised_form_too():
     out = fmt("create procedure p @x int as begin select @x; end;", "tsql")
-    assert out.startswith("CREATE PROCEDURE p @x INT\nAS\nBEGIN\n")
+    assert out.startswith("CREATE PROCEDURE p @x INT AS\nBEGIN\n")
     assert out.endswith("END;")
 
 
-def test_the_house_adds_the_terminator_even_without_one_in_the_source():
-    """That is why the layout owns this semicolon rather than the emitter — it
-    is part of the BEGIN/END shape, and golden 28's source ends in a bare
-    `end`."""
-    assert fmt("create procedure p as begin select 1; end", "tsql").endswith("END;")
+def test_the_layout_adds_no_terminator_the_source_did_not_have():
+    assert fmt("create procedure p as begin select 1; end", "tsql").endswith("\nEND")
 
 
 def test_an_ordinary_statement_still_follows_its_source():

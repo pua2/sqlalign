@@ -82,7 +82,7 @@ Precedence is **built-in defaults → preset → config file → command-line fl
 |---|---|---|
 | `--config PATH` | discovered | Use this config file instead of discovering one. |
 | `--isolated` | off | Ignore any config file and use the built-in defaults. |
-| `--show-config` | off | Print the effective settings as TOML and exit `0`. Formats nothing. The first line is the config file they came from, or `# built-in defaults (no config file found)`. |
+| `--show-config` | off | Print the effective settings as TOML and exit `0`. Formats nothing. With no file it reports the settings that apply in the current directory. The first line is the config file they came from, or `# built-in defaults (no config file found)`. |
 | `--no-strict-config` | off | Warn on unknown config keys instead of failing. By default an unknown key is a hard **error** (exit `2`) — a typo in a committed config would otherwise mean a team believes it has a setting it does not have. |
 | `--dialect {databricks,postgres,redshift,snowflake,tsql}` | `postgres` | Dialect to parse and emit. Overrides `dialect` in the config file. |
 
@@ -169,14 +169,15 @@ file itself is read.
 | `--comma-position {leading,trailing}` | `leading` *(house)* | Where the separator comma sits in a stacked list — select items, `GROUP BY`/`ORDER BY` terms, `INSERT` columns, `UPDATE SET` assignments, `CREATE TABLE` columns, window terms. |
 | `--boolean-operator-position {leading,trailing}` | `leading` *(house)* | Where `AND`/`OR` sit when a predicate spans lines. The condition column is identical either way — only the operator moves. |
 | `--on-placement {inline,own_line}` | `inline` *(house)* | Whether a `JOIN`'s `ON` rides the table line or drops below it. **`own_line` retires the FROM-block-wide `ON` column** — there is no longer an `ON` after each alias to align — so `join_conditions` has nothing to act on. |
-| `--keyword-case {upper,lower}` | `upper` *(house)* | Case for keywords, function names and type names. Your identifiers and string literals are never touched. |
-| `--neq-style {!=,<>}` | `!=` | Spelling for the not-equal operator. |
+| `--keyword-case {upper,lower}` | `upper` *(house)* | Case for keywords, built-in function names and type names. Your own functions, identifiers and string literals are never touched. |
+| `--neq-style {!=,<>,preserve}` | `!=` | Spelling for the not-equal operator: always one of the two, or as each statement wrote it. |
 | `--decimal-style {preserve,NUMERIC,DECIMAL}` | `preserve` | Spelling for the `NUMERIC`/`DECIMAL` type: as written, or always one of the two. |
 | `--no-protect-templating` | off *(protected)* | Do not mask Jinja/dbt template expressions (`{{ … }}`, `{% … %}`, `{# … #}`) before formatting. With protection on, each expression becomes a same-width placeholder, so alignment is computed against the real text width. |
 | `--no-format-bodies` | off *(formatted)* | Leave dollar-quoted (`$$`) procedure and function bodies untouched. On by default; off passes the whole `CREATE FUNCTION`/`PROCEDURE` through byte-identical. |
 
 `--neq-style` exists because sqlglot's parser collapses `!=` and `<>` into a
-single AST node, so a spelling has to be chosen when printing. Type names
+single AST node, so a spelling has to be chosen when printing; `preserve` takes
+it from the statement instead. Type names
 collapse too, but sqlalign prints the one you wrote; `--decimal-style` only
 makes `decimal`/`numeric` uniform when you ask for it.
 
@@ -218,10 +219,13 @@ sqlalign: unknown align_targets ['alias']; valid: ['aliases', 'case_results', 'c
 
 | Code | Meaning |
 |---|---|
-| `0` | Success, including `--check`/`--diff` finding nothing to change, and including statements that passed through untouched with a warning. |
-| `1` | Something a gate should fail on: `--check` or `--diff` found a file that would change, `--max-declines` was exceeded, or `--lint` reported findings. |
-| `2` | Unreadable file, invalid config file, invalid argument, or an unexpected engine error on one file. |
+| `0` | Success, including `--check`/`--diff` finding nothing to change, and including statements that passed through untouched with a warning. A file that only has parse errors exits `0` unless `--max-declines` says otherwise. |
+| `1` | `--check` or `--diff` found a file that would change, or `--lint` reported findings. |
+| `2` | A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, or sqlalign hit an internal error on a statement (`internal formatter error` on stderr: a bug, please report it). |
+| `3` | More statements were declined than `--max-declines` allows. New in 1.7: this was `1`. |
 | `141` | The reader closed the pipe (`sqlalign - \| head`). The shell's spelling of death-by-SIGPIPE; not an error. |
+
+When several apply the run returns `2`, then `3`, then `1`: a malfunction outranks a gate, and a decline gate outranks a file that would change.
 
 Per-file failures do not abort the run: the file is reported on stderr and
 skipped, the rest still process, and the worst code seen is returned.

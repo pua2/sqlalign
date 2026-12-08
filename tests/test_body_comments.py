@@ -74,14 +74,16 @@ def test_a_comment_does_not_hide_the_keyword_below_it(body):
     assert not result.declines, [d.reason for d in result.declines]
 
 
-def test_a_comment_with_code_after_it_on_the_same_line_declines():
+def test_a_comment_with_code_after_it_on_the_same_line_declines_that_statement():
     """The one shape with no faithful rendering: everything after `--` belongs to
-    the comment, so the code cannot follow it on that line."""
+    the comment, so the code cannot follow it on that line. It is that statement
+    that stays as written, named; the rest of the body is laid out (#216)."""
     source = _fn("  perform 1; /* mid */ perform 2;")
     result = format_sql(source, "postgres")
     assert [d.kind for d in result.declines] == ["unsupported"]
-    assert "comment inside a procedural clause" in result.declines[0].reason
-    assert result.text == source, "not passed through byte-identical"
+    assert result.declines[0].reason == "comment inside a plpgsql statement"
+    assert "\n/* mid */ perform 2;\n" in result.text, "the statement was not kept as written"
+    assert "\nPERFORM 1;\n" in result.text, "the rest of the body was not laid out"
 
 
 def test_a_double_dash_inside_a_string_is_not_a_comment():
@@ -100,11 +102,10 @@ def test_it_survives_a_second_pass():
     "  perform 1; /* mid */ perform 2;",
 ])
 def test_block_comments_never_ship_mangled(clause):
-    """Either faithfully rendered or declined -- what is forbidden is output
-    that changed the comment with nothing saying so."""
+    """Either faithfully rendered or declined by name, the statement as written --
+    what is forbidden is output that changed the comment with nothing saying so."""
     source = _fn(clause)
     result = format_sql(source, "postgres")
+    assert "/* keep me */" in result.text or "/* mid */" in result.text
     if result.declines:
-        assert result.text == source
-    else:
-        assert "/* keep me */" in result.text or "/* mid */" in result.text
+        assert [d.reason for d in result.declines] == ["comment inside a plpgsql statement"]

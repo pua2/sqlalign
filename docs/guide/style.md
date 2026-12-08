@@ -58,9 +58,9 @@ column, with its comma two columns to the left. `*` is never expanded into
 columns.
 
 When items carry aliases, the `AS` keywords form a column across the select list.
-Select-list aliases always render with `AS`, so `SELECT a x` comes back as
-`SELECT a AS x` — but sqlalign never invents an alias where you had none, and
-never changes the name you chose:
+An alias keeps the form you wrote: `SELECT a x` stays `a x` and `a as x` becomes
+`a AS x`. sqlalign never invents an alias where you had none, and never changes
+the name you chose:
 
 ```sql
 select customer_id, date_trunc('month', order_date) as order_month, count(*) as order_count, sum(total) as revenue, avg(total) as avg_order_value from orders where status = 'complete' group by customer_id, date_trunc('month', order_date) having count(*) > 3 and sum(total) > 1000 order by revenue desc;
@@ -80,6 +80,67 @@ HAVING COUNT(*)   > 3
    AND SUM(total) > 1000
 ORDER BY revenue DESC;
 ```
+
+T-SQL also writes an alias first, `alias = expr`. That form is kept too, never
+rewritten to `expr AS alias`, and the `=` signs form a column the way the `AS`
+keywords do. A list can mix all three forms; each item keeps its own:
+
+```sql
+SELECT Total = a.Amount + a.Tax
+     , Name  = RTRIM(a.First) + ' ' + RTRIM(a.Last)
+     , a.Id
+     , a.Status AS State
+FROM dbo.Accounts a
+```
+
+A `CASE`, window or subquery value hangs from the value, not from the alias. A
+string on the left (`'total' = x`, `N'total' = x`) is an alias like a name is, and
+joins the `=` column. `@var = expr` is a variable assignment, not an alias, and a
+qualified name on the left (`a.b = 1`) is a comparison, so neither does. A comment
+inside such an item (between the alias and its value) is declined as `comment
+buried in expression`. The `aliases` and `column_aliases` align targets cover the
+`=` column.
+
+### Long chains
+
+An item that is a chain of one kind of operator (`AND`, `OR`, `+`, `-`, `*`, `/`,
+`%` or `||`) and passes the width breaks before each operator, one operand to a
+row. The operands share the item column and each operator hangs to the left of
+them, ending under the leading comma, the way `AND` ends under `WHERE`. An alias
+goes on the last row and joins the alias column from there, so one long item no
+longer sets the column for the rest of the list:
+
+```sql
+select order_id, is_paid and is_shipped and is_not_returned and has_valid_address and has_valid_contact as is_complete, customer_first_name || ' ' || customer_middle_name || ' ' || customer_last_name || ' ' || customer_suffix as customer_name from orders;
+```
+
+```sql
+SELECT order_id
+     , is_paid
+   AND is_shipped
+   AND is_not_returned
+   AND has_valid_address
+   AND has_valid_contact AS is_complete
+     , customer_first_name
+    || ' '
+    || customer_middle_name
+    || ' '
+    || customer_last_name
+    || ' '
+    || customer_suffix   AS customer_name
+FROM orders;
+```
+
+An operand that is a `CASE` and passes the width takes the multi-line `CASE`
+layout, and so does a call around a single `CASE`. A chain breaks at its own
+precedence only: in `a * b + c * d` the break is at the `+`. With
+`boolean_operator_position = "trailing"` the `AND` or `OR` ends each row and the
+operands stay in their column. Where the select list's indent leaves no room to hang the operator
+(`select_indent` under 6 for `AND`, under 5 for `||`, under 4 for the one-character
+operators, as in the `dbt` and `gitlab` presets),
+each operator leads its row at the item column, ahead of its operand. Left on one row: an item that carries a comment, and
+a chain the generator spells differently from `operand operator operand` (a
+dialect that rewrites `||` as `CONCAT`).
 
 ### GROUP BY, ORDER BY, LIMIT
 
@@ -119,6 +180,26 @@ SELECT id
      , email
      , 'partner' AS source
 FROM partner_contacts;
+```
+
+A trailing `ORDER BY`, `LIMIT` or `OFFSET` belongs to the whole operation, so it
+follows the last branch at the statement's column with no blank line before it.
+A branch in parentheses keeps its own `ORDER BY` or `LIMIT` inside them:
+
+```sql
+select id from customers union all select id from leads order by 1 limit 10;
+```
+
+```sql
+SELECT id
+FROM customers
+
+UNION ALL
+
+SELECT id
+FROM leads
+ORDER BY 1
+LIMIT 10;
 ```
 
 ## The FROM block
@@ -214,6 +295,45 @@ other inside the parens; `BETWEEN`, `=` and `IS` align with each other outside i
 The two groups do not share a column. Inside the group, `OR` aligns with the
 group's first condition rather than with the outer `AND`.
 
+A condition that passes the width and is one of these two shapes is broken
+instead of left on one row. An `IN (...)` list stacks one value per line, the way an
+`INSERT` column list does, hanging from the condition and not from the operator
+column. A scalar subquery to the right of `=`, `!=`, `>`, `>=`, `<` or `<=` is
+laid out like any other query, one column past its `(`; its operator stays where
+it falls, outside the operator column, so the body cannot be detached from its
+paren:
+
+```sql
+select id from orders where status in ('pending', 'processing', 'shipped', 'delivered', 'returned', 'cancelled', 'refunded', 'on_hold') and total > (select avg(total) from orders o2 where o2.region = orders.region and o2.status = 'delivered' and o2.year = 2026);
+```
+
+```sql
+SELECT id
+FROM orders
+WHERE status IN (
+          'pending'
+        , 'processing'
+        , 'shipped'
+        , 'delivered'
+        , 'returned'
+        , 'cancelled'
+        , 'refunded'
+        , 'on_hold'
+      )
+  AND total > (SELECT AVG(total)
+               FROM orders o2
+               WHERE o2.region = orders.region
+                 AND o2.status = 'delivered'
+                 AND o2.year   = 2026);
+```
+
+In a JOIN's `ON`, which is aligned later, an `IN (...)` list or a subquery that
+passes the width hangs from the row instead: the values or the body sit four
+columns in from the closing `)`, which sits four in from the row. A subquery the
+layout declines keeps its one line. `IN (SELECT ...)` and `EXISTS (...)` in a
+`WHERE` are unchanged. An `IN (...)` list in a select item stacks the same way,
+hanging from the item column.
+
 ## CASE
 
 sqlalign has two `CASE` forms and picks between them automatically.
@@ -300,7 +420,9 @@ The frame clause is the first thing to move down when a window is too wide.
 
 Each CTE opens with `name AS (`, indents its body two, and closes with `)` at the
 statement's anchor column. A blank line separates CTEs from each other and from
-the final `SELECT`, and the separator comma opens the next CTE's line:
+the final `SELECT`, and the separator comma opens the next CTE's line. The one
+exception is a `WITH` that belongs to a `CREATE ... AS` or an `INSERT`: there the
+query is the statement's body, so the last `)` meets it with no blank line.
 
 ```sql
 with monthly_revenue as (select customer_id, date_trunc('month', order_date) as month, sum(total) as revenue from orders group by 1, 2), top_customers as (select customer_id from monthly_revenue group by customer_id having sum(revenue) > 10000) select m.customer_id, m.month, m.revenue from monthly_revenue m join top_customers t on t.customer_id = m.customer_id order by m.customer_id, m.month;
@@ -396,16 +518,34 @@ WHERE u.id IN (SELECT user_id
 A derived table is deliberately excluded from the `FROM` block's alias and `ON`
 columns — its alias sits on the closing-paren line, anchored to the subquery.
 
+An inline `VALUES` list, in `FROM` or as a join source, is laid out the same way
+with one row per line and the same leading commas `INSERT ... VALUES` uses. The
+alias follows `table_alias_style`; a list of one row stays on one line:
+
+```sql
+select g.a from (values (1, 2), (3, 4)) g (a, b) join t x on x.a = g.a;
+```
+
+```sql
+SELECT g.a
+FROM (VALUES (1, 2)
+           , (3, 4)
+     ) g(a, b)
+JOIN t x ON x.a = g.a;
+```
+
 ## INSERT, UPDATE, DELETE
 
-`INSERT INTO table` takes its own line. The column list uses the same leading
-separator as a select list, opened by `(` and two spaces, and closed by `)`
-touching the last column. The `SELECT` then starts at column 1. (A top-level
-`INSERT … VALUES` is not modelled yet and passes through byte-identical; `VALUES`
-inside a `MERGE` is formatted, as below.)
+`INSERT INTO table` takes its own line. A column list that fits the width stays on
+that line; a longer one takes the `CREATE TABLE` block below, with the paren
+ending the first line, the first column indented four, leading commas for the
+rest and the closing `)` alone. The `SELECT` or `VALUES` then starts at column 1.
+Rows of an `INSERT ... VALUES` stack one per line with leading commas, like a
+select list.
 
-`UPDATE … SET` stacks assignments with the `=` aligned. `DELETE FROM` is followed
-by a normal `WHERE` clause.
+`UPDATE … SET` stacks assignments with the `=` aligned, and an `UPDATE ... FROM`
+with two sources or a join lays them out with the `SELECT` join block. `DELETE
+FROM` is followed by a normal `WHERE` clause.
 
 ```sql
 insert into daily_revenue (report_date, channel, revenue, order_count) select order_date, channel, sum(total), count(*) from orders where order_date = current_date - 1 group by order_date, channel;
@@ -414,11 +554,7 @@ delete from daily_revenue where report_date < '2026-01-01' and channel = 'legacy
 ```
 
 ```sql
-INSERT INTO daily_revenue
-(  report_date
- , channel
- , revenue
- , order_count)
+INSERT INTO daily_revenue (report_date, channel, revenue, order_count)
 SELECT order_date
      , channel
      , SUM(total)
@@ -446,9 +582,13 @@ forces a fixed count instead.
 
 ## MERGE
 
-Every `MERGE` clause starts its own line at column 1. The `ON` block uses
+`MERGE INTO`, `USING` and every `WHEN` branch start a line at column 1, and a
+branch's `THEN` stays on its `WHEN` line. The branch's action — `SET`, the
+column list, `VALUES` — is indented two under it. The `ON` block uses
 `WHERE`-clause geometry — `ON` and `AND` right-aligned to end at column 5, with
-the operators padded — and `SET` behaves exactly like an `UPDATE`:
+the operators padded — `SET` behaves exactly like an `UPDATE`, and the `INSERT`
+column list and `VALUES` tuple stay on one line while they fit, like an
+`INSERT`'s. Aliases follow `table_alias_style`, as in a `SELECT`:
 
 ```sql
 merge into daily_revenue tgt using staging_daily_revenue src on tgt.report_date = src.report_date and tgt.channel = src.channel when matched then update set revenue = src.revenue, order_count = src.order_count, updated_at = current_timestamp when not matched then insert (report_date, channel, revenue, order_count) values (src.report_date, src.channel, src.revenue, src.order_count);
@@ -459,23 +599,13 @@ MERGE INTO daily_revenue tgt
 USING staging_daily_revenue src
    ON tgt.report_date = src.report_date
   AND tgt.channel     = src.channel
-WHEN MATCHED
-THEN UPDATE
-SET revenue     = src.revenue
-  , order_count = src.order_count
-  , updated_at  = CURRENT_TIMESTAMP
-WHEN NOT MATCHED
-THEN INSERT
-(  report_date
- , channel
- , revenue
- , order_count)
-VALUES
-(  src.report_date
- , src.channel
- , src.revenue
- , src.order_count
-);
+WHEN MATCHED THEN UPDATE
+  SET revenue     = src.revenue
+    , order_count = src.order_count
+    , updated_at  = CURRENT_TIMESTAMP
+WHEN NOT MATCHED THEN INSERT
+  (report_date, channel, revenue, order_count)
+  VALUES (src.report_date, src.channel, src.revenue, src.order_count);
 ```
 
 ## CREATE TABLE
@@ -526,6 +656,37 @@ COMPOUND SORTKEY (order_date, customer_id);
 The `NOT NULL` column is measured over only the three lines that carry it; the
 `ENCODE` column over only the four that carry it. That is why `total` and
 `channel` have no `NOT NULL` gap to pay for.
+
+## CREATE INDEX and ALTER TABLE
+
+A `CREATE INDEX` stays on one line while it fits. A partial index's `WHERE` drops to
+a line of its own as soon as the whole statement would pass the width. A statement
+whose head passes it on its own breaks before `ON`, and an `ON` row that still
+passes it stacks the column list the way `CREATE TABLE` stacks its columns:
+
+```sql
+create unique index orders_customer_order_date_status_uniq on sales.customer_orders (customer_id, order_date, status, region) where status != 'cancelled';
+```
+
+```sql
+CREATE UNIQUE INDEX orders_customer_order_date_status_uniq
+ON sales.customer_orders (customer_id, order_date, status, region)
+WHERE status != 'cancelled';
+```
+
+An `ALTER TABLE` with one action keeps it on the head's row while it fits; with two
+or more, or one that passes the width, each action takes a row of its own, the
+first indented four and the rest behind a leading comma. An action is not itself
+broken:
+
+```sql
+alter table sales.customer_orders add column fulfilment_warehouse_code varchar(32) not null default 'main';
+```
+
+```sql
+ALTER TABLE sales.customer_orders
+    ADD COLUMN fulfilment_warehouse_code VARCHAR(32) NOT NULL DEFAULT 'main';
+```
 
 ## plpgsql `$$` bodies
 
@@ -583,11 +744,7 @@ BEGIN
 DELETE FROM daily_revenue
 WHERE report_date = target_date;
 
-INSERT INTO daily_revenue
-(  report_date
- , channel
- , revenue
- , order_count)
+INSERT INTO daily_revenue (report_date, channel, revenue, order_count)
 SELECT order_date
      , channel
      , SUM(total)
@@ -646,8 +803,10 @@ and compared against the input as a syntax tree, and that tree is what "means" i
 measured by. Anything that would differ is discarded and the original bytes are
 kept. Identifiers, string literals, cast form (`::` versus `CAST`), `GROUP BY`
 reference form, comments and the alias names you chose all survive exactly as
-written. (The `AS` keyword itself is layout, not content, so it is normalized:
-present in select lists, absent for table aliases.)
+written, and so does the `AS` before a select-list alias: `select 1 x` stays
+`1 x` and `select 1 as x` stays `1 AS x`. (The `AS` before a table alias is
+layout, so it is normalized by `table_alias_style`, and so is a `PIVOT` or
+`UNPIVOT` alias.)
 
 Some spellings collapse before that comparison exists, and are therefore
 sqlalign's to pick rather than yours: `!=` against `<>`, and `AS` before a table
@@ -672,7 +831,7 @@ with c(a, b) as (select 1, 2) select a from c;
 ```
 
 ```
-sqlalign: query.sql: unsupported construct (CTE column list), passed through: with c(a, b) as (select 1, 2) select a f
+sqlalign: query.sql: line 1: unsupported construct (CTE column list), passed through: with c(a, b) as (select 1, 2) select a f
 ```
 
 Nothing was reformatted and nothing was mangled. The rest of the file still
@@ -941,7 +1100,7 @@ The condition operators still align across the whole block.
 
 ### keyword_case — lowercase keywords
 
-`--keyword-case lower` lowercases keywords, function names and type names. No
+`--keyword-case lower` lowercases keywords, built-in function names and type names. No
 setting recases identifiers, aliases or string literals.
 
 ```sh
@@ -960,8 +1119,13 @@ where ord.order_date >= '2026-07-01'
   and cust.segment    = 'enterprise';
 ```
 
-Type names go with them — and so do function names, so `SUM(o.total)` renders as
-`sum(o.total)` and `COUNT(*)` as `count(*)`:
+Type names go with them — and so do the dialect's built-in function names, so
+`SUM(o.total)` renders as `sum(o.total)` and `COUNT(*)` as `count(*)`. A function
+you wrote is an identifier and keeps its spelling in either setting, as does any
+schema-qualified call (`dbo.udf_GetTotal(o.id)`): on a case-sensitive collation
+the name must match exactly. Under `--dialect tsql` a name is a built-in only if
+Microsoft documents it as a Transact-SQL function; for the other dialects it is
+a built-in if sqlglot or the vendor's function reference knows it:
 
 ```sql
 create table daily_revenue (
@@ -1009,9 +1173,11 @@ command-line flags — so a flag always wins.
 
 ### Settings sqlalign has to choose for you
 
-`--neq-style {!=,<>}` and `--table-alias-style {bare,as}` exist because
+`--neq-style {!=,<>,preserve}` and `--table-alias-style {bare,as}` exist because
 sqlglot's parser collapses each of those pairs to a single node, erasing which
-spelling you wrote. A spelling has to be picked when printing.
+spelling you wrote. A spelling has to be picked when printing; `--neq-style
+preserve` reads it back from each comparison instead, so a repository that
+writes `<>` stays `<>`, and a statement that writes both keeps each.
 
 Type names collapse the same way (`int` and `integer`, `decimal` and `numeric`),
 but sqlalign puts back the spelling the statement used.

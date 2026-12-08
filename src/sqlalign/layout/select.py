@@ -37,30 +37,37 @@ exactly as before this task.
 dispatch routes it to layout/cte.py first, which recurses back into this
 module on a `with_`-stripped copy of the node.
 """
+from dataclasses import replace
+from typing import NamedTuple
+
 from sqlglot import exp
 
 from sqlalign.casing import active_style, render_expr
 from sqlalign.commas import COMMA_KIND
-from sqlalign.ir import Line, Seg, comment_seg, is_line_comment
+from sqlalign.ir import COMMENT_KIND, Line, Seg, comment_seg, is_line_comment
 from sqlalign.layout import (
     Unsupported,
     attach_comments,
     clause_head,
-    column_alias,
     guard_args,
+    is_eq_alias,
     limit_as_top,
     select_item_col,
+    source_tokens,
     table_alias,
     table_hints,
     table_name,
+    trailing_alias,
 )
 from sqlalign.layout.case import case_lines
+from sqlalign.layout.chain import chain_body
 from sqlalign.layout.conditions import condition_block
-from sqlalign.layout.expr import nested_break_body, nested_break_case
+from sqlalign.layout.expr import in_list_body, nested_break_body, nested_break_case
 from sqlalign.layout.fromjoin import from_join_lines
-from sqlalign.layout.grouporder import group_lines, order_limit_lines
+from sqlalign.layout.grouporder import group_lines, option_lines, order_limit_lines
 from sqlalign.layout.subquery import guard_subquery, subquery_body
 from sqlalign.layout.window import named_window_lines, window_lines
+from sqlalign.style import ALIGN_TARGETS
 
 # Clause args this task lays out. Any other truthy Select arg (with_, qualify,
 # windows, laterals, distinct, ...) means "not yet handled" -> passthrough.
@@ -94,6 +101,9 @@ _ALLOWED_ARGS = {
     # to a variable (spec §3.5); rendered inline after the last select item. Only a
     # plain (non-temporary, non-unlogged) target is handled; anything else declines.
     "into",
+    # T-SQL's trailing `OPTION (RECOMPILE, MAXDOP 1)` query hints, on a line of
+    # their own at the end (`_option_line`).
+    "options",
 }
 
 # Node kinds whose presence anywhere in the statement forces a passthrough.
@@ -106,6 +116,15 @@ _ALLOWED_ARGS = {
 #   - exp.Pivot: a table's `pivots` arg. Declined per dialect, detected by
 #     rendering the node rather than by a hardcoded list. See `_guard`.
 _UNSUPPORTED_NODES: tuple = ()
+
+
+def _top_is_parenthesised(dialect) -> bool:
+    """Whether the statement writes every `TOP` with its count in parentheses
+    (`TOP (10)`), which the tree does not keep. A statement mixing the two
+    spellings prints neither, and falls back to its own text."""
+    tokens = source_tokens(dialect)
+    tops = [i for i, (kind, _) in enumerate(tokens) if kind == "TOP"]
+    return bool(tops) and all(i + 1 < len(tokens) and tokens[i + 1][0] == "L_PAREN" for i in tops)
 
 
 def layout_select(select, dialect, width, anchor=0):
@@ -126,6 +145,8 @@ def layout_select(select, dialect, width, anchor=0):
     # from where the first item happens to start.
     head_extra = _distinct_text(select, dialect)
     top_text = None
+    if not select.expressions:
+        raise Unsupported("SELECT with no select list")
     if limit_as_top(dialect):
         # Only an `exp.Limit` becomes TOP. `OFFSET n ROWS FETCH NEXT m ROWS
         # ONLY` also lands in the `limit` arg, as an `exp.Fetch` whose count is
@@ -136,7 +157,13 @@ def layout_select(select, dialect, width, anchor=0):
             # `TOP n PERCENT` and `TOP n WITH TIES`. The modifiers live on a
             # `limit_options` node beside the count, and dropping them yields a
             # different query.
-            top_text = "TOP " + render_expr(limit.expression, dialect)
+            count = render_expr(limit.expression, dialect)
+            # sqlglot drops the parentheses of `TOP (1 + 1)`, but T-SQL requires
+            # them around anything that is not a number or a variable.
+            if (not isinstance(limit.expression, (exp.Literal, exp.Parameter))
+                    or _top_is_parenthesised(dialect)):
+                count = f"({count})"
+            top_text = "TOP " + count
             opts = limit.args.get("limit_options")
             if opts is not None:
                 if opts.args.get("percent"):
@@ -156,7 +183,12 @@ def layout_select(select, dialect, width, anchor=0):
         # `SELECT <items> INTO <target>`: the target rides on the last select-item
         # line, before FROM (render()'s inter-seg space supplies the gap). _guard has
         # already declined temporary/unlogged/non-table targets.
-        lines[-1].segs.append(Seg("INTO " + render_expr(into.this, dialect)))
+        if dialect == "tsql":
+            # T-SQL's `INTO #t` is a clause of its own, between the list and FROM.
+            kw_anchor, kw_text = clause_head("INTO", anchor)
+            lines.append(Line(kw_anchor, [Seg(kw_text), Seg(render_expr(into.this, dialect))]))
+        else:
+            lines[-1].segs.append(Seg("INTO " + render_expr(into.this, dialect)))
 
     frm = select.args.get("from_")
     joins = select.args.get("joins")
@@ -197,6 +229,10 @@ def layout_select(select, dialect, width, anchor=0):
         kw_anchor, kw_text = clause_head("FOR", anchor)
         text = render_expr(lock, dialect)
         lines.append(Line(kw_anchor, [Seg(kw_text + text[len("FOR"):])]))
+    lines += option_lines(select, anchor, dialect)
+    # Own-line comments after the statement's last row (comments.py): rows of
+    # their own at the statement's column, since nothing follows to sit above.
+    lines += [Line(anchor, [comment_seg(c)]) for c in select.meta.get("sqlalign_below", ())]
     return lines
 
 
@@ -220,7 +256,19 @@ def select_items(select, scope, anchor, dialect, width, head_extra=None):
     if own_line:
         lines.append(Line(kw_anchor, [Seg(kw_text)]))
 
+    equals = _equals_plan(select.expressions, own_line, kw_text, dialect)
+    # A `DISTINCT` or `TOP n` rides the SELECT row and pushes the first item right
+    # of the item column; the rows a multi-line first item continues on hang from
+    # where it starts, not from the column the other items use.
+    head_shift = 0 if own_line else max(0, kw_anchor + len(kw_text) + 1 - item_col)
+    heads = []
+    row_starts = []
     for i, item in enumerate(select.expressions):
+        row_starts.append(len(lines))
+        shift = equals.shifts.get(i)
+        if shift is None and i == 0 and head_shift:
+            shift = head_shift
+        iwidth = width if shift is None else _narrowed(width, shift)
         # Inline, the lead-in carries its own left padding and every row sits at
         # `anchor`. On its own line the list has no lead-in to pad with, so the
         # ROW carries the indent instead and a leading comma hangs two columns
@@ -232,19 +280,20 @@ def select_items(select, scope, anchor, dialect, width, head_extra=None):
             head_seg = (Seg(kw_text) if i == 0
                         else Seg(comma_lead + ",", kind=COMMA_KIND))
             row_anchor = kw_anchor if i == 0 else anchor
+        heads.append(head_seg)
         target = item.this if isinstance(item, exp.Alias) else item
         if isinstance(target, exp.Subquery):
             lines += _scalar_subquery_lines(item, target, head_seg, anchor, scope,
-                                            dialect, width, row_anchor)
+                                            dialect, iwidth, row_anchor)
             continue
         if isinstance(target, exp.Case):
             lines += _multiline_item_lines(item, head_seg, scope,
-                                            case_lines(target, anchor, dialect, width),
+                                            case_lines(target, anchor, dialect, iwidth),
                                             row_anchor, dialect)
             continue
         if isinstance(target, exp.Window):
             lines += _multiline_item_lines(item, head_seg, scope,
-                                            window_lines(target, anchor, dialect, width),
+                                            window_lines(target, anchor, dialect, iwidth),
                                             row_anchor, dialect)
             continue
         # An over-width item wrapping a breakable CASE (sample 21) breaks AT the
@@ -252,10 +301,15 @@ def select_items(select, scope, anchor, dialect, width, head_extra=None):
         # shape, in which case we fall through to the plain one-line path). The
         # wrapped CASE is not a select-list ROOT, so `_guard` would decline it
         # unless it is in `_nested_break_roots` below.
-        break_body = nested_break_body(item, anchor, dialect, width)
+        break_body = nested_break_body(item, anchor, dialect, iwidth)
         if break_body is not None:
             lines += _multiline_item_lines(item, head_seg, scope, break_body, row_anchor,
                                            dialect)
+            continue
+        chain = in_list_body(item, anchor, dialect, iwidth) or chain_body(
+            item, anchor, dialect, iwidth)
+        if chain is not None:
+            lines += _multiline_item_lines(item, head_seg, scope, chain, row_anchor, dialect)
             continue
         target = item.this if isinstance(item, exp.Alias) else item
         expr_text = render_expr(target, dialect)
@@ -285,12 +339,95 @@ def select_items(select, scope, anchor, dialect, width, head_extra=None):
         if lead is not None:
             segs.append(comment_seg(lead))
         segs.append(Seg(expr_text))
-        if isinstance(item, exp.Alias):
-            segs.append(Seg("AS " + column_alias(item, dialect), scope=scope, kind="as"))
+        alias = trailing_alias(item, dialect)
+        if alias is not None:
+            segs.append(Seg(alias, scope=scope, kind="as"))
         if trail is not None:
             segs.append(comment_seg(trail))
         lines.append(Line(row_anchor, segs))
+    # An own-line comment before an item sits above the item's first row, whatever
+    # shape the item took: a CASE, a window or a subquery spans several.
+    # The first item's row starts at the SELECT keyword's own row when it has one.
+    row_starts[:1] = [0]
+    if head_shift and 0 not in equals.shifts:
+        rows = lines[:row_starts[1] if len(row_starts) > 1 else len(lines)]
+        _hang_rows(rows, _head_row(rows, heads[0]), head_shift)
+    if equals.shifts:
+        _lead_with_equals(lines, select.expressions, row_starts, heads, equals, scope, dialect)
+    # Where the first item has its own row (the own-line presets) a comment
+    # that followed the keyword goes between the two; where it shares the
+    # keyword's row there is no other place than above that row.
+    row_starts[:1] = [1 if own_line and len(lines) > 1 else 0]
+    for item, start in zip(select.expressions, row_starts, strict=True):
+        lines[start].above = list(item.meta.get("sqlalign_above", ()))
+    # Own-line comments written before the SELECT keyword itself (the top of a
+    # CTE body) stay above it.
+    lines[0].above = [*select.meta.get("sqlalign_open_above", ()), *lines[0].above]
     return lines
+
+
+class _Equals(NamedTuple):
+    """How a select list's `alias = expr` items sit: `shifts` maps an item's
+    index to how far right its value starts of the item column, `names` to its
+    alias text."""
+    shifts: dict
+    names: dict
+
+
+def _equals_plan(items, own_line, kw_text, dialect) -> _Equals:
+    """Where each `alias = expr` item's value starts, relative to the item
+    column. Aligned, the `=` column is as wide as the longest alias (plus the
+    `SELECT` row's extra head, a `TOP` or `DISTINCT` riding it) and every value
+    starts one space after it; unaligned each value follows its own `=`."""
+    names = {i: render_expr(item.args["alias"], dialect)
+             for i, item in enumerate(items) if is_eq_alias(item)}
+    if not names:
+        return _Equals({}, {})
+    style = active_style()
+    aligned = style.align and "eq" in frozenset().union(
+        *(ALIGN_TARGETS[t] for t in style.align_targets))
+    extra = {i: len(kw_text) - len("SELECT") if i == 0 and not own_line else 0 for i in names}
+    widest = max(len(name) + extra[i] for i, name in names.items())
+    return _Equals(
+        {i: (widest if aligned else len(name) + extra[i]) + len(" = ")
+         for i, name in names.items()},
+        names)
+
+
+def _narrowed(width, shift):
+    """`width` with `shift` columns taken off: a value that starts that far
+    right has that much less room."""
+    if width.width == width.OFF:
+        return width
+    return replace(width, width=max(width.width - shift, 1))
+
+
+def _hang_rows(rows, first, shift):
+    """Move the rows of an item after its row `first` (the one its head segment
+    starts) right by `shift`, so a CASE or a subquery hangs from the column its
+    value starts at."""
+    for row in rows[first + 1:]:
+        row.indent += shift
+
+
+def _head_row(rows, head):
+    """The index of the row `head` starts."""
+    return next(n for n, row in enumerate(rows) if row.segs and row.segs[0] is head)
+
+
+def _lead_with_equals(lines, items, row_starts, heads, equals, scope, dialect):
+    """Put `alias =` in front of each `alias = expr` item's value, and move the
+    rows the value continues on right by the same amount, so a CASE or a
+    subquery hangs from the value and not from the alias."""
+    ends = [*row_starts[1:], len(lines)]
+    for i, shift in equals.shifts.items():
+        rows = lines[row_starts[i]:ends[i]]
+        first = _head_row(rows, heads[i])
+        segs = rows[first].segs
+        # A comment that leads the item stays ahead of the alias.
+        at = 2 if len(segs) > 1 and segs[1].kind == COMMENT_KIND else 1
+        segs[at:at] = [Seg(equals.names[i]), Seg("=", scope=scope, kind="eq")]
+        _hang_rows(rows, first, shift)
 
 
 def _multiline_item_lines(item, head_seg, scope, body, row_anchor, dialect):
@@ -305,8 +442,9 @@ def _multiline_item_lines(item, head_seg, scope, body, row_anchor, dialect):
     """
     body[0].segs.insert(0, head_seg)
     body[0].indent = row_anchor
-    if isinstance(item, exp.Alias):
-        body[-1].segs.append(Seg("AS " + column_alias(item, dialect), scope=scope, kind="as"))
+    alias = trailing_alias(item, dialect)
+    if alias is not None:
+        body[-1].segs.append(Seg(alias, scope=scope, kind="as"))
     return body
 
 
@@ -326,8 +464,9 @@ def _scalar_subquery_lines(item, subquery, head_seg, anchor, scope, dialect, wid
     inner_anchor = select_item_col(anchor) + 1
     open_segs, trailing = subquery_body(subquery.this, dialect, width, inner_anchor)
     segs = [head_seg, *open_segs]
-    if isinstance(item, exp.Alias):
-        as_seg = Seg("AS " + column_alias(item, dialect), scope=scope, kind="as")
+    alias = trailing_alias(item, dialect)
+    if alias is not None:
+        as_seg = Seg(alias, scope=scope, kind="as")
         (trailing[-1].segs if trailing else segs).append(as_seg)
     return [Line(row_anchor, segs), *trailing]
 
@@ -366,13 +505,9 @@ def _from_lines(frm, anchor, dialect, tag, width=None):
 
 
 def _from_body(frm, anchor, dialect, tag, width):
-    if isinstance(frm.this, exp.Values):
-        # `FROM (VALUES (1, 2), (3, 4)) AS v(a, b)`: an inline lookup table.
-        # It stays on one line: the rows are a literal list, not a query with
-        # clauses, so there is no body to recurse and nothing to align against.
-        kw_anchor, kw_text = clause_head("FROM", anchor)
-        return [Line(kw_anchor, [Seg(kw_text), Seg(render_expr(frm.this, dialect))])]
-    if isinstance(frm.this, exp.Subquery):       # FROM (SELECT ...) d
+    if isinstance(frm.this, (exp.Subquery, exp.Values)):   # FROM (SELECT ...) d
+        # An inline `(VALUES (1, 2), (3, 4)) v(a, b)` is laid out the same way:
+        # one row per line where a query's clauses would be.
         from sqlalign.layout.subquery import derived_from_lines
         return derived_from_lines(frm, anchor, dialect, width)
     table = frm.this                             # exp.Table (enforced by _guard)
@@ -414,12 +549,14 @@ def _guard(select, anchor, dialect, width):
     if frm is not None and not isinstance(frm.this, (exp.Table, exp.Subquery, exp.Values)):
         raise Unsupported("from: non-table")
 
+    if select.args.get("options") and dialect != "tsql":
+        raise Unsupported("select arg: options")
     into = select.args.get("into")
     if into is not None:
         # Only a bare-variable/table target is modeled. `INTO TEMPORARY`/`UNLOGGED`
         # (a CREATE-TABLE-AS spelling with a different meaning) is declined so it is
         # never silently mis-rendered as a plpgsql assignment.
-        if into.args.get("temporary") or into.args.get("unlogged"):
+        if into.args.get("unlogged") or (into.args.get("temporary") and dialect != "tsql"):
             raise Unsupported("select into: temporary/unlogged")
         if not isinstance(into.this, (exp.Table, exp.Column, exp.Identifier)):
             raise Unsupported("select into: non-simple target")

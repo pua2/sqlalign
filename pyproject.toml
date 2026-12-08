@@ -1,6 +1,6 @@
 [project]
 name = "sqlalign"
-version = "1.6.0"
+version = "1.7.0"
 description = "A SQL formatter that cannot change what your SQL means"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -104,3 +104,14 @@ select = ["E", "F", "I", "UP", "B", "C4", "SIM", "RUF"]
 # The docstrings are prose and deliberately use en/em dashes; RUF001-003 would
 # have us mangle punctuation for no benefit.
 ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# The audit's repro inputs are one-line SQL statements, kept exactly as they were
+# run. Reflowing a line to fit would change the input the test is about.
+"tests/test_field_audit_tsql.py" = ["E501"]
+# The same, for this file's one-line statements and their expected output.
+"tests/test_statements_that_decline.py" = ["E501"]
+# Word lists written as text and split, which is what makes them readable and
+# diffable; the generator writes this file.
+"src/sqlalign/keywords.py" = ["SIM905"]
+"tools/gen_keywords.py" = ["SIM905"]

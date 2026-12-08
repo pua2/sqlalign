@@ -12,6 +12,11 @@ class Seg:
 class Line:
     indent: int
     segs: list[Seg] = field(default_factory=list)
+    # Own-line comments that precede this row, each printed on a line of its own
+    # directly above it, at the column the row's text starts. Carried on the row
+    # rather than as rows of their own so a pass that looks at the line above
+    # (a relocated comma, a trailing AND) still finds the row's real neighbour.
+    above: list[str] = field(default_factory=list)
 
 
 RIGHT_ALIGNED = {"op", "on"}

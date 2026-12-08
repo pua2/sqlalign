@@ -17,7 +17,6 @@ byte-identical passthrough rather than being guessed:
 import re
 
 import pytest
-import sqlglot
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.splitter import split_statements
@@ -213,52 +212,22 @@ def test_tsql_is_a_supported_dialect():
     assert "tsql" in SUPPORTED_DIALECTS
 
 
-# ---- control flow: not a gap, an upstream parse limit ---------------------
+# ---- control flow: structure lines the layout writes itself ------------------
 
-@pytest.mark.parametrize("body", [
-    "if @x > 1 begin select 1; end",
-    "while @x > 1 begin select 1; end",
-    "if @x > 1 begin select 1; end else begin select 2; end",
+@pytest.mark.parametrize("body,expected", [
+    ("if @x > 1 begin select 1; end",
+     "  IF @x > 1\n  BEGIN\n    SELECT 1;\n  END\n"),
+    ("while @x > 1 begin select 1; end",
+     "  WHILE @x > 1\n  BEGIN\n    SELECT 1;\n  END\n"),
+    ("if @x > 1 begin select 1; end else begin select 2; end",
+     "  IF @x > 1\n  BEGIN\n    SELECT 1;\n  END\n  ELSE\n  BEGIN\n    SELECT 2;\n  END\n"),
 ])
-def test_control_flow_declines_because_sqlglot_leaves_it_unparsed(body):
-    """Not a modelling gap. The moment an `IF` or `WHILE` appears, part of the
-    body comes back as `exp.Command` holding raw source TEXT rather than a tree.
-    """
-    from sqlglot import exp
-
-    sql = f"create procedure p as begin {body} end"
-    block = sqlglot.parse_one(sql, read="tsql").args["expression"]
-    assert any(isinstance(n, exp.Command) for n in block.walk()), (
-        "sqlglot parses this now; the decline should have lifted itself")
-    result = _fmt(sql + ";")
-    assert result.warnings
-    assert "left part of the body unparsed" in result.declines[0].reason
-
-
-def test_the_else_branch_is_the_reason_it_cannot_be_partially_modelled():
-    """An `IfBlock` with an ELSE and one without are indistinguishable at the
-    node — the ELSE arrives as a raw string INSIDE the true-branch block. Laying
-    out what is in the tree would drop it silently."""
-    from sqlglot import exp
-
-    with_else = sqlglot.parse_one(
-        "create procedure p as begin if @x > 1 begin select 1; end "
-        "else begin select 2; end end", read="tsql")
-    texts = [c.args["expression"].name for c in with_else.find_all(exp.Command)
-             if c.args.get("expression") is not None]
-    assert any("else" in t for t in texts), texts
-    assert not any(isinstance(n, exp.If) and n.args.get("false") for n in with_else.walk())
-
-
-def test_a_plain_body_has_no_unparsed_remainder():
-    """The check keys on the remainder, not on a list of node types — so a body
-    sqlglot fully parses is unaffected."""
-    from sqlglot import exp
-
-    block = sqlglot.parse_one("create procedure p as begin select 1; end",
-                              read="tsql").args["expression"]
-    assert not any(isinstance(n, exp.Command) for n in block.walk())
-    assert _fmt("create procedure p as begin select 1; end").warnings == []
+def test_control_flow_is_laid_out_as_structure(body, expected):
+    """sqlglot leaves an `IF` or `WHILE` in a body as raw text, so the body is
+    read statement by statement and the control-flow words are structure."""
+    result = _fmt(f"create procedure p as begin {body} end;")
+    assert not result.declines
+    assert result.text == f"CREATE PROCEDURE p AS\nBEGIN\n{expected}END;"
 
 
 def test_create_or_alter_keeps_the_tsql_spelling():

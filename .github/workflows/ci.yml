@@ -1,8 +1,8 @@
 name: CI
 
+# No push-to-main trigger: every change reaches main through a PR that already
+# ran these checks, and in the private dev repository each run is billed.
 on:
-  push:
-    branches: [main]
   pull_request:
   # Called by the public repository's weekly.yml, which owns the schedule:
   # scheduled minutes are free there and billed here.
@@ -25,8 +25,11 @@ jobs:
       matrix:
         # Every version pyproject claims to support, because a classifier nobody
         # runs is a guess. `test_the_python_classifiers_match_requires_python`
-        # compares this list against the classifiers, so the two cannot drift.
-        python: ["3.10", "3.11", "3.12", "3.13"]
+        # compares the full list against the classifiers, so the two cannot
+        # drift. The full list runs in the public repository, where minutes are
+        # free, on every release PR and weekly; the private dev repository, where
+        # they are billed, runs the oldest and newest.
+        python: ${{ github.repository == 'pua2/sqlalign' && fromJSON('["3.10", "3.11", "3.12", "3.13"]') || fromJSON('["3.10", "3.13"]') }}
     # UV_PYTHON is what makes the matrix real: without it every leg resolves the
     # same default interpreter, and four green jobs prove one version. That is
     # not hypothetical -- it shipped, and "3.10 passes CI" was untrue for as
