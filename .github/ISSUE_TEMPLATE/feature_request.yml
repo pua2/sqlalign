@@ -1,0 +1,58 @@
+name: Style or feature request
+description: A layout you want, a new setting, a dialect construct, or a CLI change.
+title: "[Request]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        sqlalign keeps your output stable between upgrades, so a change to how something already formats lands only in the first minor release of a year, and first behind an opt-in `--preview` flag. See [Stability](https://sqlalign.lumaru.app/v1/style.html#stability). New settings, CLI options and newly supported constructs can ship in any minor release.
+
+        **Issues are public.** Use generic table and column names in examples.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of request?
+      options:
+        - A different layout for a construct
+        - A new setting
+        - Support for a construct or dialect
+        - A CLI or integration change (pre-commit, CI, editor)
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want and why
+      description: The problem it solves for you or your team.
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Example input
+      description: SQL that shows the case, with generic names.
+      render: sql
+  - type: textarea
+    id: wanted
+    attributes:
+      label: Output you want
+      description: How sqlalign should print the example above.
+      render: sql
+  - type: input
+    id: guide
+    attributes:
+      label: Style guide
+      description: If a published style guide asks for this layout, link it.
+  - type: dropdown
+    id: dialect
+    attributes:
+      label: Dialect
+      options:
+        - Any
+        - postgres
+        - redshift
+        - snowflake
+        - databricks
+        - tsql
