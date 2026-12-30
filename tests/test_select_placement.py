@@ -21,7 +21,7 @@ this file guards hardest.
 import re
 
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import DIALECTS, SAMPLES, fmt, load_pair
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import HOUSE, Style
@@ -29,12 +29,6 @@ from sqlalign.style import HOUSE, Style
 OWN = Style(select_placement="own_line")                       # the default 2
 OWN4 = Style(select_placement="own_line", select_indent=4)     # dbt's width
 OWN_TRAIL = Style(select_placement="own_line", comma_position="trailing")
-
-
-def fmt(sql, style, dialect="postgres"):
-    result = format_sql(sql, dialect, style)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 # ---- the shape -----------------------------------------------------------
@@ -114,16 +108,15 @@ def _comments_aside(text, dialect):
     Each comment is replaced by a marker, so where it sits is still compared,
     and its text is returned as a list. A trailing comma legitimately moves
     before a comment (`id // why\n, note` becomes `id, // why\n note`), so a
-    comma right after a marker is moved before it first."""
-    from sqlalign.layout.comments import scan_comments
-    from sqlalign.splitter import scan_rules
+    comma right after a run of markers is moved before the run first."""
+    from sqlalign.scan import scan_comments, scan_rules
 
     found = scan_comments(text, scan_rules(dialect))
     pieces, last = [], 0
     for c in found:
         pieces += [text[last:c.start], " \x00 "]
         last = c.end
-    code = re.sub(r"\x00\s*,", ", \x00", "".join([*pieces, text[last:]]))
+    code = re.sub(r"((?:\x00\s*)+),", r", \1", "".join([*pieces, text[last:]]))
     return code, [c.verbatim for c in found]
 
 
@@ -148,12 +141,6 @@ def test_content_semantics_and_idempotence(sid, style):
     assert tokens(out) == tokens(expected), "tokens moved, not just whitespace"
     assert ast_equal(inp, out, dialect)
     assert format_sql(out, dialect, style).text == out
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged_by_the_default(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
 
 
 # ---- validation ----------------------------------------------------------

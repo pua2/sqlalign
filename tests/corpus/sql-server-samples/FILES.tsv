@@ -1,0 +1,240 @@
+local name	path in source repository
+media__demos__sql-sampledb__sampledb1__sampleDB1.sql	media/demos/sql-sampledb/sampledb1/sampleDB1.sql
+applications__aspnet-session-state__aspstate_sql2016_no_retry.sql	samples/applications/aspnet-session-state/aspstate_sql2016_no_retry.sql
+applications__aspnet-session-state__aspstate_sql2016_with_retry.sql	samples/applications/aspnet-session-state/aspstate_sql2016_with_retry.sql
+applications__iot-connected-car__WinFormsClient__sample-sql-queries.sql	samples/applications/iot-connected-car/WinFormsClient/sample-sql-queries.sql
+applications__iot-connected-car__sample-sql-queries.sql	samples/applications/iot-connected-car/sample-sql-queries.sql
+applications__iot-smart-grid__Db__dbo__Views__vwMeterMeasurement.sql	samples/applications/iot-smart-grid/Db/dbo/Views/vwMeterMeasurement.sql
+applications__iot-smart-grid__setup-or-reset-demo.sql	samples/applications/iot-smart-grid/setup-or-reset-demo.sql
+containers__replication__db1__db-init.sql	samples/containers/replication/db1/db-init.sql
+containers__unit-testing__tsqlt-docker__source__tr-product-safetystocklevel.sql	samples/containers/unit-testing/tsqlt-docker/source/tr-product-safetystocklevel.sql
+containers__unit-testing__tsqlt-docker__source__usp-raiserror-safetystocklevel.sql	samples/containers/unit-testing/tsqlt-docker/source/usp-raiserror-safetystocklevel.sql
+containers__unit-testing__tsqlt-docker__unit-test__test-case-try-to-insert-multiple-rows-ordered.sql	samples/containers/unit-testing/tsqlt-docker/unit-test/test-case-try-to-insert-multiple-rows-ordered.sql
+containers__unit-testing__tsqlt-docker__unit-test__test-case-try-to-insert-multiple-rows.sql	samples/containers/unit-testing/tsqlt-docker/unit-test/test-case-try-to-insert-multiple-rows.sql
+containers__unit-testing__tsqlt-docker__unit-test__test-case-try-to-insert-one-right-row.sql	samples/containers/unit-testing/tsqlt-docker/unit-test/test-case-try-to-insert-one-right-row.sql
+containers__unit-testing__tsqlt-docker__unit-test__test-case-try-to-insert-one-wrong-row.sql	samples/containers/unit-testing/tsqlt-docker/unit-test/test-case-try-to-insert-one-wrong-row.sql
+containers__unit-testing__tsqlt-docker__unit-test__test-class-trproductsafetystocklevel.sql	samples/containers/unit-testing/tsqlt-docker/unit-test/test-class-trproductsafetystocklevel.sql
+databases__adventure-works__data-warehouse-install-script__instawdbdw.sql	samples/databases/adventure-works/data-warehouse-install-script/instawdbdw.sql
+databases__contoso-data-warehouse__load-contoso-data-warehouse-to-sql-data-warehouse.sql	samples/databases/contoso-data-warehouse/load-contoso-data-warehouse-to-sql-data-warehouse.sql
+databases__futon-manufacturing__01-schema.sql	samples/databases/futon-manufacturing/01-schema.sql
+databases__futon-manufacturing__02-sample-data.sql	samples/databases/futon-manufacturing/02-sample-data.sql
+databases__futon-manufacturing__03-manufacturing-reports.sql	samples/databases/futon-manufacturing/03-manufacturing-reports.sql
+databases__futon-manufacturing__04-sample-queries.sql	samples/databases/futon-manufacturing/04-sample-queries.sql
+databases__futon-manufacturing__05-sales-schema-enhancements.sql	samples/databases/futon-manufacturing/05-sales-schema-enhancements.sql
+databases__futon-manufacturing__06-sales-sample-data.sql	samples/databases/futon-manufacturing/06-sales-sample-data.sql
+databases__futon-manufacturing__07-sales-reports.sql	samples/databases/futon-manufacturing/07-sales-reports.sql
+databases__futon-manufacturing__08-sales-sample-queries.sql	samples/databases/futon-manufacturing/08-sales-sample-queries.sql
+databases__wide-world-importers__sample-scripts__always-encrypted__DemonstrateAlwaysEncrypted_-_Window_2.sql	samples/databases/wide-world-importers/sample-scripts/always-encrypted/DemonstrateAlwaysEncrypted - Window 2.sql
+databases__wide-world-importers__sample-scripts__always-encrypted__DemonstrateAlwaysEncrypted.sql	samples/databases/wide-world-importers/sample-scripts/always-encrypted/DemonstrateAlwaysEncrypted.sql
+databases__wide-world-importers__sample-scripts__load-sample-data-using-polybase__load-sample-data-using-polybase.sql	samples/databases/wide-world-importers/sample-scripts/load-sample-data-using-polybase/load-sample-data-using-polybase.sql
+databases__wide-world-importers__sample-scripts__polybase__DemonstratePolybase.sql	samples/databases/wide-world-importers/sample-scripts/polybase/DemonstratePolybase.sql
+databases__wide-world-importers__sample-scripts__row-level-security__DemonstrateRLS_-_Window_2.sql	samples/databases/wide-world-importers/sample-scripts/row-level-security/DemonstrateRLS - Window 2.sql
+databases__wide-world-importers__sample-scripts__row-level-security__DemonstrateRLS.sql	samples/databases/wide-world-importers/sample-scripts/row-level-security/DemonstrateRLS.sql
+databases__wide-world-importers__workload-drivers__vehicle-location-insert__VehicleLocation.sql	samples/databases/wide-world-importers/workload-drivers/vehicle-location-insert/VehicleLocation.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Application__Stored_Procedures__Configuration_PopulateLargeSaleTable.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Application/Stored Procedures/Configuration_PopulateLargeSaleTable.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Dimension__Tables__Stock_Item.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Dimension/Tables/Stock Item.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Dimension__Tables__Transaction_Type.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Dimension/Tables/Transaction Type.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Fact__Tables__Sale.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Fact/Tables/Sale.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Integration__Functions__GenerateDateDimensionColumns.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Integration/Functions/GenerateDateDimensionColumns.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Integration__Stored_Procedures__MigrateStagedSaleData.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Integration/Stored Procedures/MigrateStagedSaleData.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Integration__Stored_Procedures__MigrateStagedStockItemData.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Integration/Stored Procedures/MigrateStagedStockItemData.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Integration__Tables__Customer_Staging.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Integration/Tables/Customer_Staging.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Integration__Tables__Employee_Staging.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Integration/Tables/Employee_Staging.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__Integration__Tables__Transaction_Staging.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/Integration/Tables/Transaction_Staging.sql
+databases__wide-world-importers__wwi-dw-ssdt__wwi-dw-ssdt__PostDeploymentScripts__Script.PostDeployment1.sql	samples/databases/wide-world-importers/wwi-dw-ssdt/wwi-dw-ssdt/PostDeploymentScripts/Script.PostDeployment1.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__DataLoadSimulation__Stored_Procedures__ActivateWebsiteLogons.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/DataLoadSimulation/Stored Procedures/ActivateWebsiteLogons.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__DataLoadSimulation__Stored_Procedures__UpdateCustomFields.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/DataLoadSimulation/Stored Procedures/UpdateCustomFields.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__Integration__Stored_Procedures__GetMovementUpdates.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/Integration/Stored Procedures/GetMovementUpdates.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__Integration__Stored_Procedures__GetPurchaseUpdates.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/Integration/Stored Procedures/GetPurchaseUpdates.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__Integration__Stored_Procedures__GetStockItemUpdates.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/Integration/Stored Procedures/GetStockItemUpdates.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__PostDeploymentScripts__pds270-ins-app-systemparameters.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/PostDeploymentScripts/pds270-ins-app-systemparameters.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__Sales__Tables__BuyingGroups.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/Sales/Tables/BuyingGroups.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__Warehouse__Tables__StockItemHoldings.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/Warehouse/Tables/StockItemHoldings.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__WebApi__Views__SpecialDeals.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/WebApi/Views/SpecialDeals.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__WebApi__Views__StateProvinces.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/WebApi/Views/StateProvinces.sql
+databases__wide-world-importers__wwi-ssdt__wwi-ssdt__Website__Stored_Procedures__ActivateWebsiteLogon.sql	samples/databases/wide-world-importers/wwi-ssdt/wwi-ssdt/Website/Stored Procedures/ActivateWebsiteLogon.sql
+demos__LQS__Live_Query_Stats_-_Activity_Monitor.sql	samples/demos/LQS/Live Query Stats - Activity Monitor.sql
+demos__LQS__Live_Query_Stats_-_Own_Session.sql	samples/demos/LQS/Live Query Stats - Own Session.sql
+demos__SQLDW__free-trial-lab__CTAS.sql	samples/demos/SQLDW/free-trial-lab/CTAS.sql
+demos__SQLDW__free-trial-lab__create-external-file-format.sql	samples/demos/SQLDW/free-trial-lab/create-external-file-format.sql
+demos__SQLDW__free-trial-lab__create-external-tables.sql	samples/demos/SQLDW/free-trial-lab/create-external-tables.sql
+demos__SQLDW__free-trial-lab__join-query.sql	samples/demos/SQLDW/free-trial-lab/join-query.sql
+demos__Showplan__HashWarning.sql	samples/demos/Showplan/HashWarning.sql
+demos__Showplan__MemoryGrant_Warning.sql	samples/demos/Showplan/MemoryGrant_Warning.sql
+demos__Showplan__MemoryGrant_Warning_Setup.sql	samples/demos/Showplan/MemoryGrant_Warning_Setup.sql
+demos__belgrade-product-catalog-demo__sql-scripts__1_setup.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/1 setup.sql
+demos__belgrade-product-catalog-demo__sql-scripts__2_json.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/2 json.sql
+demos__belgrade-product-catalog-demo__sql-scripts__3_setup-temporal.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/3 setup-temporal.sql
+demos__belgrade-product-catalog-demo__sql-scripts__4_temporal.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/4 temporal.sql
+demos__belgrade-product-catalog-demo__sql-scripts__6_rls.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/6 rls.sql
+demos__belgrade-product-catalog-demo__sql-scripts__7._xtp.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/7. xtp.sql
+demos__belgrade-product-catalog-demo__sql-scripts__8._bcp.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/8. bcp.sql
+demos__belgrade-product-catalog-demo__sql-scripts__9._string-agg.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/9. string-agg.sql
+demos__belgrade-product-catalog-demo__sql-scripts__A1_fraud-detection.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/A1 fraud-detection.sql
+demos__belgrade-product-catalog-demo__sql-scripts__A2_compare-products.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/A2 compare-products.sql
+demos__belgrade-product-catalog-demo__sql-scripts__A3_setup-temporal-3-part-name.sql	samples/demos/belgrade-product-catalog-demo/sql-scripts/A3 setup-temporal-3-part-name.sql
+demos__columnstore__rowstore_vs_columnstore_perf_demo.sql	samples/demos/columnstore/rowstore_vs_columnstore_perf_demo.sql
+demos__ivs-people-register__sql-scripts__1_setup.sql	samples/demos/ivs-people-register/sql-scripts/1 setup.sql
+demos__sql-graph__recommendation-system__before-you-begin.sql	samples/demos/sql-graph/recommendation-system/before-you-begin.sql
+demos__sql-graph__recommendation-system__demo1-create-and-populate-nodes-and-edges.sql	samples/demos/sql-graph/recommendation-system/demo1-create-and-populate-nodes-and-edges.sql
+demos__sql-graph__recommendation-system__demo2-using-the-match-clause.sql	samples/demos/sql-graph/recommendation-system/demo2-using-the-match-clause.sql
+demos__sql-graph__recommendation-system__demo3-create-and-populate-nodes-and-edges.sql	samples/demos/sql-graph/recommendation-system/demo3-create-and-populate-nodes-and-edges.sql
+demos__sql-graph__recommendation-system__demo3-recommendation-system-for-sales.sql	samples/demos/sql-graph/recommendation-system/demo3-recommendation-system-for-sales.sql
+demos__xEvents__HashWarning.sql	samples/demos/xEvents/HashWarning.sql
+demos__xEvents__MemoryGrant_XE.sql	samples/demos/xEvents/MemoryGrant_XE.sql
+demos__xEvents__MemoryGrant_XE_Setup.sql	samples/demos/xEvents/MemoryGrant_XE_Setup.sql
+demos__xEvents__PerfStats_XE_Demo.sql	samples/demos/xEvents/PerfStats_XE_Demo.sql
+demos__xEvents__SortWarning.sql	samples/demos/xEvents/SortWarning.sql
+features__automatic-tuning__force-last-good-plan__sql-scripts__demo-full.sql	samples/features/automatic-tuning/force-last-good-plan/sql-scripts/demo-full.sql
+features__automatic-tuning__force-last-good-plan__sql-scripts__init-blank-db.sql	samples/features/automatic-tuning/force-last-good-plan/sql-scripts/init-blank-db.sql
+features__automatic-tuning__force-last-good-plan__sql-scripts__init-wwi-db.sql	samples/features/automatic-tuning/force-last-good-plan/sql-scripts/init-wwi-db.sql
+features__columnstore__in-memory-columnstore__hk_cs_dmvs.sql	samples/features/columnstore/in-memory-columnstore/hk_cs_dmvs.sql
+features__columnstore__in-memory-columnstore__hk_memory_dmvs.sql	samples/features/columnstore/in-memory-columnstore/hk_memory_dmvs.sql
+features__columnstore__in-memory-columnstore__hkcs-demo.sql	samples/features/columnstore/in-memory-columnstore/hkcs-demo.sql
+features__columnstore__nonclustered-columnstore__compression-delay-setup.sql	samples/features/columnstore/nonclustered-columnstore/compression-delay-setup.sql
+features__columnstore__nonclustered-columnstore__ncci_demo.sql	samples/features/columnstore/nonclustered-columnstore/ncci_demo.sql
+features__columnstore__ordered-columnstore__order-quality.sql	samples/features/columnstore/ordered-columnstore/order-quality.sql
+features__epm-framework__3.0__0Setup_Scripts__EPM_Create_Database_Objects.sql	samples/features/epm-framework/3.0/0Setup Scripts/EPM_Create_Database_Objects.sql
+features__epm-framework__4.0__0Setup_Scripts__EPM_Create_Database_Objects.sql	samples/features/epm-framework/4.0/0Setup Scripts/EPM_Create_Database_Objects.sql
+features__epm-framework__4.0__0Setup_Scripts__EPM_Upgrade_Database_Objects.sql	samples/features/epm-framework/4.0/0Setup Scripts/EPM_Upgrade_Database_Objects.sql
+features__epm-framework__4.0__4FixImportedPolicies__PBM_Fix_ImportedPolicies.sql	samples/features/epm-framework/4.0/4FixImportedPolicies/PBM_Fix_ImportedPolicies.sql
+features__epm-framework__5.0__0Setup_Scripts__EPM_Create_Database_Objects.sql	samples/features/epm-framework/5.0/0Setup Scripts/EPM_Create_Database_Objects.sql
+features__epm-framework__5.0__0Setup_Scripts__EPM_Upgrade_Database_Objects.sql	samples/features/epm-framework/5.0/0Setup Scripts/EPM_Upgrade_Database_Objects.sql
+features__epm-framework__5.0__4FixImportedPolicies__PBM_Fix_ImportedPolicies.sql	samples/features/epm-framework/5.0/4FixImportedPolicies/PBM_Fix_ImportedPolicies.sql
+features__epm-framework__5.0__4FixImportedPolicies__SQL_Policy_Management_-_Name_Pattern.sql	samples/features/epm-framework/5.0/4FixImportedPolicies/SQL Policy Management - Name Pattern.sql
+features__epm-framework__policy-customizations__2_PBM_Fix_ImportedPolicies.sql	samples/features/epm-framework/policy-customizations/2_PBM_Fix_ImportedPolicies.sql
+features__epm-framework__policy-customizations__4_PBM_Jobs.sql	samples/features/epm-framework/policy-customizations/4_PBM_Jobs.sql
+features__in-memory-database__in-memory-oltp__benchmark-order-processing__create-database-and-tables__Disk-Based__Create_Database_DiskBased.sql	samples/features/in-memory-database/in-memory-oltp/benchmark-order-processing/create-database-and-tables/Disk-Based/Create_Database_DiskBased.sql
+features__in-memory-database__in-memory-oltp__benchmark-order-processing__create-database-and-tables__Disk-Based__Create_Indexes_DiskBased.sql	samples/features/in-memory-database/in-memory-oltp/benchmark-order-processing/create-database-and-tables/Disk-Based/Create_Indexes_DiskBased.sql
+features__in-memory-database__in-memory-oltp__benchmark-order-processing__create-database-and-tables__Disk-Based__Create_Tables_DiskBased.sql	samples/features/in-memory-database/in-memory-oltp/benchmark-order-processing/create-database-and-tables/Disk-Based/Create_Tables_DiskBased.sql
+features__in-memory-database__in-memory-oltp__benchmark-order-processing__create-database-and-tables__In-Memory__Create_Database_InMem.sql	samples/features/in-memory-database/in-memory-oltp/benchmark-order-processing/create-database-and-tables/In-Memory/Create_Database_InMem.sql
+features__in-memory-database__in-memory-oltp__benchmark-order-processing__create-database-and-tables__In-Memory__Create_Tables_InMem.sql	samples/features/in-memory-database/in-memory-oltp/benchmark-order-processing/create-database-and-tables/In-Memory/Create_Tables_InMem.sql
+features__in-memory-database__in-memory-oltp__benchmark-order-processing__stored-procedures__InMem_StoredProcedures.sql	samples/features/in-memory-database/in-memory-oltp/benchmark-order-processing/stored-procedures/InMem_StoredProcedures.sql
+features__in-memory-database__in-memory-oltp__t-sql-scripts__clustered_columnstore_sample_queries.sql	samples/features/in-memory-database/in-memory-oltp/t-sql-scripts/clustered_columnstore_sample_queries.sql
+features__in-memory-database__in-memory-oltp__t-sql-scripts__enable-in-memory-oltp.sql	samples/features/in-memory-database/in-memory-oltp/t-sql-scripts/enable-in-memory-oltp.sql
+features__in-memory-database__in-memory-oltp__t-sql-scripts__sql_in-memory_analytics_sample.sql	samples/features/in-memory-database/in-memory-oltp/t-sql-scripts/sql_in-memory_analytics_sample.sql
+features__in-memory-database__in-memory-oltp__t-sql-scripts__sql_in-memory_oltp_sample.sql	samples/features/in-memory-database/in-memory-oltp/t-sql-scripts/sql_in-memory_oltp_sample.sql
+features__in-memory-database__in-memory-oltp__ticket-reservations__TicketReservations__dbo__Stored_Procedures__BatchInsertReservations.sql	samples/features/in-memory-database/in-memory-oltp/ticket-reservations/TicketReservations/dbo/Stored Procedures/BatchInsertReservations.sql
+features__in-memory-database__in-memory-oltp__ticket-reservations__TicketReservations__dbo__Stored_Procedures__ReadMultipleReservations.sql	samples/features/in-memory-database/in-memory-oltp/ticket-reservations/TicketReservations/dbo/Stored Procedures/ReadMultipleReservations.sql
+features__in-memory-database__memory-optimized-tempdb-metadata__00a-AdventureWorks_Setup.sql	samples/features/in-memory-database/memory-optimized-tempdb-metadata/00a-AdventureWorks_Setup.sql
+features__in-memory-database__memory-optimized-tempdb-metadata__01b-Create_EmployeeBirthdayList.sql	samples/features/in-memory-database/memory-optimized-tempdb-metadata/01b-Create_EmployeeBirthdayList.sql
+features__in-memory-database__memory-optimized-tempdb-metadata__02-get_object_info_from_page_resource_sql_2019.sql	samples/features/in-memory-database/memory-optimized-tempdb-metadata/02-get object info from page resource sql 2019.sql
+features__intelligent-query-processing__IQP_Demo_-_APPROX_COUNT_DISTINCT.sql	samples/features/intelligent-query-processing/IQP Demo - APPROX_COUNT_DISTINCT.sql
+features__intelligent-query-processing__IQP_Demo_-_Batch_Mode_Adaptive_Join.sql	samples/features/intelligent-query-processing/IQP Demo - Batch Mode Adaptive Join.sql
+features__intelligent-query-processing__IQP_Demo_-_Batch_Mode_MGF.sql	samples/features/intelligent-query-processing/IQP Demo - Batch Mode MGF.sql
+features__intelligent-query-processing__IQP_Demo_-_Batch_Mode_on_Rowstore.sql	samples/features/intelligent-query-processing/IQP Demo - Batch Mode on Rowstore.sql
+features__intelligent-query-processing__IQP_Demo_-_Interleaved_Execution.sql	samples/features/intelligent-query-processing/IQP Demo - Interleaved Execution.sql
+features__intelligent-query-processing__IQP_Demo_-_Row_Mode_MGF.sql	samples/features/intelligent-query-processing/IQP Demo - Row Mode MGF.sql
+features__intelligent-query-processing__IQP_Demo_-_Scalar_UDF_Inlining.sql	samples/features/intelligent-query-processing/IQP Demo - Scalar UDF Inlining.sql
+features__intelligent-query-processing__IQP_Demo_-_TVDC.sql	samples/features/intelligent-query-processing/IQP Demo - TVDC.sql
+features__intelligent-query-processing__IQP_Demo_Setup_-_Enlarging_WideWorldImportersDW.sql	samples/features/intelligent-query-processing/IQP Demo Setup - Enlarging WideWorldImportersDW.sql
+features__json__Dapper-Orm__sql-scripts__setup.sql	samples/features/json/Dapper-Orm/sql-scripts/setup.sql
+features__json__Entity-Framework__sql-scripts__setup.sql	samples/features/json/Entity-Framework/sql-scripts/setup.sql
+features__json__angularjs__dotnet-tour-of-heroes__sql-scripts__setup.sql	samples/features/json/angularjs/dotnet-tour-of-heroes/sql-scripts/setup.sql
+features__json__code-generator__generate-json-crud.sql	samples/features/json/code-generator/generate-json-crud.sql
+features__json__geo-json__dotnet-states-openlayers2__sql-scripts__GetCities.sql	samples/features/json/geo-json/dotnet-states-openlayers2/sql-scripts/GetCities.sql
+features__json__geo-json__dotnet-states-openlayers2__sql-scripts__setup.sql	samples/features/json/geo-json/dotnet-states-openlayers2/sql-scripts/setup.sql
+features__json__product-catalog__dotnet-jquery-bootstrap-app__sql-scripts__demo.sql	samples/features/json/product-catalog/dotnet-jquery-bootstrap-app/sql-scripts/demo.sql
+features__json__product-catalog__dotnet-jquery-bootstrap-app__sql-scripts__setup.sql	samples/features/json/product-catalog/dotnet-jquery-bootstrap-app/sql-scripts/setup.sql
+features__json__product-catalog__dotnet-rest-api__sql-scripts__demo.sql	samples/features/json/product-catalog/dotnet-rest-api/sql-scripts/demo.sql
+features__json__product-catalog__dotnet-rest-api__sql-scripts__setup.sql	samples/features/json/product-catalog/dotnet-rest-api/sql-scripts/setup.sql
+features__json__product-catalog__nodejs-jquery-bootstrap-app__sql-scripts__demo.sql	samples/features/json/product-catalog/nodejs-jquery-bootstrap-app/sql-scripts/demo.sql
+features__json__product-catalog__nodejs-jquery-bootstrap-app__sql-scripts__setup.sql	samples/features/json/product-catalog/nodejs-jquery-bootstrap-app/sql-scripts/setup.sql
+features__json__reactjs__dotnet-comments-app__sql-scripts__demo.sql	samples/features/json/reactjs/dotnet-comments-app/sql-scripts/demo.sql
+features__json__reactjs__nodejs-comments-app__setup__demo.sql	samples/features/json/reactjs/nodejs-comments-app/setup/demo.sql
+features__json__scripts__channel9-json-intro.sql	samples/features/json/scripts/channel9-json-intro.sql
+features__json__todo-app__nodejs-express4-rest-api__setup__setup.sql	samples/features/json/todo-app/nodejs-express4-rest-api/setup/setup.sql
+features__machine-learning-services__python__getting-started__bike-sharing_prediction__setup.sql	samples/features/machine-learning-services/python/getting-started/bike-sharing prediction/setup.sql
+features__machine-learning-services__python__getting-started__customer-clustering__customer_clustering.sql	samples/features/machine-learning-services/python/getting-started/customer-clustering/customer_clustering.sql
+features__machine-learning-services__python__getting-started__rental-prediction__Setup.sql	samples/features/machine-learning-services/python/getting-started/rental-prediction/Setup.sql
+features__machine-learning-services__python__getting-started__rental-prediction__rental_prediction.sql	samples/features/machine-learning-services/python/getting-started/rental-prediction/rental_prediction.sql
+features__machine-learning-services__python__sentiment-analysis__pretrainedmodel_sentiment_analysis.sql	samples/features/machine-learning-services/python/sentiment-analysis/pretrainedmodel_sentiment_analysis.sql
+features__machine-learning-services__python__sentiment-analysis__product-review-pretrained-model-sentiment-analysis.sql	samples/features/machine-learning-services/python/sentiment-analysis/product-review-pretrained-model-sentiment-analysis.sql
+features__machine-learning-services__python__sentiment-analysis__product-review-text-classification.sql	samples/features/machine-learning-services/python/sentiment-analysis/product-review-text-classification.sql
+features__machine-learning-services__r__iris__0-setup_schema.sql	samples/features/machine-learning-services/r/iris/0-setup schema.sql
+features__machine-learning-services__r__iris__1-R-iris-train.sql	samples/features/machine-learning-services/r/iris/1-R-iris-train.sql
+features__machine-learning-services__r__iris__2-R-iris-score.sql	samples/features/machine-learning-services/r/iris/2-R-iris-score.sql
+features__optimize-for-sequential-key__Setup.sql	samples/features/optimize-for-sequential-key/Setup.sql
+features__optimized-locking__transaction-id-locking__sql-scripts__create-configure-optimizedlocking-db.sql	samples/features/optimized-locking/transaction-id-locking/sql-scripts/create-configure-optimizedlocking-db.sql
+features__query-store__Auto-Param_Analysis.sql	samples/features/query-store/Auto-Param Analysis.sql
+features__query-store__ShowBasics.sql	samples/features/query-store/ShowBasics.sql
+features__query-store__query_store_hints_demo.sql	samples/features/query-store/query_store_hints_demo.sql
+features__query-store__sp_GetCompilAndExecutionTotalTime.sql	samples/features/query-store/sp_GetCompilAndExecutionTotalTime.sql
+features__query-store__sp_query_store_modify_hints_by_query_hash.sql	samples/features/query-store/sp_query_store_modify_hints_by_query_hash.sql
+features__query-store__vw_QueryStoreCompileInfo.sql	samples/features/query-store/vw_QueryStoreCompileInfo.sql
+features__query-store__vw_QueryStoreRuntimeInfo.sql	samples/features/query-store/vw_QueryStoreRuntimeInfo.sql
+features__r-services__Retail_Precision_Marketing__SQL__crm_demo.sql	samples/features/r-services/Retail Precision Marketing/SQL/crm_demo.sql
+features__r-services__getting-started__customer-clustering__Customer_Clustering.sql	samples/features/r-services/getting-started/customer-clustering/Customer Clustering.sql
+features__r-services__getting-started__customer-clustering__Setup.sql	samples/features/r-services/getting-started/customer-clustering/Setup.sql
+features__r-services__getting-started__predictive-modeling__Predictive_Model.sql	samples/features/r-services/getting-started/predictive-modeling/Predictive Model.sql
+features__r-services__getting-started__predictive-modeling__Setup.sql	samples/features/r-services/getting-started/predictive-modeling/Setup.sql
+features__r-services__getting-started__rental-prediction__Predictive_Model.sql	samples/features/r-services/getting-started/rental-prediction/Predictive Model.sql
+features__r-services__getting-started__rental-prediction__Setup.sql	samples/features/r-services/getting-started/rental-prediction/Setup.sql
+features__r-services__loan-classification__1_-_Create_Database.sql	samples/features/r-services/loan-classification/1 - Create Database.sql
+features__r-services__loan-classification__4_-_Create_Model.sql	samples/features/r-services/loan-classification/4 - Create Model.sql
+features__r-services__loan-classification__5_-_Resource_Governor_Config.sql	samples/features/r-services/loan-classification/5 - Resource Governor Config.sql
+features__r-services__predictive-analytics__scripts__Create_Procedure_TrainTipPredictionModel.sql	samples/features/r-services/predictive-analytics/scripts/Create Procedure TrainTipPredictionModel.sql
+features__r-services__telco-customer-churn-v1__SQL__telcoChurn-main.sql	samples/features/r-services/telco-customer-churn-v1/SQL/telcoChurn-main.sql
+features__r-services__telco-customer-churn-v1__SQL__telcoChurn-operationalize.sql	samples/features/r-services/telco-customer-churn-v1/SQL/telcoChurn-operationalize.sql
+features__r-services__telco-customer-churn__SQL_Server__Enabling_R_scripts_to_run_and_Installing_required_R_Packages.sql	samples/features/r-services/telco-customer-churn/SQL Server/Enabling R scripts to run and Installing required R Packages.sql
+features__r-services__telco-customer-churn__SQL_Server__TelcoChurn-Main.sql	samples/features/r-services/telco-customer-churn/SQL Server/TelcoChurn-Main.sql
+features__r-services__telco-customer-churn__SQL_Server__TelcoChurn-Operationalize.sql	samples/features/r-services/telco-customer-churn/SQL Server/TelcoChurn-Operationalize.sql
+features__security__always-encrypted-with-secure-enclaves__azure-sql-database-sgx__setup__CreateXESession.sql	samples/features/security/always-encrypted-with-secure-enclaves/azure-sql-database-sgx/setup/CreateXESession.sql
+features__security__always-encrypted-with-secure-enclaves__azure-sql-database-sgx__setup__PopulateDatabase.sql	samples/features/security/always-encrypted-with-secure-enclaves/azure-sql-database-sgx/setup/PopulateDatabase.sql
+features__security__always-encrypted-with-secure-enclaves__azure-sql-database-sgx__tsql-scripts__QueryXevents.sql	samples/features/security/always-encrypted-with-secure-enclaves/azure-sql-database-sgx/tsql-scripts/QueryXevents.sql
+features__security__always-encrypted-with-secure-enclaves__azure-sql-database-vbs__setup__CreateXESession.sql	samples/features/security/always-encrypted-with-secure-enclaves/azure-sql-database-vbs/setup/CreateXESession.sql
+features__security__always-encrypted-with-secure-enclaves__azure-sql-database-vbs__setup__PopulateDatabase.sql	samples/features/security/always-encrypted-with-secure-enclaves/azure-sql-database-vbs/setup/PopulateDatabase.sql
+features__security__always-encrypted-with-secure-enclaves__azure-sql-database-vbs__tsql-scripts__QueryXevents.sql	samples/features/security/always-encrypted-with-secure-enclaves/azure-sql-database-vbs/tsql-scripts/QueryXevents.sql
+features__security__always-encrypted-with-secure-enclaves__sql-server-with-hgs__tsql-scripts__CreateXESession.sql	samples/features/security/always-encrypted-with-secure-enclaves/sql-server-with-hgs/tsql-scripts/CreateXESession.sql
+features__security__always-encrypted-with-secure-enclaves__sql-server-without-attestation__tsql-scripts__CreateXESession.sql	samples/features/security/always-encrypted-with-secure-enclaves/sql-server-without-attestation/tsql-scripts/CreateXESession.sql
+features__security__always-encrypted-with-secure-enclaves__tsql-scripts__EncryptColumns.sql	samples/features/security/always-encrypted-with-secure-enclaves/tsql-scripts/EncryptColumns.sql
+features__security__always-encrypted-with-secure-enclaves__tsql-scripts__RotateKeys.sql	samples/features/security/always-encrypted-with-secure-enclaves/tsql-scripts/RotateKeys.sql
+features__security__contoso-clinic__tsql-scripts__Enable-DDM.sql	samples/features/security/contoso-clinic/tsql-scripts/Enable-DDM.sql
+features__security__contoso-clinic__tsql-scripts__Enable-RLS.sql	samples/features/security/contoso-clinic/tsql-scripts/Enable-RLS.sql
+features__security__ledger__azure-sql-database__setup__CreateDatabaseSchema.sql	samples/features/security/ledger/azure-sql-database/setup/CreateDatabaseSchema.sql
+features__security__ledger__azure-sql-database__setup__PopulateDatabase.sql	samples/features/security/ledger/azure-sql-database/setup/PopulateDatabase.sql
+features__security__ledger__source__WorldCup__Scripts__Create_Database_Schema.sql	samples/features/security/ledger/source/WorldCup/Scripts/Create Database Schema.sql
+features__security__ledger__sql-server__setup__CreateDatabaseSchemaAndPopulateDatabase.sql	samples/features/security/ledger/sql-server/setup/CreateDatabaseSchemaAndPopulateDatabase.sql
+features__sql-bulk-load__load-from-azure-blob-storage-with-azure-function-blob-trigger__sql-scripts__demo.sql	samples/features/sql-bulk-load/load-from-azure-blob-storage-with-azure-function-blob-trigger/sql-scripts/demo.sql
+features__sql-bulk-load__load-from-azure-blob-storage-with-azure-function-blob-trigger__sql-scripts__setup.sql	samples/features/sql-bulk-load/load-from-azure-blob-storage-with-azure-function-blob-trigger/sql-scripts/setup.sql
+features__sql-bulk-load__load-from-azure-blob-storage__LoadFromAzureBlobStorage.sql	samples/features/sql-bulk-load/load-from-azure-blob-storage/LoadFromAzureBlobStorage.sql
+features__sql-clr__Curl__SqlClrCurl.sql	samples/features/sql-clr/Curl/SqlClrCurl.sql
+features__sql-data-sync__clean_up_data_sync_objects.sql	samples/features/sql-data-sync/clean_up_data_sync_objects.sql
+features__sql-graph__DerivedTablesAndViewsInGraphMatch__DerivedTablesAndViewsInGraphMatch.sql	samples/features/sql-graph/DerivedTablesAndViewsInGraphMatch/DerivedTablesAndViewsInGraphMatch.sql
+features__sql-graph__DerivedTablesAndViewsInGraphMatch__setup-wwi-graph.sql	samples/features/sql-graph/DerivedTablesAndViewsInGraphMatch/setup-wwi-graph.sql
+features__sql-graph__ShortestPath__ShortestPath.sql	samples/features/sql-graph/ShortestPath/ShortestPath.sql
+features__sql-graph__ShortestPath__setup-BOMGraph.sql	samples/features/sql-graph/ShortestPath/setup-BOMGraph.sql
+features__sql-graph__create_graph_tables.sql	samples/features/sql-graph/create_graph_tables.sql
+features__sql-graph__csv_as_node.sql	samples/features/sql-graph/csv_as_node.sql
+features__sql-graph__customers_who_bought_this_also_bought.sql	samples/features/sql-graph/customers_who_bought_this_also_bought.sql
+features__sql-graph__openrowset_bulk_insert.sql	samples/features/sql-graph/openrowset_bulk_insert.sql
+features__sql-graph__populate_graph_tables.sql	samples/features/sql-graph/populate_graph_tables.sql
+features__sql-graph__top_10_buyers.sql	samples/features/sql-graph/top_10_buyers.sql
+features__sqlvss__sqlvss_generate_backup_filename_ranges_sample.sql	samples/features/sqlvss/sqlvss_generate_backup_filename_ranges_sample.sql
+features__ssms-templates__Sql__Audit__Alter_server_audit_specification.sql	samples/features/ssms-templates/Sql/Audit/Alter server audit specification.sql
+features__ssms-templates__Sql__Change_Data_Capture__Metadata_Queries__Return_All_Accessible_Database_Capture_Instances.sql	samples/features/ssms-templates/Sql/Change Data Capture/Metadata Queries/Return All Accessible Database Capture Instances.sql
+features__ssms-templates__Sql__Database__Create_Database_on_Multiple_Filegroups.sql	samples/features/ssms-templates/Sql/Database/Create Database on Multiple Filegroups.sql
+features__ssms-templates__Sql__Function__Create_Inline_Table-valued_Function.sql	samples/features/ssms-templates/Sql/Function/Create Inline Table-valued Function.sql
+features__ssms-templates__Sql__Function__Create_Natively_Compiled_Scalar_Function.sql	samples/features/ssms-templates/Sql/Function/Create Natively Compiled Scalar Function.sql
+features__ssms-templates__Sql__Function__Create_Scalar_Function__New_Menu_.sql	samples/features/ssms-templates/Sql/Function/Create Scalar Function (New Menu).sql
+features__ssms-templates__Sql__Index__Create_XML_Index_Type_Property.sql	samples/features/ssms-templates/Sql/Index/Create XML Index Type Property.sql
+features__ssms-templates__Sql__SQL_Azure_Database__External_Data_Source__Create_External_Data_Source_DW.sql	samples/features/ssms-templates/Sql/SQL Azure Database/External Data Source/Create External Data Source DW.sql
+features__ssms-templates__Sql__SQL_Azure_Database__User-defined_Table_Type__Create_User-defined_Memory_Optimized_Table_Type.sql	samples/features/ssms-templates/Sql/SQL Azure Database/User-defined Table Type/Create User-defined Memory Optimized Table Type.sql
+features__ssms-templates__Sql__Table__drop_key.sql	samples/features/ssms-templates/Sql/Table/drop key.sql
+features__ssms-templates__Sql__View__Create_Indexed_View.sql	samples/features/ssms-templates/Sql/View/Create Indexed View.sql
+features__temporal__product-catalog__sql-scripts__demo.sql	samples/features/temporal/product-catalog/sql-scripts/demo.sql
+features__temporal__product-catalog__sql-scripts__setup.sql	samples/features/temporal/product-catalog/sql-scripts/setup.sql
+features__time-zone__date-time-usage-discovery-sql2022.sql	samples/features/time-zone/date-time-usage-discovery-sql2022.sql
+features__time-zone__date-time-usage-discovery.sql	samples/features/time-zone/date-time-usage-discovery.sql
+features__unicode__CheckStorageReq_CurrDB.sql	samples/features/unicode/CheckStorageReq_CurrDB.sql
+features__unicode__DataType_WesternMyth.sql	samples/features/unicode/DataType_WesternMyth.sql
+features__unicode__Functional.sql	samples/features/unicode/Functional.sql
+features__unicode__Perf_Latin.sql	samples/features/unicode/Perf_Latin.sql
+features__unicode__Perf_NonLatin.sql	samples/features/unicode/Perf_NonLatin.sql
+features__unicode__Storage.sql	samples/features/unicode/Storage.sql
+manage__azure-sql-db-elastic-pools-custom-dashboard__Contoso_ShopKeeper__Queries__sys.elastic_pool_resource_stats.sql	samples/manage/azure-sql-db-elastic-pools-custom-dashboard/Contoso ShopKeeper/Queries/sys.elastic_pool_resource_stats.sql
+manage__azure-sql-db-elastic-pools-custom-dashboard__Contoso_ShopKeeper__Queries__sys.resource_stats.sql	samples/manage/azure-sql-db-elastic-pools-custom-dashboard/Contoso ShopKeeper/Queries/sys.resource_stats.sql
+manage__azure-sql-db-managed-instance__compare-environment-settings__compare-properties.sql	samples/manage/azure-sql-db-managed-instance/compare-environment-settings/compare-properties.sql
+manage__azure-sql-db-managed-instance__compare-environment-settings__get-properties.sql	samples/manage/azure-sql-db-managed-instance/compare-environment-settings/get-properties.sql
+manage__polybase__external-table__source__sp-drop-create-stats-external-table.sql	samples/manage/polybase/external-table/source/sp-drop-create-stats-external-table.sql
+manage__sql-server-extended-security-updates__scripts__EOS_DataGenerator_SingleInstance.sql	samples/manage/sql-server-extended-security-updates/scripts/EOS_DataGenerator_SingleInstance.sql

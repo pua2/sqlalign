@@ -24,15 +24,10 @@ whose source DID write `END;` declined. This one was already known: the guide
 called it "one sharp edge" and documented it rather than fixing it.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt_dialect as fmt
+from conftest import load_pair
 
 from sqlalign.formatter import ast_equal, format_sql
-
-
-def fmt(sql, dialect="postgres"):
-    result = format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 def _fixed_point(sql, dialect="postgres", rounds=3):
@@ -148,9 +143,3 @@ def test_semantics_and_idempotence(dialect, sql):
 @pytest.mark.parametrize("dialect,sql", SHAPES)
 def test_none_of_them_decline(dialect, sql):
     assert format_sql(sql, dialect).warnings == []
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected

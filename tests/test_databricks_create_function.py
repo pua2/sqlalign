@@ -25,4 +25,4 @@ def test_an_unmodelled_clause_still_declines():
     sql = "create function g(x int) returns int deterministic return x;\n"
     r = format_sql(sql, "databricks")
     assert r.text == sql
-    assert [d.reason for d in r.declines] == ["CREATE FUNCTION property: StabilityProperty"]
+    assert [d.reason for d in r.declines] == ["CREATE FUNCTION: STABILITY"]

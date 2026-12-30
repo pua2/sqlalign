@@ -135,7 +135,7 @@ def test_reserved_looking_aliases_still_format_where_they_are_valid(dialect):
 
 @pytest.mark.parametrize("word", ["checkpoint", "reconfigure", "shutdown", "setuser", "revert",
                                   "dbcc", "deny", "dump", "load", "readtext", "writetext",
-                                  "updatetext", "go", "throw"])
+                                  "updatetext", "go"])
 def test_every_reserved_word_and_starter_is_declined_as_a_bare_alias(word):
     assert is_named_decline(uncut(f"select @rc = 0 {word}\n"))
     body = f"create procedure dbo.p as\nbegin\nselect @rc = 0\n{word}\nend\n"

@@ -43,4 +43,4 @@ def test_a_bare_lateral_subquery_still_declines():
     sql = "select * from t lateral (select 1 as x) s;\n"
     r = format_sql(sql, "databricks")
     assert r.text == sql
-    assert [d.reason for d in r.declines] == ["select arg: laterals"]
+    assert [d.reason for d in r.declines] == ["SELECT: LATERAL VIEW"]

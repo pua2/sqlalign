@@ -3,15 +3,7 @@
 These call the formatter's internal entry point and
 assert the statement was laid out, not cased."""
 import pytest
-
-from sqlalign import formatter
-from sqlalign.casing import render_style
-from sqlalign.style import HOUSE
-
-
-def _format(sql, dialect):
-    with render_style(HOUSE):
-        return formatter._format_all(sql, dialect, HOUSE)
+from conftest import format_all as _format
 
 
 @pytest.mark.parametrize(("dialect", "word"), [
@@ -31,7 +23,7 @@ def test_regex_function_form_stays_a_function():
 def test_negated_rlike_never_becomes_a_tilde():
     r = _format("select a from t where not a rlike '^x';\n", "databricks")
     assert "~" not in r.text
-    assert not r.declines
+    assert [d.reason for d in r.declines] == ["layout abandoned: RLIKE would be respelt"]
 
 
 def test_postgres_keeps_its_tilde_operators():

@@ -7,7 +7,7 @@ from sqlalign.formatter import format_sql
 # Every hand-formatted sample is implemented, so each must format byte-exact: no
 # xfail gating remains, and a golden that regresses is a hard failure.
 @pytest.mark.parametrize("sid", SAMPLES)
-def test_golden(sid):
+def test_goldens_unchanged(sid):
     inp, expected = load_pair(sid)
     got = format_sql(inp, DIALECTS.get(sid, "postgres")).text
     assert got == expected

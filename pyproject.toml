@@ -1,6 +1,6 @@
 [project]
 name = "sqlalign"
-version = "1.7.0"
+version = "1.8.0"
 description = "A SQL formatter that cannot change what your SQL means"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -53,7 +53,7 @@ Source = "https://github.com/pua2/sqlalign"
 Issues = "https://github.com/pua2/sqlalign/issues"
 
 [project.scripts]
-sqlalign = "sqlalign.cli:console"
+sqlalign = "sqlalign.command:console"
 
 [dependency-groups]
 dev = [
@@ -84,6 +84,13 @@ include = [
     "/README.md", "/CHANGELOG.md", "/CONTRIBUTING.md", "/LICENSE",
     "/.sqlfluff", "/.pre-commit-hooks.yaml", "/action.yml", "/uv.lock",
 ]
+# The release corpora (#315) are 3.6 MB of third-party SQL that only
+# tools/differential.py reads. A downstream that runs the suite does not need
+# them, and leaving them out keeps their licences out of every sdist.
+exclude = [
+    "/tests/corpus/sql-server-samples", "/tests/corpus/amazon-redshift-utils",
+    "/tests/corpus/postgres-regress",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -91,6 +98,7 @@ pythonpath = ["src"]
 # A test still running after this long prints every thread's stack, so a hang
 # names its own line instead of stalling the suite silently (#134).
 faulthandler_timeout = 300
+markers = ["slow: lints sqlalign's output for every golden in every dialect (its own CI job)"]
 
 [tool.ruff]
 line-length = 100
@@ -111,6 +119,9 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "tests/test_field_audit_tsql.py" = ["E501"]
 # The same, for this file's one-line statements and their expected output.
 "tests/test_statements_that_decline.py" = ["E501"]
+# The same, for the statements and layouts the comment cases are written as.
+"tests/test_comments_that_declined_before_1_8.py" = ["E501"]
+"tests/test_comments_review_1_8.py" = ["E501"]
 # Word lists written as text and split, which is what makes them readable and
 # diffable; the generator writes this file.
 "src/sqlalign/keywords.py" = ["SIM905"]

@@ -82,6 +82,36 @@ def _tsql_procedure(statements: int) -> str:
             "    declare @total int = 0\n" + "\n".join(body) + "\nend\n")
 
 
+def _small_procedure(i: int) -> str:
+    """One small T-SQL procedure, the shape of an SSMS script of a procedure."""
+    return (f"CREATE PROCEDURE dbo.proc_{i} @id int, @name varchar(50)\nAS\nBEGIN\n"
+            f"    SET NOCOUNT ON\n    DECLARE @n int = 0\n"
+            f"    select a,b,c from dbo.t_{i} where a=@id and b=@name\n"
+            f"    update dbo.t_{i} set c=@n+{i} where a=@id\n"
+            f"    if @n > 0\n    begin\n"
+            f"        insert into dbo.log_{i % 9} (id, n) values (@id, @n)\n"
+            f"    end\nEND\nGO\n")
+
+
+def _build_shapes(root: pathlib.Path) -> dict[str, pathlib.Path]:
+    """The three input shapes the 1.7 field report timed, as generic generated
+    SQL: many small procedure files, one file of one-line SELECTs, and one
+    procedure of thousands of statements."""
+    many = root / "small_procedures"
+    many.mkdir(parents=True)
+    for i in range(150):
+        (many / f"proc_{i:03d}.sql").write_text(_small_procedure(i))
+    selects = root / "one_line_selects"
+    selects.mkdir()
+    (selects / "selects.sql").write_text("".join(
+        f"select a_{i},b_{i} from t_{i % 50} where a_{i}={i};\n" for i in range(5000)))
+    big = root / "big_procedure"
+    big.mkdir()
+    (big / "big.sql").write_text(_tsql_procedure(2000 // 3))
+    return {"150 small procedure files": many, "5,000 one-line SELECTs": selects,
+            "2,000-statement procedure": big}
+
+
 def _time_bodies(statements: int = 500) -> list[tuple[str, int, float]]:
     """Seconds to format one routine body in-process, per dialect, best of 3."""
     from sqlalign.formatter import format_sql
@@ -104,6 +134,27 @@ def _time(command: list[str], cwd: pathlib.Path) -> float:
     return time.perf_counter() - start
 
 
+def _time_shapes(executable: str, tree: pathlib.Path,
+                 files: int) -> list[tuple[str, tuple[float, float, float, float]]]:
+    """The generated tree and each field-report shape, checked serially, with
+    `--jobs auto`, and twice through a cache that starts empty."""
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        inputs = [(f"{files} corpus files", tree, "postgres")]
+        inputs += [(label, where, "tsql")
+                   for label, where in _build_shapes(root / "inputs").items()]
+        for label, where, dialect in inputs:
+            base = [executable, "--dialect", dialect, "--check"]
+            cache = ["--cache-dir", str(root / "cache" / where.name)]
+            rows.append((label, (
+                _time([*base, "--no-cache", str(where)], root),
+                _time([*base, "--no-cache", "--jobs", "auto", str(where)], root),
+                _time([*base, *cache, str(where)], root),
+                _time([*base, *cache, str(where)], root))))
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--files", type=int, default=500,
@@ -120,8 +171,9 @@ def main() -> None:
         version = subprocess.run([executable, "--version"], capture_output=True,
                                  text=True).stdout.strip()
         startup = min(_time([executable, "--version"], tree) for _ in range(5))
-        check = _time([executable, "--check", "."], tree)
-        write = _time([executable, "."], tree)
+        check = _time([executable, "--check", "--no-cache", "."], tree)
+        write = _time([executable, "--no-cache", "."], tree)
+        shapes = _time_shapes(executable, tree, args.files)
 
     print(f"{version} · Python {sys.version.split()[0]} · {sys.platform}")
     print(f"{args.files} files, {size / 1024 / 1024:.1f} MB\n")
@@ -132,6 +184,15 @@ def main() -> None:
     print("  routine bodies, formatted in-process (best of 3):")
     for label, lines, seconds in _time_bodies():
         print(f"    {label:<17} {lines:>6,} lines {seconds:7.2f} s")
+    print()
+
+    print("  --check, wall clock, seconds (the field-report shapes are T-SQL):")
+    header = f"    {'':<28}{'serial':>8}{'--jobs auto':>13}{'cache cold':>12}{'cache warm':>12}"
+    print(header)
+    for label, row in shapes:
+        widths = (8, 13, 12, 12)
+        cells = "".join(f"{seconds:>{w}.2f}" for seconds, w in zip(row, widths, strict=True))
+        print(f"    {label:<28}{cells}")
     print()
 
     per_file = (check - startup) / args.files

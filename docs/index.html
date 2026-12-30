@@ -1,6 +1,7 @@
 <meta charset="utf-8">
-<title>sqlalign — a SQL formatter that cannot change what your SQL means</title>
-<meta name="description" content="Columnar SQL formatting for Postgres, Redshift and SQL Server, with a re-parse and AST-compare guarantee on every statement.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sqlalign: a SQL formatter that cannot change what your SQL means</title>
+<meta name="description" content="Columnar SQL formatting for Postgres, Redshift, Snowflake, Databricks and SQL Server, with a re-parse and AST-compare guarantee on every statement.">
 
 <style>
   :root {
@@ -84,7 +85,7 @@
   }
   .brand { font-family: var(--mono); font-weight: 700; letter-spacing: -.03em; font-size: 1.05rem; }
   .brand span { color: var(--guide); }
-  .top nav { display: flex; gap: 1.3rem; font-family: var(--mono); font-size: var(--step--1); }
+  .top nav { display: flex; flex-wrap: wrap; gap: .3rem 1.3rem; font-family: var(--mono); font-size: var(--step--1); }
   .top nav a { color: var(--ink-soft); text-decoration: none; }
   .top nav a:hover { color: var(--accent); }
 
@@ -105,8 +106,9 @@
   /* ---- the hero: guides mark the columns sqlalign creates ---- */
   .hero { padding-block: clamp(2.4rem, 6vw, 4.5rem); }
   .hero h1 span { color: var(--accent); }
-  .compare { display: grid; gap: 1.6rem; margin-top: 2.4rem; }
-  @media (min-width: 900px) { .compare { grid-template-columns: 1fr 1fr; align-items: start; } }
+  .compare { display: grid; grid-template-columns: minmax(0,1fr); gap: 1.6rem; margin-top: 2.4rem; }
+  @media (min-width: 900px) { .compare { grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }
+    .hero .compare { grid-template-columns: minmax(0,.75fr) minmax(0,1.25fr); } }
 
   /* The guides sit in the blank column immediately left of each shared column
      the formatter actually produced — measured from the real output: character
@@ -141,7 +143,7 @@
 
   /* ---- feature rows ---- */
   .rows { display: flex; flex-direction: column; gap: 2.6rem; }
-  .row { display: grid; gap: 1rem; }
+  .row { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; }
   @media (min-width: 900px) { .row { grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); gap: 2.4rem; align-items: start; } }
 
   /* ---- tables ---- */
@@ -180,11 +182,11 @@
 
 <div class="wrap">
   <section class="hero">
-    <p class="eyebrow">SQL formatter · Postgres · Redshift · SQL Server</p>
+    <p class="eyebrow">SQL formatter · Postgres · Redshift · Snowflake · Databricks · SQL Server</p>
     <h1>Your SQL, in <span>columns</span>.<br>Never rewritten.</h1>
     <p class="lede" style="margin-top:1.3rem">
-      sqlalign aligns operators, aliases and join conditions into vertical columns — and
-      re-parses every statement it touches to prove it changed nothing but the whitespace.
+      sqlalign aligns operators, aliases and join conditions into vertical columns, and
+      re-parses every statement it touches to prove it changed nothing but whitespace and letter case.
     </p>
 
     <div class="compare">
@@ -228,8 +230,8 @@ and cust.segment = 'enterprise';</pre>
       <h2>It cannot change what your SQL means.</h2>
       <p>
         Every statement is re-parsed after formatting and compared against the input as a
-        syntax tree. If the output would differ semantically — or if the engine doesn't fully
-        model the construct — that statement is passed through <strong>byte-identical</strong>
+        syntax tree. If the output would differ semantically, or if the engine doesn't fully
+        model the construct, that statement is passed through <strong>byte-identical</strong>
         with a warning instead.
       </p>
       <p style="color:var(--ink-soft)">
@@ -240,7 +242,7 @@ and cust.segment = 'enterprise';</pre>
     <ul class="rules">
       <li><b>=</b><span>identifiers, exactly as you wrote them</span></li>
       <li><b>=</b><span>string literals, byte for byte</span></li>
-      <li><b>=</b><span><code>::</code> or <code>CAST</code> — whichever you used</span></li>
+      <li><b>=</b><span><code>::</code> or <code>CAST</code>, whichever you used</span></li>
       <li><b>=</b><span><code>GROUP BY 1</code> stays positional</span></li>
       <li><b>=</b><span>comments keep their style and position</span></li>
       <li><b>=</b><span>anything unmodelled: untouched</span></li>
@@ -260,7 +262,7 @@ and cust.segment = 'enterprise';</pre>
           <p style="color:var(--ink-soft)">
             Every join's <code>ON</code> and <code>AND</code> condition lands in a single column
             spanning the block, so the join logic reads as a table. Of the formatters surveyed,
-            none do this — their equivalents break the line instead of padding it.
+            none do this: their equivalents break the line instead of padding it.
           </p>
         </div>
         <div>
@@ -285,18 +287,14 @@ and cust.segment = 'enterprise';</pre>
 <b>RETURNS NUMERIC</b>
 <b>LANGUAGE</b> plpgsql
 <b>AS</b> $$
-
-<b>DECLARE</b> v_ltv <b>NUMERIC</b>;
-
+<b>DECLARE</b>
+  v_ltv <b>NUMERIC</b>;
 <b>BEGIN</b>
-
-<b>SELECT SUM</b>(total) <b>INTO</b> v_ltv
-<b>FROM</b> orders
-<b>WHERE</b> customer_id = p_customer_id
-  <b>AND</b> status      = 'complete';
-
-<b>RETURN</b> v_ltv;
-
+  <b>SELECT SUM</b>(total) <b>INTO</b> v_ltv
+  <b>FROM</b> orders
+  <b>WHERE</b> customer_id = p_customer_id
+    <b>AND</b> status      = 'complete';
+  <b>RETURN</b> v_ltv;
 <b>END</b>;
 $$;</pre>
         </div>
@@ -308,7 +306,7 @@ $$;</pre>
           <p style="color:var(--ink-soft)">
             Jinja expressions are masked with same-width placeholders, so the alias column is
             measured against <code>{{ ref('customers') }}</code> as it reads, not against the
-            mask — and the template comes back untouched.
+            mask, and the template comes back untouched.
           </p>
         </div>
         <div>
@@ -367,21 +365,20 @@ $$;</pre>
         <thead><tr><th>Setting</th><th>Default</th><th>Controls</th></tr></thead>
         <tbody>
           <tr><td><code>align</code></td><td>true</td><td>Column padding on or off</td></tr>
-          <tr><td><code>align_targets</code></td><td>all six</td><td>Which columns are padded: aliases, operators, join_conditions, case_results, column_types, column_constraints</td></tr>
+          <tr><td><code>align_targets</code></td><td>eight of eleven</td><td>Which columns are padded. Off until you name them: trailing_comments, values, table_names</td></tr>
           <tr><td><code>comma_position</code></td><td>leading</td><td>Separator commas lead or trail the line</td></tr>
           <tr><td><code>boolean_operator_position</code></td><td>leading</td><td>Where <code>AND</code>/<code>OR</code> sit when a predicate spans lines</td></tr>
           <tr><td><code>on_placement</code></td><td>inline</td><td>Whether a join's <code>ON</code> drops below the table reference</td></tr>
-          <tr><td><code>keyword_case</code></td><td>upper</td><td>Case for keywords, functions and type names</td></tr>
+          <tr><td><code>keyword_case</code></td><td>upper</td><td>Keywords, functions and type names: upper, lower, capitalize or as written</td></tr>
+          <tr><td><code>layout_style</code></td><td>hanging</td><td>Hang rows from their clause, or indent them in blocks</td></tr>
           <tr><td><code>select_placement</code></td><td>inline</td><td>Whether the first select item rides the <code>SELECT</code> line</td></tr>
           <tr><td><code>select_indent</code></td><td>2</td><td>How far the list indents when it starts below <code>SELECT</code></td></tr>
           <tr><td><code>clause_keyword_align</code></td><td>left</td><td>Root clause keywords flush left, or right-aligned into a river</td></tr>
           <tr><td><code>river_gutter</code></td><td>6</td><td>The column a river aligns them to</td></tr>
-          <tr><td><code>table_alias_style</code></td><td>bare</td><td><code>FROM orders o</code> or <code>FROM orders AS o</code></td></tr>
           <tr><td><code>width</code></td><td>100</td><td>Target line width for wrapping</td></tr>
           <tr><td><code>blank_lines_between_statements</code></td><td>unset</td><td>Unset means one blank line only between two multi-line statements</td></tr>
           <tr><td><code>protect_templating</code></td><td>true</td><td>Mask Jinja/dbt expressions before formatting</td></tr>
           <tr><td><code>format_dollar_bodies</code></td><td>true</td><td>Format inside <code>$$</code> procedure bodies</td></tr>
-          <tr><td><code>neq_style</code> · <code>decimal_style</code></td><td><code>!=</code> · <code>NUMERIC</code></td><td>The only two spellings sqlalign picks for you, because the parser collapses each pair</td></tr>
         </tbody>
       </table>
     </div>
@@ -393,7 +390,7 @@ $$;</pre>
     <div class="compare" style="margin-top:1.8rem">
       <div class="stack">
         <pre class="code"><i># install the CLI</i>
-uv tool install .
+uv tool install sqlalign
 
 <i># format in place</i>
 sqlalign query.sql
@@ -407,7 +404,7 @@ sqlalign --diff .
 <i># CI gate</i>
 sqlalign --check .</pre>
         <p style="font-size:var(--step--1);color:var(--ink-faint)">
-          Python 3.12+. The only runtime dependency is sqlglot, pinned to a tested line.
+          Python 3.10+. The only runtime dependency is sqlglot, pinned to a tested line.
         </p>
       </div>
       <div class="stack">
@@ -429,7 +426,7 @@ exclude               = ["vendor/*", "*.gen.sql"]</pre>
     <p class="eyebrow">How it compares</p>
     <h2>What it is, and what it leaves to others.</h2>
     <p style="margin-top:1rem;color:var(--ink-soft)">
-      Alignment isn't unique to sqlalign — sqlfluff aligns column aliases, and pgFormatter and
+      Alignment isn't unique to sqlalign: sqlfluff aligns column aliases, and pgFormatter and
       DataGrip both format <code>$$</code> bodies. This page won't pretend otherwise.
     </p>
     <div class="grid3" style="margin-top:1.6rem">
@@ -440,13 +437,13 @@ exclude               = ["vendor/*", "*.gen.sql"]</pre>
       </div>
       <div class="card">
         <h3>Not a transpiler</h3>
-        <p>It formats the dialect you give it. It won't translate Postgres into T-SQL — the
+        <p>It formats the dialect you give it. It won't translate Postgres into T-SQL: the
            safety model doesn't support it.</p>
       </div>
       <div class="card">
         <h3>Honest about limits</h3>
-        <p>The AST check is a within-dialect guarantee, and comments sit outside it — which is
-           why comment handling is pinned by byte-exact fixtures instead.</p>
+        <p>The syntax tree does not hold comments, so they are compared on their own: a statement
+           that would lose or change one is passed through. What cannot be laid out is named in a warning.</p>
       </div>
     </div>
   </section>
@@ -454,7 +451,7 @@ exclude               = ["vendor/*", "*.gen.sql"]</pre>
 
 <footer>
   <div class="wrap foot">
-    <div>sqlalign — columnar SQL formatting with a semantic guarantee</div>
+    <div>sqlalign: columnar SQL formatting with a semantic guarantee</div>
     <div><a href="v1/index.html">Documentation</a> · <a href="v1/getting-started.html">Getting started</a> · <a href="v1/settings.html">Settings reference</a></div>
   </div>
 </footer>

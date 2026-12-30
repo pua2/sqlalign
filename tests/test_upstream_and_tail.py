@@ -22,7 +22,6 @@ sqlglot rewrites it to `VARCHAR(MAX)`, so sqlglot cannot round-trip that either,
 and the fault was never sqlalign's.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import preset_style
@@ -82,7 +81,7 @@ def test_an_unknown_ctas_property_declines_rather_than_vanishing():
 
     node = sqlglot.parse_one("create table t as select a from u", read="postgres")
     node.set("properties", exp.Properties(expressions=[exp.SqlSecurityProperty()]))
-    with pytest.raises(Unsupported, match="SqlSecurityProperty"):
+    with pytest.raises(Unsupported, match="SQL SECURITY"):
         ddl_lines(node, "postgres", Width(100))
 
 
@@ -240,9 +239,3 @@ def test_they_compose_with_the_presets(sql, preset):
     out = fmt(sql, style=style)
     assert ast_equal(sql, out, "postgres")
     assert fmt(out, style=style) == out
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected

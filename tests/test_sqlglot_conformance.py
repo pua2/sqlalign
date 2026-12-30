@@ -58,12 +58,12 @@ def test_a_cte_name_is_a_table_alias_wrapping_an_identifier():
 
 
 def test_a_cte_column_list_lives_under_the_alias():
-    """`WITH c(a, b)` declines as unsupported, found through this key. If it
-    moved, the column list would be dropped instead of declined — which changes
+    """`WITH c(a, b)` is laid out from this key. If it moved, the column list
+    would be dropped instead of kept — which changes
     what the query means."""
     cte = parse("WITH c(a, b) AS (SELECT 1, 2) SELECT 1").find(exp.CTE)
     assert cte.args["alias"].args.get("columns"), (
-        "a CTE column list moved: it would now be dropped rather than declined")
+        "a CTE column list moved: it would now be dropped rather than kept")
 
 
 # ---- comments --------------------------------------------------------------
@@ -127,9 +127,9 @@ def test_a_dollar_quoted_body_parses_as_a_heredoc():
 
 def test_only_postgres_distinguishes_the_two_negated_is_spellings():
     """`NOT x IS NULL` and `x IS NOT NULL` are one tree in T-SQL and Redshift and
-    two in Postgres. `_keeps_negated_is_apart` probes this rather than listing
-    dialects; if the answer changes, that probe silently starts rewriting SQL —
-    or silently stops preserving it."""
+    two in Postgres. The parser stamps a NOT written in front of its operand
+    (`written.PREFIX_NOT`), so the layout no longer depends on this; the test
+    records the upstream shape the stamp exists to cover."""
     def shape(sql, dialect):
         return type(parse(sql, dialect).args["where"].this).__name__
 

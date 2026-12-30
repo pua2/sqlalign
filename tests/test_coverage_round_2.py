@@ -9,17 +9,10 @@ had a shape that looked like it should reuse something and did not — see
 `test_a_window_reference_is_not_a_window_spec`.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import Style, preset_style
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
-
 
 # ---- QUALIFY -------------------------------------------------------------
 
@@ -173,12 +166,6 @@ def test_qualify_composes_with_trailing_booleans():
     out = fmt("select a from t qualify a = 1 and b = 2;",
               Style(boolean_operator_position="trailing"))
     assert "QUALIFY a = 1 AND\n        b = 2;" in out, out
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
 
 
 # ---- what is still declined ---------------------------------------------

@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.8 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -186,6 +186,7 @@ dl.meta dd { margin:0; }
 <a href="cli.html">CLI reference</a>
 <a href="dialects.html" class='here'>Dialects</a>
 <a href="architecture.html">Architecture</a>
+<a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>
 <a href="faq.html">FAQ</a></nav>
   <main id="main"><p>sqlalign parses and prints five dialects. Pick one with <code>--dialect</code>:</p>
 <pre><code class="language-sh">sqlalign query.sql                      # postgres (the default)
@@ -262,8 +263,8 @@ sqlalign: error: argument --dialect: invalid choice: 'mysql' (choose from databr
 <p>The reason that refusal is loud, rather than a best-effort attempt, is the
 subject of the last section on this page.</p>
 <h2 id="postgres">Postgres<a class="anchor" href="#postgres" aria-label="Link to this section">#</a></h2>
-<p>The default, and the dialect the style was designed against. Twenty-four of the
-thirty-three golden fixtures are Postgres: selects, joins, <code>WHERE</code> with
+<p>The default, and the dialect the style was designed against. Thirty of the
+forty-four golden fixtures are Postgres: selects, joins, <code>WHERE</code> with
 <code>AND</code>/<code>OR</code>/<code>IN</code>/<code>BETWEEN</code>/<code>LIKE</code>, aggregates, CTEs, subqueries, <code>CASE</code>, window
 functions, set operations, <code>INSERT</code>/<code>UPDATE</code>/<code>DELETE</code>/<code>MERGE</code>, nested expressions
 and comments, <code>CREATE TABLE</code>, CTAS, views and materialized views, <code>CREATE FUNCTION</code> and <code>CREATE PROCEDURE</code>, <code>TRUNCATE</code>, <code>CREATE INDEX</code>, <code>GRANT</code> and <code>REVOKE</code>.</p>
@@ -300,29 +301,30 @@ CREATE OR REPLACE FUNCTION get_customer_ltv(p_customer_id INT)
 RETURNS NUMERIC
 LANGUAGE plpgsql
 AS $$
-
-DECLARE v_ltv NUMERIC;
-
+DECLARE
+  v_ltv NUMERIC;
 BEGIN
-
-SELECT SUM(total) INTO v_ltv
-FROM orders
-WHERE customer_id = p_customer_id
-  AND status      = 'complete';
-
-IF v_ltv IS NULL
-  THEN v_ltv := 0;
-END IF;
-
-RETURN v_ltv;
-
+  SELECT SUM(total) INTO v_ltv
+  FROM orders
+  WHERE customer_id = p_customer_id
+    AND status      = 'complete';
+  IF v_ltv IS NULL THEN v_ltv := 0; END IF;
+  RETURN v_ltv;
 END;
 $$;
 </code></pre>
+<p>Three rules keep a body as it was written. <code>LANGUAGE</code>, <code>STABLE</code> and the other
+properties stay on the side of the body where you put them: after the closing
+<code>$$</code> (<code>$$</code> newline <code>LANGUAGE plpgsql;</code>) or before <code>AS $$</code>. An <code>IF</code> you wrote on
+one line (<code>IF x THEN y; END IF;</code>) with one arm, no <code>ELSE</code> and one single-line
+statement stays on one line when it fits the width; written over several lines,
+or with <code>ELSE</code>, it is laid out on three. And <code>body_indent</code> sets how far the
+statements between <code>BEGIN</code> and <code>END</code> sit in (unset: one <code>indent_width</code>; nested
+constructs step in by <code>indent_width</code>, 2 unless set, either way).</p>
 <p><code>--no-format-bodies</code> leaves every <code>$$</code> body byte-identical if you would rather it
 did not.</p>
 <p>A body is laid out statement by statement, each one through the same checks as a
-statement at top level. One the engine cannot lay out (a comment inside it, a
+statement at top level. One the engine cannot lay out (a comment in a position with no row, a
 construct without a layout) stays exactly as written and is reported by name, and
 the rest of the procedure still formats. <code>IF</code> takes any number of statements per
 branch, <code>ELSIF</code> arms and nested <code>BEGIN ... END</code> blocks; a branch of one
@@ -339,13 +341,63 @@ ELSIF x &gt; 0
   ELSE RAISE NOTICE 'c';
 END IF;
 </code></pre>
-<p>A structure the layout does not read (<code>FOR</code> and <code>WHILE</code> loops, a labelled block,
-a <code>CASE</code> statement) declines the procedure by name.</p>
+<p>A <code>CASE</code> statement is laid out like an <code>IF</code>: each <code>WHEN</code> a step in, its statements a step further, <code>ELSE</code> as
+a <code>WHEN</code>, <code>END CASE;</code> under the <code>CASE</code>, and <code>then_placement</code> says where <code>THEN</code> goes.</p>
+<pre><code class="language-sql">CASE x
+  WHEN 1 THEN
+    y := 1;
+  WHEN 2, 3 THEN
+    y := 2;
+  ELSE
+    y := 3;
+END CASE;
+</code></pre>
+<p>A long <code>IF</code>, <code>ELSIF</code> or <code>WHEN</code> condition breaks before its <code>OR</code>s, or its <code>AND</code>s when it has no
+<code>OR</code>, each part under the first one, and after them under <code>boolean_operator_position = &quot;trailing&quot;</code>.
+A bracketed operator, the <code>AND</code> of a <code>BETWEEN</code> and a <code>CASE ... END</code> do not break it, a part too
+long for its row stays one row (a known limit: it is not broken any deeper), and a condition with
+a comment in it is kept as written.</p>
+<pre><code class="language-sql">IF aaaaaaaaaaaaaaaaaaaa = 1
+   AND bbbbbbbbbbbbbbbbbbbbbbb = 2
+   AND cccccccccccccccccccccccc = 3 THEN
+</code></pre>
+<p>A structure the layout does not read (a label before something other than a block or a loop, a
+comment inside a <code>CASE</code>'s operand) declines the procedure by name.</p>
 <p><code>LANGUAGE sql</code> bodies format too. They are a bare statement list rather than a
 DECLARE/BEGIN/END block, so they get their own branch, but each statement goes
 through the same renderer a plpgsql body's statements do, so the two cannot
 drift apart. A body in a language that is not SQL at all (<code>plpythonu</code>,
 <code>plperl</code>) is declined at the header.</p>
+<h3 id="loops-execute-into-and-psql-commands">Loops, <code>EXECUTE ... INTO</code> and <code>psql</code> commands<a class="anchor" href="#loops-execute-into-and-psql-commands" aria-label="Link to this section">#</a></h3>
+<p><code>FOR</code>, <code>FOREACH</code>, <code>WHILE</code> and a bare <code>LOOP</code> in a plpgsql body are laid out with the
+header and <code>LOOP</code> on one row, the body a step in and <code>END LOOP;</code> under the header:</p>
+<pre><code class="language-sql">WHILE n &gt; 1 LOOP
+  n := n - 1;
+END LOOP;
+</code></pre>
+<p>The query of a <code>FOR r IN SELECT ...</code> loop gets the layout a query has anywhere else, a step
+under the <code>FOR</code>, with <code>LOOP</code> on a row of its own under it. <code>RETURN QUERY SELECT ...</code> and
+<code>SELECT ... INTO a, b FROM ...</code> get it too, the query a step under <code>RETURN QUERY</code>, the <code>INTO</code>
+targets exactly as written:</p>
+<pre><code class="language-sql">FOR r IN
+  SELECT a
+  FROM t
+LOOP
+  RETURN QUERY
+    SELECT b
+    FROM u
+    WHERE u.a = r.a;
+END LOOP;
+</code></pre>
+<p>A <code>&lt;&lt;label&gt;&gt;</code> goes on a row of its own above its block or loop (above <code>DECLARE</code> for a block that has
+one), and the name after <code>END</code> or <code>END LOOP</code> stays as written. <code>EXECUTE '...' INTO n</code> is laid out like
+any other body statement. A body with <code>body_indent</code> set keeps 1.7's look: the layouts of this
+section are not applied to it. A <code>psql</code> command on
+its own line (<code>\set ON_ERROR_STOP on</code>, <code>\c db</code>) is a statement of its own, kept as written.</p>
+<h3 id="kept-as-written">Kept as written<a class="anchor" href="#kept-as-written" aria-label="Link to this section">#</a></h3>
+<p><code>CREATE ROLE</code>, <code>CREATE USER</code>, <code>CREATE GROUP</code>, <code>CREATE SCHEMA ... AUTHORIZATION</code> and
+<code>ALTER TABLE ... APPEND FROM</code> have no layout. They are kept as written without a warning,
+and are not counted as declines.</p>
 <h3 id="what-postgres-declines">What Postgres declines<a class="anchor" href="#what-postgres-declines" aria-label="Link to this section">#</a></h3>
 <p>Anything without a layout handler passes through byte-identical with a warning.
 <code>PIVOT</code> is a current example:</p>
@@ -397,24 +449,24 @@ and table attributes get their own aligned columns and clause lines:</p>
 <pre><code class="language-console">$ sqlalign --stdout --dialect redshift fact_orders.sql
 CREATE TABLE fact_orders (
     order_id    BIGINT NOT NULL
-  , customer_id BIGINT NOT NULL ENCODE az64
-  , order_date  DATE   NOT NULL ENCODE az64
-  , total       NUMERIC(12, 2)  ENCODE az64
-  , channel     VARCHAR(32)     ENCODE lzo
+  , customer_id BIGINT NOT NULL ENCODE AZ64
+  , order_date  DATE   NOT NULL ENCODE AZ64
+  , total       NUMERIC(12, 2)  ENCODE AZ64
+  , channel     VARCHAR(32)     ENCODE LZO
 )
 DISTSTYLE KEY DISTKEY (customer_id)
 COMPOUND SORTKEY (order_date, customer_id);
 </code></pre>
-<p>Two details worth noting in that output. The <code>ENCODE</code> keyword is uppercased but
-its <em>value</em> is passed through as written: <code>az64</code> stays <code>az64</code>, and <code>AZ64</code> would
-stay <code>AZ64</code>. And the constraint alignment is per kind: the <code>NOT NULL</code> column pads
+<p>Two details worth noting in that output. The <code>ENCODE</code> keyword and its value are
+cased as keywords (<code>az64</code> becomes <code>AZ64</code> under upper, <code>AZ64</code> becomes <code>az64</code> under lower),
+as are <code>STORED AS</code>, <code>USING</code> and <code>OUTPUT inserted</code> values; a word that is not on the
+dialect's own list keeps its case. And the constraint alignment is per kind: the <code>NOT NULL</code> column pads
 over only the lines that carry <code>NOT NULL</code>, and the <code>ENCODE</code> column pads over only
 the lines that carry <code>ENCODE</code>, so a row with no nullability constraint does not
 drag the encoding column right.</p>
 <p>Type names print as you wrote them, as they do under every dialect: <code>int</code>
 stays <code>INT</code> although sqlglot's Redshift generator prints <code>INTEGER</code>, and
-<code>decimal</code> stays <code>DECIMAL</code>. <code>--decimal-style NUMERIC</code> or <code>DECIMAL</code> makes the
-<code>DECIMAL</code>/<code>NUMERIC</code> pair uniform if you want one spelling.</p>
+<code>decimal</code> stays <code>DECIMAL</code>, and <code>numeric</code> stays <code>NUMERIC</code>.</p>
 <p><code>LISTAGG(…) WITHIN GROUP (ORDER BY …)</code> formats, with a space before the keyword's
 paren, the same family as <code>OVER (</code>:</p>
 <pre><code class="language-console">$ sqlalign --stdout --dialect redshift listagg.sql
@@ -428,21 +480,17 @@ GROUP BY customer_id;
 CREATE OR REPLACE PROCEDURE refresh_totals()
 LANGUAGE plpgsql
 AS $$
-
-DECLARE v_rows INT;
-
+DECLARE
+  v_rows INT;
 BEGIN
-
-DELETE FROM daily_totals
-WHERE report_date = CURRENT_DATE;
-
-INSERT INTO daily_totals
-SELECT order_date
-     , SUM(total)
-FROM orders
-WHERE order_date = CURRENT_DATE
-GROUP BY order_date;
-
+  DELETE FROM daily_totals
+  WHERE report_date = CURRENT_DATE;
+  INSERT INTO daily_totals
+  SELECT order_date
+       , SUM(total)
+  FROM orders
+  WHERE order_date = CURRENT_DATE
+  GROUP BY order_date;
 END;
 $$;
 </code></pre>
@@ -459,6 +507,11 @@ CREATE TABLE t (
 <p>Before 1.4 this statement passed through unformatted: the rewrite was caught,
 because <code>TEXT</code> and <code>VARCHAR(MAX)</code> parse to different nodes, but it could not be
 avoided.</p>
+<h3 id="redshift-ddl-and-procedures">Redshift DDL and procedures<a class="anchor" href="#redshift-ddl-and-procedures" aria-label="Link to this section">#</a></h3>
+<p><code>EXTERNAL TABLE ... STORED AS ... LOCATION</code>, <code>IDENTITY(1, 1)</code> with <code>ENCODE</code>, and
+<code>BACKUP</code> / <code>AUTO REFRESH</code> on a materialized view are laid out, the <code>YES</code> and <code>NO</code> as written.
+A procedure with parameters written <code>name INOUT type</code> and <code>NONATOMIC</code> is laid out with the
+modes in front of the names and <code>NONATOMIC</code> on its own line.</p>
 <h3 id="other-redshift-declines">Other Redshift declines<a class="anchor" href="#other-redshift-declines" aria-label="Link to this section">#</a></h3>
 <table>
 <thead>
@@ -475,10 +528,6 @@ avoided.</p>
 <tr>
 <td>Python/Perl UDFs (<code>LANGUAGE plpythonu</code>)</td>
 <td><code>unsupported construct, passed through</code>: the body is not SQL</td>
-</tr>
-<tr>
-<td><code>TEXT</code> in a type position</td>
-<td><code>formatting would change semantics (a sqlalign bug, please report), passed through unformatted</code></td>
 </tr>
 </tbody>
 </table>
@@ -516,14 +565,37 @@ WHERE created_at &gt; DATEADD(HOUR, -1, CURRENT_TIMESTAMP)
 <p><code>CURRENT_DATE</code> and <code>CURRENT_TIMESTAMP</code> keep or drop their <code>()</code> as written, a
 bare <code>NUMERIC</code> stays bare (sqlglot would add Snowflake's default <code>(38, 0)</code>),
 and <code>DATE_TRUNC('month', …)</code> keeps the unit's case.</p>
+<h3 id="paths-stages-and-binds">Paths, stages and binds<a class="anchor" href="#paths-stages-and-binds" aria-label="Link to this section">#</a></h3>
+<p>A semi-structured path, a stage reference and a bind are names, and they keep
+their spelling under every case setting, found by where they stand and not by
+how they are spelt (<code>v:Order</code> does not stop the <code>ORDER BY</code> beside it from
+following <code>keyword_case</code>): <code>v:Name</code> is case-sensitive in Snowflake,
+and <code>@Stage/Path</code> and <code>:Bind</code> are yours. The keywords and the built-in types
+around them follow <code>keyword_case</code> and <code>type_case</code>:</p>
+<pre><code class="language-sql">select v:Name::string as n, v:a.B[0], v:&quot;Quoted&quot; from @Stage/Path where x = :Bind
+</code></pre>
+<p>becomes, under <code>keyword_case = &quot;lower&quot;</code>:</p>
+<pre><code class="language-sql">select v:Name::string as n
+     , v:a.B[0]
+     , v:&quot;Quoted&quot;
+from @Stage/Path
+where x = :Bind
+</code></pre>
+<p>A path is written back as you wrote it (<code>v : a . b</code> comes out <code>v:a.b</code>; sqlglot
+would print <code>GET_PATH(v, 'a.b')</code>, which is a different spelling), and <code>?</code> and
+<code>:1</code> binds and <code>$1</code> columns pass through. A name spelled like a keyword
+(<code>v:Order</code>, <code>:Date</code>, <code>@stage/select</code>) is still a name, and a column index
+(<code>v:a[i]</code>, <code>v:a[1 + 2]</code>) is laid out as the expression it is.</p>
 <h3 id="what-snowflake-declines">What Snowflake declines<a class="anchor" href="#what-snowflake-declines" aria-label="Link to this section">#</a></h3>
 <p>Each of these is left as written, cased only or untouched, never rewritten:</p>
 <ul>
-<li><strong>A statement that writes both <code>TOP</code> and <code>LIMIT</code>:</strong> cased only. Each alone
+<li><strong>A statement that writes both <code>TOP</code> and <code>LIMIT</code>:</strong> passed through. Each alone
 is laid out as written, as are <code>MINUS</code>, <code>OFFSET … ROWS FETCH NEXT …</code> and
 <code>x NOT IN (subquery)</code> (which sqlglot reads as <code>x &lt;&gt; ALL (…)</code>).</li>
-<li><strong>Semi-structured paths (<code>payload:user.name::string</code>) with <code>LATERAL FLATTEN</code>:</strong>
-passed through. sqlglot cannot round-trip them yet.</li>
+<li><strong><code>JOIN LATERAL FLATTEN(...)</code> and <code>TABLE(FLATTEN(...))</code>:</strong> the first is cased only,
+the second passed through. <code>LATERAL FLATTEN(...)</code> after a comma is laid out.</li>
+<li><strong>A cast to an array type in a path (<code>v:a::array[0]</code>):</strong> passed through.
+sqlglot cannot round-trip it.</li>
 <li><strong><code>CREATE … CLONE</code> and <code>CREATE TRANSIENT TABLE</code>:</strong> passed through.</li>
 </ul>
 <h2 id="databricks">Databricks<a class="anchor" href="#databricks" aria-label="Link to this section">#</a></h2>
@@ -537,7 +609,7 @@ CREATE TABLE IF NOT EXISTS events (
   , note       STRING COMMENT &quot;free text&quot;
   , created_at TIMESTAMP
 )
-USING delta
+USING DELTA
 PARTITIONED BY (created_at)
 TBLPROPERTIES ('delta.appendOnly'='true');
 </code></pre>
@@ -574,7 +646,7 @@ reach inside it.</p>
 <h3 id="what-databricks-declines">What Databricks declines<a class="anchor" href="#what-databricks-declines" aria-label="Link to this section">#</a></h3>
 <p>Each of these is left as written, cased only or untouched, never rewritten:</p>
 <ul>
-<li><strong><code>NOT RLIKE</code> and <code>named_struct</code>/<code>array</code>/<code>map</code> literals:</strong> cased only.</li>
+<li><strong><code>NOT RLIKE</code>:</strong> cased only.</li>
 <li><strong><code>OPTIMIZE … ZORDER BY</code>, a comment on a <code>LATERAL VIEW</code> line:</strong> passed
 through.</li>
 <li><strong><code>CREATE TABLE … OPTIONS (...)</code>, <code>STORED AS</code>, two <code>TBLPROPERTIES</code> clauses:</strong>
@@ -583,9 +655,90 @@ passed through or cased only.</li>
 (<code>DETERMINISTIC</code>, …), or a Python body with an apostrophe in it (sqlglot
 cannot tokenize it): passed through.</li>
 </ul>
+<h2 id="scripting-bodies">Scripting bodies<a class="anchor" href="#scripting-bodies" aria-label="Link to this section">#</a></h2>
+<p>Snowflake Scripting, Databricks SQL scripting and Postgres <code>DO $$</code> blocks are passed
+through by default (a Databricks <code>BEGIN ... END</code> has each statement inside it laid out
+at column 0, with the block's own lines left behind). <code>--format-script-bodies</code>
+(<code>format_script_bodies = true</code>) lays them out the way a plpgsql <code>$$</code> body is laid out
+(<a href="#dollar-quoted-bodies">Dollar-quoted bodies</a>): the statements <code>body_indent</code> (unset: one
+<code>indent_width</code>) in from <code>BEGIN</code> and <code>END</code>, <code>body_blank_lines</code> between the elements, a
+nested block one <code>indent_width</code> further, every SQL statement through the engine and each
+word that is not SQL cased in your layout, under <code>keyword_case</code>. Letter case and layout
+only. It is a setting of its own, off by default, so a file formatted without it comes
+back as before; whether it should follow <code>format_dollar_bodies</code> is open.</p>
+<pre><code class="language-sql">-- Snowflake
+CREATE OR REPLACE PROCEDURE p(x INT)
+RETURNS INT
+LANGUAGE SQL
+AS $$
+DECLARE
+  total INT DEFAULT 0;
+BEGIN
+  IF (x &gt; 1) THEN
+    INSERT INTO t
+    VALUES (1);
+  ELSEIF (x = 0) THEN
+    LET y := 2;
+  END IF;
+  FOR i IN 1 TO x DO
+    total := total + i;
+  END FOR;
+  RETURN total;
+END;
+$$;
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Construct</th>
+<th>Dialect</th>
+<th>Laid out</th>
+<th>Stays as written</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CREATE PROCEDURE ... AS $$ ... $$</code></td>
+<td>Snowflake</td>
+<td>the body, in <code>LANGUAGE SQL</code> (or none named)</td>
+<td>the header (its keywords cased); a JavaScript, Python, Java or Scala body</td>
+</tr>
+<tr>
+<td><code>EXECUTE IMMEDIATE $$ ... $$</code></td>
+<td>Snowflake</td>
+<td>a body that opens with <code>DECLARE</code> or <code>BEGIN</code></td>
+<td>a single statement; a <code>USING</code> clause</td>
+</tr>
+<tr>
+<td><code>BEGIN ... END</code></td>
+<td>Databricks</td>
+<td>a compound statement at the top of a script</td>
+<td>one with a label (<code>lbl: BEGIN</code>)</td>
+</tr>
+<tr>
+<td><code>CREATE PROCEDURE ... BEGIN ... END</code></td>
+<td>Databricks</td>
+<td>the body, in <code>LANGUAGE SQL</code> (or none named)</td>
+<td>the header (its keywords cased)</td>
+</tr>
+<tr>
+<td><code>DO [LANGUAGE plpgsql] $$ ... $$</code></td>
+<td>Postgres</td>
+<td>the body</td>
+<td>another language</td>
+</tr>
+</tbody>
+</table>
+<p><code>IF</code>, <code>ELSEIF</code>, <code>CASE</code>, <code>FOR ... DO</code>, <code>WHILE ... DO</code>, <code>LOOP</code>, nested <code>BEGIN ... END</code>, <code>EXCEPTION</code>
+handlers, <code>LET</code>, <code>SET</code> and <code>DECLARE</code> are read; <code>LET x CURSOR FOR ...</code>, <code>REPEAT ... UNTIL</code>,
+<code>DECLARE ... HANDLER</code>, a labelled block and a comment in a position with no row decline the
+statement, which stays exactly as written and is named in the warning. Redshift and T-SQL
+have no such construct (a T-SQL <code>BEGIN ... END</code> is <a href="#begin-end-procedures">laid out already</a>),
+so the setting changes nothing there.</p>
 <h2 id="sql-server-t-sql">SQL Server (T-SQL)<a class="anchor" href="#sql-server-t-sql" aria-label="Link to this section">#</a></h2>
 <p><code>--dialect tsql</code> covers ordinary queries and DDL, plus three T-SQL specifics:
-<code>TOP</code> with bracketed identifiers, <code>AS BEGIN … END</code> procedures, and <code>GO</code> batches.
+<code>TOP</code> with bracketed identifiers, <code>AS BEGIN … END</code> routines (procedures, functions
+and triggers), and <code>GO</code> batches.
 It is the narrowest of the five, which is why the declines below are longer than
 the other dialects'.</p>
 <h3 id="top-and-bracketed-identifiers"><code>TOP</code> and bracketed identifiers<a class="anchor" href="#top-and-bracketed-identifiers" aria-label="Link to this section">#</a></h3>
@@ -660,23 +813,74 @@ body sits one level under them; a <code>BEGIN</code> block under one starts on i
 line at the same level. A condition is kept as written, with <code>AND</code>, <code>OR</code>,
 <code>NOT</code>, <code>IS</code>, <code>NULL</code>, <code>IN</code>, <code>EXISTS</code>, <code>LIKE</code> and <code>BETWEEN</code> cased (a condition
 holding a subquery is left exactly as written).</li>
-<li>A comment after <code>AS</code>, between statements, before an <code>ELSE</code> or at the end of a
-<code>BEGIN</code> / <code>END</code> line stays where it is.</li>
-<li>A blank line separates a multi-line statement from its neighbour; two
-one-line statements stay together, and a blank line you wrote stays.</li>
+<li>A comment after <code>AS</code>, between statements, before an <code>ELSE</code>, before the
+statement of an <code>IF</code>, <code>ELSE</code> or <code>WHILE</code>, or at the end of a <code>BEGIN</code> / <code>END</code>
+line stays where it is.</li>
+<li>A function written without <code>AS</code> gains none. An empty statement (<code>;</code>) keeps a
+row of its own, and several in a row share one.</li>
+<li>A routine is read to the next <code>GO</code>, also when the statement before it has no
+<code>;</code>, and it ends before the head of a routine that follows it with no <code>GO</code>.</li>
+<li>Blank lines in a body follow one rule. A blank line goes between two
+statements when either is multi-line, and between a multi-line statement and
+a following <code>IF</code> or <code>WHILE</code>; an <code>IF</code> or <code>WHILE</code> is multi-line, so a statement,
+<code>IF</code> or <code>WHILE</code> after one has a blank line before it (unless it ends in a
+<code>BEGIN ... END</code>); two one-line statements
+stay together, a one-line statement stays against the <code>IF</code> after it, a label
+stays with the statement after it, and a blank line you wrote stays (as one).
+A block (<code>BEGIN ... END</code>, <code>TRY</code> / <code>CATCH</code>) gets no blank line it was not
+written with.</li>
+<li>Indentation uses spaces unless <code>indent_style</code> is <code>tabs</code>: <code>body_indent</code> columns per level (default <code>indent_width</code>, 2), and a
+leading tab on a line of a statement kept as written, whether it moves with the body or stays where it was, becomes that many spaces (<code>indent_width</code> of them under <code>indent_style = &quot;tabs&quot;</code>),
+so a body written with tabs does not end up mixing the two. A tab inside a
+string or a comment is never touched.</li>
 <li><code>SET NOCOUNT ON</code> and the other <code>SET &lt;option&gt; ON|OFF</code> statements are cased
 whole.</li>
 </ul>
-<p>A body statement sqlalign cannot lay out (<code>PRINT</code>, a cursor, a statement
-sqlglot cannot parse) stays exactly as you wrote it, inside a body that is
-otherwise formatted, and <code>--report</code> counts it as a decline under its own name.
-<code>EXEC</code> and <code>WAITFOR</code> stay as written too, but by decision: they are counted as
-verbatim, not as declines. A
+<p>A body statement sqlalign cannot lay out (a cursor, a statement sqlglot cannot
+parse) stays exactly as you wrote it, inside a body that is otherwise formatted,
+and <code>--report</code> counts it as a decline under its own name. <code>PRINT</code>, <code>RAISERROR</code>,
+<code>THROW</code>, <code>SAVE TRAN</code>, <code>DENY</code>, <code>EXEC</code> and <code>WAITFOR</code> stay as written too, but by
+decision: they are counted as verbatim, not as declines. A
 body whose structure cannot be read (an <code>END</code> with no <code>BEGIN</code>, an <code>IF</code> with no
-statement under it, a comment inside the header) declines the whole procedure,
-byte for byte, and says which.</p>
-<p>Under a Postgres <code>$$</code> body the layout is unchanged: statements at column 1,
-separated by blank lines.</p>
+statement under it) declines the whole procedure, byte for byte, and says which. A
+comment in the header keeps the header as written and the body is still formatted;
+a block comment after a statement (<code>SELECT b FROM u /* tail */</code>,
+<code>CHECKPOINT /* flush */</code>) stays on that statement's row.</p>
+<h3 id="functions-and-triggers">Functions and triggers<a class="anchor" href="#functions-and-triggers" aria-label="Link to this section">#</a></h3>
+<p><code>CREATE [OR ALTER] FUNCTION</code> and <code>ALTER FUNCTION</code> go through the same path as a
+procedure: scalar (<code>RETURNS int</code>), inline (<code>RETURNS TABLE AS RETURN (...)</code>) and
+multi-statement (<code>RETURNS @r TABLE (...)</code>). The header is laid out with
+<code>RETURNS ...</code> and each <code>WITH ...</code> clause (<code>SCHEMABINDING</code>, <code>EXECUTE AS</code>) on a line of
+its own, the parameters one to a row past the width, and the body is cut and formatted
+as a procedure's is. The query of an inline function is laid out inside <code>RETURN (</code> ... <code>)</code>
+like a derived table (one that holds a comment, or a bare <code>RETURN SELECT ...</code>, stays as written
+after its <code>RETURN</code>). A
+<code>CREATE [OR ALTER] TRIGGER</code> keeps its header (<code>ON t AFTER INSERT, UPDATE</code>) as you wrote
+it, cased only in the keywords that open it, and its body is laid out as a procedure's.</p>
+<h3 id="script-level-if-while-and-begin">Script-level <code>IF</code>, <code>WHILE</code> and <code>BEGIN</code><a class="anchor" href="#script-level-if-while-and-begin" aria-label="Link to this section">#</a></h3>
+<p>Outside a routine, in a plain script, an <code>IF</code>, <code>ELSE</code>, <code>WHILE</code>, <code>BEGIN ... END</code> and
+<code>BEGIN TRY</code> / <code>BEGIN CATCH</code> block is laid out by the rules above: <code>BEGIN</code> and <code>END</code>
+on lines of their own, the body one level in, a one-statement body under its <code>IF</code>.
+<code>IF &lt;test&gt; DROP &lt;object&gt;</code> stays one line. A block does not run past a <code>GO</code> line.</p>
+<pre><code class="language-console">$ sqlalign --stdout --dialect tsql script.sql
+IF @a = 1
+BEGIN
+  SELECT a
+  FROM t
+
+  print 'one'
+END
+ELSE
+BEGIN
+  raiserror ('none', 16, 1)
+END
+</code></pre>
+<p><code>SET IDENTITY_INSERT t ON|OFF</code> is a <code>SET</code> option and is cased whole. A word after
+<code>ROLLBACK TRAN</code> is the transaction's name, as SQL Server reads it (<code>ROLLBACK TRAN throw</code>
+is one statement); end the <code>ROLLBACK</code> with <code>;</code> before a <code>THROW</code>.</p>
+<p>A Postgres <code>$$</code> body (since 1.8) is laid out the same way: statements one
+<code>indent_width</code> in from <code>BEGIN</code> and <code>END</code>, nested blocks one step further, no
+blank lines between them.</p>
 <h3 id="go-batches"><code>GO</code> batches<a class="anchor" href="#go-batches" aria-label="Link to this section">#</a></h3>
 <p><code>GO</code> is a client directive, not SQL. sqlglot cannot parse it, and worse, it
 swallows the following statement into the <code>GO</code> as a string literal. sqlalign
@@ -694,7 +898,9 @@ GO
 </code></pre>
 <p>The safety check is batch-aware too: it compares each batch's AST separately and
 compares the separators themselves, so a dropped or added <code>GO</code> is still caught.
-<code>GO 5</code> (with a repeat count) is recognised. A <code>GO</code> line inside a string literal
+<code>GO 5</code> (with a repeat count) is recognised, and so are <code>GO -- comment</code> and <code>go;</code>: the
+count, the <code>;</code> and the comment stay as written and only the word <code>GO</code> changes case.
+A column named <code>go</code> alone on a line and followed by a comment (<code>select a,</code> newline <code>go -- the go column</code> newline <code>from t</code>) is read as a separator, as sqlcmd reads it. A file with lone <code>CR</code> line endings is passed through untouched (see the FAQ). A <code>GO</code> line inside a string literal
 or a block comment (an SQL Agent job step, dynamic SQL) is part of that literal,
 not a separator.</p>
 <p>A <code>CREATE PROCEDURE</code>, <code>FUNCTION</code> or <code>TRIGGER</code> runs to the end of its batch, as
@@ -751,6 +957,71 @@ FROM t;
 match each spelling to its node, so the token census sees the respelling and the
 statement is cased from its source instead of laid out. It never comes out with
 one spelling swapped for the other.</p>
+<h3 id="clauses-that-are-laid-out">Clauses that are laid out<a class="anchor" href="#clauses-that-are-laid-out" aria-label="Link to this section">#</a></h3>
+<p><code>FOR XML ...</code> and <code>FOR JSON ...</code> at the end of a query, <code>MERGE</code> without <code>INTO</code> and with
+<code>OUTPUT</code>, <code>TEXTIMAGE_ON</code> after <code>ON [filegroup]</code>, join hints (<code>INNER LOOP JOIN</code>,
+<code>INNER HASH JOIN</code>), a view's <code>WITH SCHEMABINDING</code>, <code>WITH (DATA_COMPRESSION = PAGE)</code> on a table or a constraint, a CTE column list (<code>WITH c (a, b) AS (...)</code>, in
+every dialect) and <code>CREATE INDEX ... ON partition_scheme (col)</code> format. The options of
+a <code>WITH (...)</code> list keep your spelling and are spelled the same way on a second run.
+A <code>MERGE</code> target keeps its table hint before its alias (<code>MERGE INTO t WITH (HOLDLOCK) AS x</code>); written without <code>AS</code>, sqlglot cannot parse it.</p>
+<h3 id="t-sql-that-sqlglot-cannot-parse">T-SQL that sqlglot cannot parse<a class="anchor" href="#t-sql-that-sqlglot-cannot-parse" aria-label="Link to this section">#</a></h3>
+<p>Valid T-SQL that sqlglot has no grammar for stays a decline, byte for byte, and the
+warning says so: <code>parse error near 'x' (valid T-SQL: sqlglot cannot parse &lt;name&gt;), passed through</code>. <code>--report</code> counts it as <code>sqlglot cannot parse &lt;name&gt;</code>. Nothing here is
+a mistake in your SQL. Each is a gap in sqlglot, declined by decision (#307) rather
+than worked around in sqlalign:</p>
+<table>
+<thead>
+<tr>
+<th>Name in the warning</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a temporary table name that starts with a digit</td>
+<td><code>select a from #100Match</code></td>
+</tr>
+<tr>
+<td>a <code>db..table.*</code> select item</td>
+<td><code>select db1..t.* from db1..t</code></td>
+</tr>
+<tr>
+<td>PARSE ... USING culture</td>
+<td><code>select parse('1' as int using 'en-US')</code></td>
+</tr>
+<tr>
+<td>the !&lt; and !&gt; operators</td>
+<td><code>where a !&lt; 1</code></td>
+</tr>
+<tr>
+<td>SET TRANSACTION ISOLATION LEVEL SNAPSHOT</td>
+<td><code>set transaction isolation level snapshot</code></td>
+</tr>
+<tr>
+<td>a SPARSE column</td>
+<td><code>create table t (a int sparse null)</code></td>
+</tr>
+<tr>
+<td>a ROWGUIDCOL column</td>
+<td><code>a uniqueidentifier rowguidcol not null</code></td>
+</tr>
+<tr>
+<td>a compound assignment (+=, -=, ...)</td>
+<td><code>set @i += 1</code></td>
+</tr>
+<tr>
+<td>WITH XMLNAMESPACES</td>
+<td><code>with xmlnamespaces ('u' as ns) select ...</code></td>
+</tr>
+<tr>
+<td>OPENXML ... WITH</td>
+<td><code>select a from openxml(@h, '/r', 1) with (a int)</code></td>
+</tr>
+</tbody>
+</table>
+<p>Four more are read by sqlglot but come back as an opaque command, so they decline with
+<code>sqlglot cannot round-trip this statement</code> or <code>unsupported construct (unparsed statement)</code>: <code>CREATE TYPE</code>, <code>CREATE SYNONYM</code>, <code>ALTER INDEX ... REBUILD</code> and <code>UPDATE STATISTICS</code>. A statement that sits after one of them is cut and
+formatted on its own.</p>
 <h3 id="other-t-sql-declines">Other T-SQL declines<a class="anchor" href="#other-t-sql-declines" aria-label="Link to this section">#</a></h3>
 <table>
 <thead>
@@ -761,18 +1032,14 @@ one spelling swapped for the other.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>IF</code>/<code>WHILE</code> inside a procedure body</td>
-<td>sqlglot does not parse it: part of the body comes back as raw text, and an <code>IF … ELSE</code> is indistinguishable from an <code>IF</code> without one, so laying out the tree would drop the ELSE</td>
-</tr>
-<tr>
-<td><code>TRY</code>/<code>CATCH</code> blocks</td>
-<td><code>create procedure q as begin begin try … end try begin catch … end catch end</code></td>
+<td>A <code>CREATE PROCEDURE</code>, <code>FUNCTION</code> or <code>TRIGGER</code> body whose structure cannot be read</td>
+<td>an <code>END</code> with no <code>BEGIN</code>: the whole routine is declined, naming what is wrong</td>
 </tr>
 </tbody>
 </table>
-<p>All of these pass through byte-identical with a warning and exit code <code>0</code>.
-Procedure bodies containing only DML and <code>SELECT</code> format; a body containing
-control flow declines as a whole.</p>
+<p>It passes through byte-identical with a warning and exit code <code>0</code>. In an inline function, a bare
+<code>RETURN SELECT ...</code>, or a query with a comment right after its <code>(</code>, keeps the rows it was
+written on, with its keywords cased and no warning.</p>
 <h2 id="adding-a-dialect-is-more-than-registering-a-parser">Adding a dialect is more than registering a parser<a class="anchor" href="#adding-a-dialect-is-more-than-registering-a-parser" aria-label="Link to this section">#</a></h2>
 <p><code>SUPPORTED_DIALECTS</code> is a whitelist of five, and it is not the list of dialects
 sqlglot can parse (sqlglot parses many more). It is the list whose <em>emitted
@@ -811,7 +1078,7 @@ golden fixtures pinning the result. Registering the parser is the easy part.</p>
 <li><a href="faq.html">FAQ</a>: why a statement did not get formatted, and what to do about it</li>
 </ul>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#postgres">Postgres</a><a class="lvl3" href="#dollar-quoted-bodies">Dollar-quoted bodies</a><a class="lvl3" href="#what-postgres-declines">What Postgres declines</a><a class="lvl2" href="#redshift">Redshift</a><a class="lvl3" href="#text-stays-text">TEXT stays TEXT</a><a class="lvl3" href="#other-redshift-declines">Other Redshift declines</a><a class="lvl2" href="#snowflake">Snowflake</a><a class="lvl3" href="#what-snowflake-declines">What Snowflake declines</a><a class="lvl2" href="#databricks">Databricks</a><a class="lvl3" href="#what-databricks-declines">What Databricks declines</a><a class="lvl2" href="#sql-server-t-sql">SQL Server (T-SQL)</a><a class="lvl3" href="#top-and-bracketed-identifiers">TOP and bracketed identifiers</a><a class="lvl3" href="#create-table">CREATE TABLE</a><a class="lvl3" href="#begin-end-procedures">BEGIN/END procedures</a><a class="lvl3" href="#go-batches">GO batches</a><a class="lvl3" href="#type-names-keep-your-spelling">Type names keep your spelling</a><a class="lvl3" href="#other-t-sql-declines">Other T-SQL declines</a><a class="lvl2" href="#adding-a-dialect-is-more-than-registering-a-parser">Adding a dialect is more than registering a parser</a><a class="lvl2" href="#see-also">See also</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#postgres">Postgres</a><a class="lvl3" href="#dollar-quoted-bodies">Dollar-quoted bodies</a><a class="lvl3" href="#loops-execute-into-and-psql-commands">Loops, EXECUTE ... INTO and psql commands</a><a class="lvl3" href="#kept-as-written">Kept as written</a><a class="lvl3" href="#what-postgres-declines">What Postgres declines</a><a class="lvl2" href="#redshift">Redshift</a><a class="lvl3" href="#text-stays-text">TEXT stays TEXT</a><a class="lvl3" href="#redshift-ddl-and-procedures">Redshift DDL and procedures</a><a class="lvl3" href="#other-redshift-declines">Other Redshift declines</a><a class="lvl2" href="#snowflake">Snowflake</a><a class="lvl3" href="#paths-stages-and-binds">Paths, stages and binds</a><a class="lvl3" href="#what-snowflake-declines">What Snowflake declines</a><a class="lvl2" href="#databricks">Databricks</a><a class="lvl3" href="#what-databricks-declines">What Databricks declines</a><a class="lvl2" href="#scripting-bodies">Scripting bodies</a><a class="lvl2" href="#sql-server-t-sql">SQL Server (T-SQL)</a><a class="lvl3" href="#top-and-bracketed-identifiers">TOP and bracketed identifiers</a><a class="lvl3" href="#create-table">CREATE TABLE</a><a class="lvl3" href="#begin-end-procedures">BEGIN/END procedures</a><a class="lvl3" href="#functions-and-triggers">Functions and triggers</a><a class="lvl3" href="#script-level-if-while-and-begin">Script-level IF, WHILE and BEGIN</a><a class="lvl3" href="#go-batches">GO batches</a><a class="lvl3" href="#type-names-keep-your-spelling">Type names keep your spelling</a><a class="lvl3" href="#clauses-that-are-laid-out">Clauses that are laid out</a><a class="lvl3" href="#t-sql-that-sqlglot-cannot-parse">T-SQL that sqlglot cannot parse</a><a class="lvl3" href="#other-t-sql-declines">Other T-SQL declines</a><a class="lvl2" href="#adding-a-dialect-is-more-than-registering-a-parser">Adding a dialect is more than registering a parser</a><a class="lvl2" href="#see-also">See also</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

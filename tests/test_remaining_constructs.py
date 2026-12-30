@@ -21,17 +21,10 @@ renderer is wrong. See tests/test_no_silent_declines.py, whose predicate sweep
 was added because it had missed this one.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import Style, preset_style
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
-
 
 # ---- negation -------------------------------------------------------------
 
@@ -193,24 +186,25 @@ def test_an_unparsed_alter_is_left_verbatim():
     """`ALTER TABLE t OWNER TO bob` is an `exp.Command` — sqlglot did not parse
     the action, so there is nothing to lay out. Left as written, by decision."""
     result = format_sql("alter table t owner to bob;", "postgres")
-    assert result.text == "alter table t owner to bob;"
+    assert result.text == "ALTER TABLE t OWNER TO bob;"
     assert (result.declines, result.warnings, result.outcomes) == ((), [], ("verbatim",))
 
 
 # ---- what is NOT sqlalign's to fix ----------------------------------------
 
-def test_explain_declines_because_sqlglot_does_not_parse_it():
-    """Its inner query is a raw STRING on an `exp.Command`, not a tree. Faking a
-    tree by re-parsing that string would put a string comparison back inside
-    `ast_equal` — exactly the shape of the user-defined-function bug."""
+def test_explain_formats_its_query_as_a_statement_of_its_own():
+    """Its inner query is a raw STRING on an `exp.Command`, not a tree, and re-parsing
+    that string inside `ast_equal` would put a string comparison back there — exactly
+    the shape of the user-defined-function bug. So the query is cut off and formatted
+    and checked as a statement of its own, and only the words before it are cased."""
     import sqlglot
 
     node = sqlglot.parse_one("explain select a from t", read="postgres")
     assert isinstance(node, sqlglot.exp.Command), "sqlglot parses EXPLAIN now; revisit"
     assert isinstance(node.args["expression"], sqlglot.exp.Literal)
-    result = format_sql("explain select a from t;", "postgres")
-    assert result.text == "explain select a from t;"
-    assert result.outcomes == ("verbatim",)
+    result = format_sql("explain select a, b from t;", "postgres")
+    assert result.text == "EXPLAIN\nSELECT a\n     , b\nFROM t;"
+    assert result.outcomes == ("formatted",)
 
 
 def test_order_by_using_is_a_sqlglot_parse_error():
@@ -259,9 +253,3 @@ def test_keyword_case_reaches_the_new_keywords():
         "for update skip locked;")
     assert fmt("select a from t where x not like 'a';", lower).endswith("not like 'a';")
     assert fmt("alter table t add column c int;", lower) == "alter table t add column c int;"
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected

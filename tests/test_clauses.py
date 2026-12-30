@@ -13,11 +13,11 @@ def test_neq_source_bang_equal_renders_bang_equal():
     assert ast_equal(src, result.text, "postgres")
 
 
-def test_neq_source_diamond_canonicalizes_to_bang_equal():
+def test_neq_source_diamond_is_kept_by_default():
     src = "select a from t where a <> b;\n"
     result = format_sql(src)
-    assert "a != b" in result.text           # '<>' canonicalized to '!='
-    assert "<>" not in result.text
+    assert "a <> b" in result.text           # `preserve`: as written
+    assert "!=" not in result.text
     assert ast_equal(src, result.text, "postgres")
 
 

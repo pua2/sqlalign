@@ -56,7 +56,10 @@ def test_a_statement_the_generator_would_respell_comes_out_as_written(dialect, s
         f"sqlglot no longer respells this ({what}): the case has moved")
 
     result = format_sql(sql, dialect)
-    assert not result.declines, [d.reason for d in result.declines]
+    assert all(d.kind == "layout" for d in result.declines), result.declines
+    # Either the layout printed it as written, or it was abandoned and is a decline:
+    # never both, and never counted as handled when it was given up on.
+    assert bool(result.declines) != bool(result.outcomes), (result.declines, result.outcomes)
     assert spelling_equal(sql, result.text, dialect), f"{what}: {result.text}"
 
 
@@ -88,7 +91,7 @@ def test_the_fallback_cases_keywords_and_nothing_else(dialect, sql, expected):
     out cased. Identifiers keep the case the author gave them -- `search_path`
     and `work_mem` are the author's words and stay lowercase."""
     result = format_sql(sql, dialect)
-    assert not result.declines, [d.reason for d in result.declines]
+    assert all(d.kind == "layout" for d in result.declines), result.declines
     assert result.text.strip() == expected
 
 
@@ -121,25 +124,28 @@ def test_a_reordering_is_not_a_respelling(dialect, sql):
     assert not format_sql(sql, dialect).declines
 
 
-@pytest.mark.parametrize("before,after", [
-    ("SELECT a FROM t AS x", "SELECT a FROM t x"),                  # table_alias_style
-    ("SELECT a FROM t WHERE x != 1", "SELECT a FROM t WHERE x <> 1"),  # neq_style
-    ("select a from t", "SELECT A FROM T"),                          # keyword_case
+def test_a_letter_case_change_is_not_a_respelling():
+    """`keyword_case` is the one setting that chooses a spelling. The census folds
+    case and nothing else, so an ordinary reformat is equal."""
+    assert spelling_equal("select a from t", "SELECT A FROM T", "postgres")
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ("SELECT a FROM t AS x", "SELECT a FROM t x"),
+    ("SELECT a FROM t x", "SELECT a FROM t AS x"),
+    ("SELECT a AS x FROM t", "SELECT a x FROM t"),
+    ("SELECT a FROM t WHERE x != 1", "SELECT a FROM t WHERE x <> 1"),
+    ("SELECT a FROM t WHERE x <> 1", "SELECT a FROM t WHERE x != 1"),
+    ("CREATE TABLE t (a NUMERIC)", "CREATE TABLE t (a DECIMAL)"),
+    ("CREATE TABLE t (a DECIMAL)", "CREATE TABLE t (a NUMERIC)"),
+    ("SELECT a FROM t", "SELECT a FROM t;"),
+    ("SELECT a FROM t;", "SELECT a FROM t"),
 ])
-def test_the_settings_own_choices_are_not_respellings(before, after):
-    """Settings exist to choose between spellings. If the guard counted those,
-    every formatted file would report as rewritten."""
-    assert spelling_equal(before, after, "postgres")
-
-
-@pytest.mark.parametrize(("setting", "equal"), [
-    ("NUMERIC", True), ("DECIMAL", True), ("preserve", False)])
-def test_numeric_and_decimal_are_one_spelling_only_when_the_setting_says(setting, equal):
-    from sqlalign.casing import render_style
-    from sqlalign.style import Style
-    with render_style(Style(decimal_style=setting)):
-        assert spelling_equal("CREATE TABLE t (a NUMERIC)", "CREATE TABLE t (a DECIMAL)",
-                              "postgres") is equal
+def test_a_word_or_punctuation_mark_that_is_added_dropped_or_respelt_is_a_respelling(
+        before, after):
+    """Since 1.8 sqlalign changes layout, spacing and letter case only: `AS`, `;`,
+    `!=` / `<>` and `NUMERIC` / `DECIMAL` are counted as written."""
+    assert not spelling_equal(before, after, "postgres")
 
 
 @pytest.mark.parametrize(("before", "after"), [

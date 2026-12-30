@@ -54,7 +54,7 @@ def test_a_warning_names_a_multi_line_statement_on_one_line():
 
 
 def test_a_semantic_change_warning_asks_for_a_report(monkeypatch):
-    monkeypatch.setattr(formatter, "ast_equal", lambda *a: False)
+    monkeypatch.setattr(formatter, "trees_equal", lambda *a: False)
     monkeypatch.setattr(formatter, "_round_trips", lambda *a: True)
     result = format_sql("select a\n  from t;\n")
     assert result.warnings == ["line 1: formatting would change semantics (a sqlalign bug, please "
@@ -65,21 +65,23 @@ def test_the_report_starts_on_its_own_line(tmp_path, capsys):
     path = tmp_path / "no_newline.sql"
     path.write_text("select a from t;")
     main(["--isolated", "--stdout", "--report", str(path)])
-    out = capsys.readouterr().out
-    assert out.startswith("SELECT a\nFROM t;\n  1 statements")
+    captured = capsys.readouterr()
+    assert captured.out == "SELECT a\nFROM t;"       # the SQL alone: the report is on stderr
+    assert captured.err.startswith("  1 statements")
 
 
-@pytest.mark.parametrize(("dialect", "sql"), [
-    ("postgres", "vacuum analyze t;\n"),
-    ("postgres", "set role reporting;\n"),
-    ("postgres", "call p();\n"),
-    ("postgres", "explain select a from t;\n"),
-    ("postgres", "alter table t owner to bob;\n"),
-    ("redshift", "unload ('select 1') to 's3://b/k' iam_role 'r';\n"),
+@pytest.mark.parametrize(("dialect", "sql", "expected"), [
+    ("postgres", "vacuum analyze t;\n", "VACUUM ANALYZE t;\n"),
+    ("postgres", "set role reporting;\n", "set role reporting;\n"),
+    ("postgres", "call p();\n", "CALL p();\n"),
+    ("postgres", "explain insert into t values (1);\n", "explain insert into t values (1);\n"),
+    ("postgres", "alter table t owner to bob;\n", "ALTER TABLE t OWNER TO bob;\n"),
+    ("redshift", "unload ('select 1') to 's3://b/k' iam_role 'r';\n",
+     "unload ('select 1') to 's3://b/k' iam_role 'r';\n"),
 ])
-def test_session_and_maintenance_commands_are_verbatim(dialect, sql):
+def test_session_and_maintenance_commands_are_verbatim(dialect, sql, expected):
     result = format_sql(sql, dialect)
-    assert (result.text, result.declines, result.warnings) == (sql, (), [])
+    assert (result.text, result.declines, result.warnings) == (expected, (), [])
     assert result.outcomes == ("verbatim",)
 
 

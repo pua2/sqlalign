@@ -45,10 +45,10 @@ def test_a_command_is_left_verbatim_not_declined(sql, name):
 
 def test_a_class_name_that_is_not_sql_is_left_alone():
     """The keyword check is against the dialect's own vocabulary rather than a
-    list here, so it uppercases `Set` and leaves alone a name that merely looks
-    like a keyword."""
+    list here, so it uppercases `Set` and reads a name that merely looks like a
+    keyword as the words it is made of: never as a class name."""
     assert construct_name(exp.Set(), "postgres") == "SET"
-    assert construct_name(exp.Semicolon(), "postgres") == "Semicolon"
+    assert construct_name(exp.Semicolon(), "postgres") == "semicolon"
 
 
 @pytest.mark.parametrize(("sql", "dialect"), [

@@ -42,13 +42,12 @@ def fmt(sql, style=RIVER, dialect="postgres"):
 # ---- the published example ------------------------------------------------
 
 def test_reproduces_holywells_example():
-    """Transcribed from sqlstyle.guide's own JOIN example. His `AS` on the table
-    aliases is `table_alias_style`, layered on here so the comparison is about
-    the geometry rather than the spelling."""
-    got = fmt("select r.last_name from riders r "
-              "inner join bikes b on r.bike_vin_num = b.vin_num "
+    """Transcribed from sqlstyle.guide's own JOIN example, written with his `AS` on the
+    table aliases, so the comparison is about the geometry rather than the spelling."""
+    got = fmt("select r.last_name from riders as r "
+              "inner join bikes as b on r.bike_vin_num = b.vin_num "
               "and b.engine_tally > 2;",
-              preset_style("river", table_alias_style="as"))
+              preset_style("river"))
     assert got == (
         "SELECT r.last_name\n"
         "  FROM riders AS r\n"
@@ -159,12 +158,6 @@ def test_content_semantics_and_idempotence(sid, style):
     assert out.split() == expected.split(), "tokens moved, not just whitespace"
     assert ast_equal(inp, out, dialect)
     assert format_sql(out, dialect, style).text == out
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged_by_the_default(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
 
 
 # ---- validation -----------------------------------------------------------

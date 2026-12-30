@@ -10,16 +10,12 @@ comment that kept its words and lost its meaning passed. Two things hold now:
     token follows an own-line one, and refuses output that changes either.
 """
 import pytest
+from conftest import fmt_dialect as fmt
 
 from sqlalign import formatter
-from sqlalign.formatter import Placement, comment_placement, comments_equal, format_sql
+from sqlalign.equality import Placement, comment_placement
+from sqlalign.formatter import comments_equal, format_sql
 from sqlalign.style import Style
-
-
-def fmt(sql, dialect="postgres"):
-    result = format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 def declined(sql, dialect="postgres"):
@@ -100,15 +96,25 @@ def test_trailing_comma_style_keeps_the_comment_above_its_row():
     assert out.text == "SELECT a,\n       -- rule one\n       b\nFROM t;"
 
 
+def test_before_limit():
+    assert fixed_point("select a\nfrom t\n-- cap\nlimit 5;") == (
+        "SELECT a\nFROM t\n-- cap\nLIMIT 5;")
+
+
+def test_at_the_end_of_a_cte_body():
+    assert fixed_point("with c as (\n  select a from t\n  -- end of body\n)\nselect a from c;") == (
+        "WITH c AS (\n  SELECT a\n  FROM t\n  -- end of body\n)\n\nSELECT a\nFROM c;")
+
+
+def test_before_the_terminator_the_terminator_follows_the_comment():
+    assert fixed_point("select a\nfrom t\njoin b using (id)\n-- load guard removed\n;") == (
+        "SELECT a\nFROM t\nJOIN b USING (id)\n-- load guard removed\n;")
+
+
 # Positions the layout has no row for decline by name rather than move the comment.
 
 @pytest.mark.parametrize("sql,reason", [
-    ("select a\nfrom t\njoin b using (id)\n-- load guard removed\n;",
-     "own-line comment before the statement terminator"),
-    ("select distinct\n-- why\na from t;", "comment after DISTINCT"),
-    ("select a\nfrom t\n-- cap\nlimit 5;", "own-line comment before LIMIT"),
-    ("with c as (\n  select a from t\n  -- end of body\n)\nselect a from c;",
-     "own-line comment at the end of a CTE body"),
+    ("insert into a.t -- why\n(x)\nselect 1;", "comment outside a modelled clause"),
 ])
 def test_unmodelled_positions_decline_by_name(sql, reason):
     warnings = declined(sql)

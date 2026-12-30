@@ -1,54 +1,58 @@
-"""`NOT x IS NULL`, which the renderer used to rewrite.
+"""`NOT x IS NULL`, `NOT x IN`, `NOT x BETWEEN`, `NOT x LIKE`: the written form stays.
 
-`NOT x IS NULL` and `x IS NOT NULL` mean the same thing, and the layout printed
-the second whichever the author wrote. That is a rewrite, not a reformat — the
-tool's contract is that presentation changes and nothing else — and the re-parse
-guard agreed: it saw a different tree and passed the statement through, so under
-Postgres every `NOT ... IS NULL` silently stopped being formatted.
+`NOT x IS NULL` and `x IS NOT NULL` mean the same thing, and the layout used to
+print the second whichever the author wrote. That is a rewrite, not a reformat,
+and in Postgres the re-parse guard saw a different tree and passed the statement
+through.
 
-Whether the two spellings can be told apart is a property of the dialect, not of
-sqlalign:
-
-    postgres   x IS NOT NULL -> Is(negate=True)    NOT x IS NULL -> Not(Is)
-    redshift   both -> Not(Is)
-    tsql       both -> Not(Is)
-
-So Postgres can preserve what was written and the other two cannot — the
-distinction is gone before the layout sees the tree. Where it is gone, the
-idiomatic spelling is the only sensible choice; where it survives, rewriting it
-would be inventing a preference the author did not express.
+Some dialects parse both spellings to one tree (Redshift and T-SQL for IS NULL,
+every dialect for `NOT x IN`, `NOT x BETWEEN` and the LIKE family), so the tree
+cannot say which was written. The parser stamps a NOT written in front of its
+operand (`written.PREFIX_NOT`), and the layout prints that form back in every
+dialect. The token guard has no allowance for a moved NOT: a statement whose NOT
+moved would be declined, so these tests also pin that nothing does.
 
 Found by the corpus suite: sqlglot's optimizer emits this shape.
 """
 import pytest
 
 from sqlalign.formatter import format_sql
-from sqlalign.layout.conditions import _keeps_negated_is_apart
+
+PREDICATES = [
+    "NOT b IS NULL", "b IS NOT NULL", "NOT b IS NOT NULL",
+    "NOT b IN (1, 2)", "b NOT IN (1, 2)",
+    "NOT b IN (SELECT c FROM u)", "b NOT IN (SELECT c FROM u)",
+    "NOT b BETWEEN 1 AND 2", "b NOT BETWEEN 1 AND 2",
+    "NOT b LIKE 'x%'", "b NOT LIKE 'x%'",
+]
+PG_ONLY = [
+    "NOT b ILIKE 'x%'", "b NOT ILIKE 'x%'", "NOT b SIMILAR TO 'x%'", "b NOT SIMILAR TO 'x%'",
+]
 
 
-def test_which_dialects_can_tell_the_two_spellings_apart():
-    """The premise of everything below, asserted rather than assumed. If sqlglot
-    changes shape upstream, this fails first and explains the rest."""
-    assert _keeps_negated_is_apart("postgres") is True
-    assert _keeps_negated_is_apart("redshift") is False
-    assert _keeps_negated_is_apart("tsql") is False
-
-
-@pytest.mark.parametrize("written", ["NOT b IS NULL", "b IS NOT NULL"])
-def test_postgres_prints_back_what_was_written(written):
-    result = format_sql(f"SELECT a FROM t WHERE {written};", "postgres")
-    assert not result.warnings, result.warnings
-    assert written in result.text, result.text
-
-
-@pytest.mark.parametrize("dialect", ["redshift", "tsql"])
-@pytest.mark.parametrize("written", ["NOT b IS NULL", "b IS NOT NULL"])
-def test_the_other_dialects_settle_on_the_idiomatic_spelling(dialect, written):
-    """Both spellings parse to one tree here, so neither can be recovered. What
-    matters is that the statement formats rather than declining."""
+@pytest.mark.parametrize("dialect", ["postgres", "redshift", "tsql", "snowflake"])
+@pytest.mark.parametrize("written", PREDICATES)
+def test_the_written_form_prints_back_in_every_dialect(dialect, written):
     result = format_sql(f"SELECT a FROM t WHERE {written};", dialect)
     assert not result.warnings, result.warnings
-    assert "b IS NOT NULL" in result.text, result.text
+    assert written in " ".join(result.text.split()), result.text
+    assert format_sql(result.text, dialect).text == result.text
+
+
+@pytest.mark.parametrize("dialect", ["postgres", "redshift"])
+@pytest.mark.parametrize("written", PG_ONLY)
+def test_the_like_family_prints_back(dialect, written):
+    result = format_sql(f"SELECT a FROM t WHERE {written};", dialect)
+    assert not result.warnings, result.warnings
+    assert written in " ".join(result.text.split()), result.text
+
+
+@pytest.mark.parametrize("written", ["NOT b IN (1, 2)", "NOT b IS NULL"])
+def test_a_long_prefix_not_in_a_join_condition_keeps_its_form(written):
+    sql = f"SELECT a FROM t JOIN u ON t.k = u.k AND {written};"
+    result = format_sql(sql, "redshift")
+    assert not result.warnings, result.warnings
+    assert written in " ".join(result.text.split()), result.text
 
 
 @pytest.mark.parametrize("written", ["b IS NOT TRUE", "b IS NOT FALSE",
@@ -69,8 +73,7 @@ def test_the_boolean_forms_and_the_double_negation_print_back(written):
 
 
 def test_it_survives_a_second_pass():
-    """The rewrite made this non-obvious: `NOT b IS NULL` becoming
-    `b IS NOT NULL` would have been stable, but only by changing the input."""
+    """Idempotence of the written form."""
     once = format_sql("SELECT a FROM t WHERE NOT b IS NULL;", "postgres").text
     assert format_sql(once, "postgres").text == once
 
@@ -91,14 +94,10 @@ def test_a_negated_is_inside_a_larger_predicate():
 
 @pytest.mark.parametrize("predicate", [
     "NOT EXISTS (SELECT 1 FROM u)",
-    "b NOT IN (1, 2)",
-    "b NOT BETWEEN 1 AND 2",
     "NOT (b AND c)",
 ])
 def test_other_negations_are_untouched(predicate):
-    """The new branch is narrow -- a `Not` directly wrapping an `Is`. Every other
-    negation must print back as written, or the fix has widened into a rewrite of
-    its own."""
+    """Negations that are not a negated predicate print back as written."""
     result = format_sql(f"SELECT a FROM t WHERE {predicate};", "postgres")
     assert not result.warnings, result.warnings
     assert predicate in " ".join(result.text.split()), result.text

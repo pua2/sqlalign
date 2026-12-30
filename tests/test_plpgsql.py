@@ -76,9 +76,9 @@ def test_get_diagnostics_casing():
 
 def test_if_then_else_geometry():
     out = format_sql(load_pair("20")[0], "postgres").text
-    assert "IF row_count = 0\n  THEN RAISE WARNING" in out
-    assert "\n  ELSE RAISE NOTICE" in out
-    assert "\nEND IF;" in out
+    assert "  IF row_count = 0 THEN\n    RAISE WARNING" in out
+    assert "\n  ELSE\n    RAISE NOTICE" in out
+    assert "\n  END IF;" in out
 
 
 def test_quoted_language_input_still_formats():
@@ -138,10 +138,10 @@ def test_ast_equal_rejects_dropped_statement():
 # ---- unmodeled constructs degrade to passthrough ----------------
 
 def test_unmodeled_body_passes_through():
-    """A body with a construct v1 does not model (a FOR loop) passes through
+    """A body with a construct v1 does not model (a label on an IF) passes through
     byte-identical with a warning, never mangled."""
     inp = ("create function f() returns int language plpgsql as $$ begin "
-           "for r in select 1 loop return r; end loop; end; $$;")
+           "<<outer>> if r then return r; end if; end; $$;")
     result = format_sql(inp, "postgres")
     assert result.text == inp
     assert result.warnings  # a warning was emitted
@@ -174,10 +174,10 @@ def test_a_body_statement_the_engine_does_not_lay_out_keeps_its_line_breaks(dial
     one it does not (`RAISE`) is cased and keeps the author's lines."""
     result = format_sql(LAYOUT_BODY, dialect)
     assert result.declines == ()
-    assert ("CREATE TEMP TABLE t AS (\n  SELECT a\n       , b\n  FROM src\n"
-            "  WHERE a > 1\n);") in result.text
-    assert "CREATE TABLE u (\n    id   INT\n  , name VARCHAR(10)\n);" in result.text
-    assert "RAISE INFO 'done: %',\n      1;" in result.text, "continuation lost its indent"
+    assert ("  CREATE TEMP TABLE t AS (\n    SELECT a\n         , b\n    FROM src\n"
+            "    WHERE a > 1\n  );") in result.text
+    assert "  CREATE TABLE u (\n      id   INT\n    , name VARCHAR(10)\n  );" in result.text
+    assert "  RAISE INFO 'done: %',\n        1;" in result.text, "continuation lost its indent"
     assert format_sql(result.text, dialect).text == result.text
 
 

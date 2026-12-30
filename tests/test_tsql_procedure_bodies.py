@@ -60,19 +60,18 @@ def test_set_options_and_a_select_in_a_body_with_no_begin():
 
 
 def test_a_statement_the_engine_cannot_lay_out_stays_as_written_and_is_named():
-    result = fmt(lines("CREATE PROCEDURE dbo.p AS", "BEGIN", "  create table #t (a int,",
-                       "                  c as (a * 2) persisted)", "  select a from t", "END"))
-    assert result.text == lines("CREATE PROCEDURE dbo.p AS", "BEGIN", "  create table #t (a int,",
-                                "                  c as (a * 2) persisted)", "",
-                                "  SELECT a", "  FROM t", "END")
-    assert [d.reason for d in result.declines] == ["column without a type (computed column)"]
-    assert any("create table #t" in w for w in result.warnings)
+    result = fmt(lines("CREATE PROCEDURE dbo.p AS", "BEGIN", "  update statistics dbo.t",
+                       "    st", "  select a from t", "END"))
+    assert result.text == lines("CREATE PROCEDURE dbo.p AS", "BEGIN", "  update statistics dbo.t",
+                                "    st", "", "  SELECT a", "  FROM t", "END")
+    assert [d.reason for d in result.declines] == ["UPDATE STATISTICS"]
+    assert any("update statistics" in w for w in result.warnings)
 
 
 def test_a_command_left_as_written_in_a_body_is_verbatim_not_a_decline():
     result = fmt(lines("CREATE PROCEDURE dbo.p AS", "BEGIN", "  exec dbo.q @a = 1,",
                        "           @b = 2", "  select a from t", "END"))
-    assert result.text == lines("CREATE PROCEDURE dbo.p AS", "BEGIN", "  exec dbo.q @a = 1,",
+    assert result.text == lines("CREATE PROCEDURE dbo.p AS", "BEGIN", "  EXEC dbo.q @a = 1,",
                                 "           @b = 2", "", "  SELECT a", "  FROM t", "END")
     assert not result.declines and not result.warnings
     assert result.outcomes == ("formatted", "verbatim", "formatted")
@@ -149,10 +148,12 @@ def test_a_condition_is_kept_as_written_with_its_operators_cased():
         "create procedure dbo.p as if @a is null and @b = 'and' select 1\n")
 
 
-def test_a_condition_with_a_subquery_is_kept_exactly():
+def test_a_condition_with_a_subquery_is_cased_whole_and_keeps_its_names():
+    # It was `IF not exists (select ...)`: the `IF` cased and the rest of the same
+    # condition left as written (#329). The parse now says which words are keywords.
     out = text("create procedure dbo.p as "
                "if not exists (select 1 from t where a is null) insert t values (1)\n")
-    assert "IF not exists (select 1 from t where a is null)\n" in out
+    assert "IF NOT EXISTS (SELECT 1 FROM t WHERE a IS NULL)\n" in out
 
 
 # ---- CREATE PROC ----------------------------------------------------------------
@@ -194,11 +195,12 @@ def test_comments_on_structural_lines_and_around_else():
         "  -- otherwise", "  ELSE", "    -- two", "    SELECT 2", "  -- last", "END -- fin")
 
 
-def test_a_comment_in_the_header_declines_the_procedure():
+def test_a_comment_in_the_header_keeps_the_header_and_formats_the_body():
     sql = lines("CREATE PROCEDURE dbo.p @a int -- the a", "AS", "select @a", "GO")
     result = fmt(sql)
-    assert result.text == sql
+    assert result.text == lines("CREATE PROCEDURE dbo.p @a int -- the a", "AS", "SELECT @a", "GO")
     assert [d.reason for d in result.declines] == ["CREATE PROCEDURE: comment in the header"]
+    assert "comment on line 1" in result.warnings[0]
 
 
 # ---- header and layout -------------------------------------------------------------

@@ -15,18 +15,12 @@ and changes nothing else. No stray padding, no shifted operator column, and
 never a double space where a single one belongs.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt
 
-from sqlalign.formatter import ast_equal, format_sql
+from sqlalign.formatter import ast_equal
 from sqlalign.style import Style
 
 TRAILING_BOOLS = Style(align=False, boolean_operator_position="trailing")
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 # ---- the decline is gone --------------------------------------------------
@@ -97,11 +91,6 @@ def test_unaligned_output_never_has_a_double_space():
 
 
 # ---- the fix does not disturb what already worked -------------------------
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
 
 
 def test_idempotent():

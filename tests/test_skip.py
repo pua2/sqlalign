@@ -4,6 +4,7 @@ and no warning."""
 import pytest
 
 from sqlalign.formatter import format_sql
+from sqlalign.style import Style
 
 # A body sqlglot cannot parse (so the non-skip path would emit a parse-error
 # warning) — proving the skip check runs *before* any parse attempt.
@@ -58,20 +59,27 @@ def test_a_real_trailing_comment_after_a_string_holding_one_is_still_peeled():
     assert result.text == "SELECT 'a; -- b' AS s\nFROM t; -- real\n"
 
 
-def test_a_computed_column_is_declined_by_name_not_an_internal_error():
+def test_a_computed_column_is_formatted_not_an_internal_error():
     sql = ("CREATE TABLE [dbo].[T]([Id] [int] NOT NULL, "
            "[Calc] AS ([Amt]*(2)) PERSISTED) ON [PRIMARY]\n")
     result = format_sql(sql, "tsql")
-    assert result.text == sql
-    assert [d.kind for d in result.declines] == ["unsupported"]
-    assert "computed column" in result.declines[0].reason
+    assert result.declines == ()
+    assert "[Calc] AS ([Amt] * (2)) PERSISTED" in result.text
 
 
 @pytest.mark.parametrize("tail", ["\r\n", "   \n", "\t\n", "  \r\n"])
 def test_a_trailing_comment_may_be_followed_by_whitespace(tail):
     result = format_sql(f"select a,b from t; -- tail{tail}", "postgres")
     assert result.warnings == []
-    assert result.text == f"SELECT a\n     , b\nFROM t; -- tail{tail}"
+    # The text's one line break decides its ending, and every break takes it.
+    ending = "\r\n" if "\r" in tail else "\n"
+    body = "SELECT a\n     , b\nFROM t; -- tail\n"
+    assert result.text == body.replace("\n", ending)
+    # The whitespace after the comment is kept when stripping it is switched off (#339).
+    kept = format_sql(f"select a,b from t; -- tail{tail}", "postgres",
+                      Style(strip_trailing_whitespace=False))
+    written = f"SELECT a\n     , b\nFROM t; -- tail{tail.rstrip(chr(13) + chr(10))}\n"
+    assert kept.text == written.replace("\n", ending)
 
 
 @pytest.mark.parametrize("tail", ["\n", "\r\n", "   \n", "\t\n"])

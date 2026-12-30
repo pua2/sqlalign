@@ -14,17 +14,10 @@ Both spellings work, and the comma form is the common one, which is why this had
 to wait for comma joins to be emitted at all.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import Style, preset_style
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
-
 
 # ---- FETCH FIRST ---------------------------------------------------------
 
@@ -90,7 +83,7 @@ def test_a_correlated_lateral():
 
 
 def test_the_function_form_is_unaffected():
-    assert fmt("select 1 from t, lateral unnest(t.tags) as e;").endswith(
+    assert fmt("select 1 from t, lateral unnest(t.tags) e;").endswith(
         "FROM t\n   , LATERAL UNNEST(t.tags) e;")
 
 
@@ -123,12 +116,6 @@ def test_they_compose_with_the_presets(sql, preset):
     out = fmt(sql, style)
     assert ast_equal(sql, out, "postgres")
     assert fmt(out, style) == out
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
 
 
 # ---- PIVOT declines under postgres, and only there ------------------------

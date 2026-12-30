@@ -9,7 +9,7 @@ To report a bug or ask for a style, use the [issue forms](https://github.com/pua
 
 ```sh
 uv sync                 # Python 3.10+
-uv run pytest -q        # ~7,500 tests, about a minute and a half
+uv run pytest -q        # ~43,500 tests
 uv run ruff check .
 ```
 
@@ -21,25 +21,23 @@ which thing broke:
 |---|---|
 | `goldens` | the style, byte for byte, which is what makes the stability policy true |
 | `docs` | the committed site still matches its generator |
+| `lint-clean` | the slow half of `tests/test_lint_clean_349.py` (`pytest -m slow`): output lints clean under the generated `.sqlfluff` for every golden in every dialect and every field input; the fast half runs in `test` |
 | `action` | `action.yml` is a published interface; nothing else runs it |
 | `sqlfluff-floor` | the oldest sqlfluff the `lint` extra allows |
 | `sqlglot-newest` | the newest sqlglot the range allows, which the lockfile never covers |
+| `compiled-sqlglot` | with `sqlglot[c]` installed, the command formats as on pure sqlglot and the library refuses |
 
-To run the suite on the newest sqlglot the range allows, the way the
-`sqlglot-newest` job does, install it over the locked one, check which version
-you got, run with `--no-sync` so `uv` does not put the lock back, and restore the
-lock afterwards:
+To run the suite on another sqlglot, the newest the range allows or a given version,
+put it over the locked one for that run only:
 
 ```sh
-uv pip install --upgrade 'sqlglot>=30.14,<31'
-uv run --no-sync python -c "import sqlglot; print(sqlglot.__version__)"
-uv run --no-sync pytest -q
-uv sync --locked --all-extras      # back to the locked versions
+uv run --with 'sqlglot==30.40.0' python -c "import sqlglot; print(sqlglot.__version__)"
+uv run --with 'sqlglot==30.40.0' pytest -q
 ```
 
-`uv run --with 'sqlglot==X'` does **not** override the lock: the run still uses the
-locked sqlglot, and a green result says nothing about version X (it gave a false
-green once). Check the printed version every time.
+`--with` leaves the lock and `.venv` as they are, so there is nothing to restore. Check
+the printed version every time: a run on the locked sqlglot says nothing about the other
+one, and once gave a false green here. This was checked with uv 0.12.1.
 
 ## The goldens are the specification
 
@@ -97,6 +95,45 @@ uv run python tools/build_docs.py
 
 `tests/test_docs_site.py` fails if the committed site does not match what the
 generator produces, so a forgotten rebuild cannot ship.
+
+## Before a release: the differential
+
+The goldens say what the author thought of; `tests/corpus/` is SQL nobody on this
+project wrote (T-SQL from Microsoft's SQL Server samples, Redshift admin scripts,
+the PostgreSQL regression tests; sources and licences in `tests/corpus/NOTICE`).
+`tools/differential.py` formats it with the last release and with the checkout,
+and reports, per file, what moved: output changed, statements declined, internal
+errors, strings, comments or tokens changed, second-run changes and over-width
+lines against the input.
+
+```sh
+uv run python tools/differential.py --report differential.md     # baseline: latest on PyPI
+uv run python tools/differential.py --baseline 1.7.0             # or a version, or a source tree
+uv run python tools/differential.py --sqlglot newest             # both sides on the newest sqlglot
+uv run python tools/differential.py --preset all                 # every preset, each file once per preset
+uv run python tools/differential.py --baseline ../main --preset all   # a branch against main, every preset
+scripts/local-ci.sh <ref> --release --comment <pr>               # in the release path
+```
+
+Both sides run on the same sqlglot (the one this checkout locks, or with `--sqlglot newest` the
+newest the range allows), so a difference is sqlalign's and not sqlglot's; the report heads
+name each side's versions, and `--release` runs both ways. Without `--preset` both sides use
+the default style; `--preset NAME` (repeatable, or `all`) formats both with that preset and
+reports each file as `preset:file`, so a change that moves only one preset's output shows up.
+`--release` runs every preset, and so does the branch-against-main run before a pull request
+that touches layout: a change that moved three presets' output and not the house style once
+passed every gate (#359). The release does not go out while the gate is red, and the exit status says so:
+any internal error, any token or string change, any second-run change, or a
+golden that moved. Each is a bug to fix or to file, never a line to allow. The
+report is attached to the release pull request (`--comment` posts it). The
+baseline is installed from PyPI into a throwaway virtualenv, so the run needs the
+network; it takes about two minutes.
+
+To add a source to the corpus, vendor only `.sql` files, read its LICENSE
+yourself, copy the licence text beside the files with the commit and the source
+URL, list it in `tests/corpus/NOTICE`, and add its folder and dialect to
+`FOLDER_DIALECTS` in the tool. Never add SQL from a real system: the corpus is
+published.
 
 ## Style
 

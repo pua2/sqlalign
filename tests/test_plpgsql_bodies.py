@@ -14,11 +14,15 @@ from pathlib import Path
 
 import pytest
 
-from sqlalign import plpgsql
+from sqlalign import plpgsql, plpgsqltext
 from sqlalign.formatter import format_sql
 from sqlalign.splitter import split_statements
-from sqlalign.style import HOUSE
+from sqlalign.style import HOUSE as DEFAULT
 
+# These tests hold a body's layout as 1.7 wrote it: statements flush with BEGIN, a blank line
+# between the elements, `THEN` on a row of its own. #363 made that look three settings and
+# changed the default; `tests/test_body_layout_363.py` holds the new default.
+HOUSE = replace(DEFAULT, body_indent=0, body_blank_lines=1, then_placement="own_line")
 LOWER = replace(HOUSE, keyword_case="lower")
 
 
@@ -63,9 +67,9 @@ def test_a_declined_statement_is_counted_against_its_own_name():
 
 
 def test_a_comment_after_a_statements_clause_in_a_branch_keeps_only_that_statement():
-    result = fmt(proc("if x then\n  update a.t -- why\n  set b = 1 where c = 2;\n"
+    result = fmt(proc("if x then\n  insert into a.t (b, -- why\n  c) values (1, 2);\n"
                       "  delete from a.t;\nend if;"))
-    assert "    update a.t -- why\n    set b = 1 where c = 2;\n" in result.text, result.text
+    assert "    insert into a.t (b, -- why\n    c) values (1, 2);\n" in result.text, result.text
     assert "    DELETE FROM a.t;" in result.text
     assert len(result.declines) == 1
 
@@ -97,7 +101,7 @@ def test_a_statement_whose_layout_would_change_its_meaning_stays_as_written(monk
 
     monkeypatch.setattr(formatter, "_format_statement", broken)
     result = format_sql(proc("insert into a.t select a from s;\ndelete from a.t where x = 1;"),
-                        "postgres")
+                        "postgres", HOUSE)
     assert "insert into a.t select a from s;" in result.text
     assert "DELETE FROM a.t\nWHERE x = 1;" in result.text
     assert [d.reason for d in result.declines] == ["output would differ semantically"]
@@ -183,14 +187,14 @@ def test_a_block_with_its_own_declarations_nests():
 
 
 def test_an_if_in_an_if_in_an_else():
-    out = body_of(fmt(proc("if x then null; else if y then delete from a.t; end if; end if;")))
+    out = body_of(fmt(proc("if x then null; else if y then\n delete from a.t; end if; end if;")))
     assert out == ("IF x\n  THEN NULL;\n  ELSE\n    IF y\n      THEN DELETE FROM a.t;\n"
                    "    END IF;\nEND IF;")
 
 
 def test_a_condition_is_cased_and_joined_with_a_then_inside_a_string_or_case_left_alone():
     out = body_of(fmt(proc("if case when x then 1 else 2 end = 1 and y = 'then' then "
-                           "delete from a.t; end if;")))
+                           "delete from a.t;\nend if;")))
     assert out.startswith("IF CASE WHEN x THEN 1 ELSE 2 END = 1 AND y = 'then'\n  THEN")
 
 
@@ -223,8 +227,10 @@ def test_blank_lines_between_branch_statements_follow_body_blank_lines():
     ("else delete from a.t;", "plpgsql: ELSE without its block"),
     ("delete from a.t; end if;", "plpgsql: expected END"),
     ("if x then delete from a.t; else null; elsif y then null; end if;", "plpgsql IF: no END IF"),
-    ("for r in select 1 loop null; end loop;", "plpgsql: expected END"),
-    ("<<lbl>> begin null; end;", "plpgsql: statements after END"),
+    ("for r in select 1 loop null;", "plpgsql loop: END LOOP form"),
+    ("<<outer>> if x then null; end if;",
+     "plpgsql: a label before something other than a block or a loop"),
+    ("<<outer>> -- why\nloop null; end loop;", "plpgsql: a label with a comment after it"),
 ])
 def test_a_structure_it_cannot_read_declines_the_procedure_by_name(body, reason):
     source = proc(body)
@@ -256,7 +262,7 @@ def test_and_lower_under_keyword_case_lower():
 
 def test_plain_statements_case_a_word_beside_punctuation():
     out = body_of(fmt(proc("x := (select count(*) from t);\nraise notice 'a%', x::int;")))
-    assert out == "x := (SELECT count(*) FROM t);\n\nRAISE NOTICE 'a%', x::INT;"
+    assert out == "x := (SELECT COUNT(*) FROM t);\n\nRAISE NOTICE 'a%', x::INT;"
 
 
 def test_declared_types_are_cased_with_their_arguments():
@@ -287,7 +293,7 @@ def test_lower_case_keeps_nothing_upper_in_a_body():
 
 def test_every_body_statement_is_an_outcome_or_a_decline():
     result = fmt(proc("if x then delete from a.t; raise notice 'a'; end if;\n"
-                      "update a.t -- why\n  set b = 1 where c = 2;"))
+                      "insert into a.t (b, -- why\n  c) values (1, 2);"))
     assert result.outcomes == ("formatted", "cased", "cased")
     assert result.statements == 4
     assert len(result.declines) == 1
@@ -344,6 +350,8 @@ _WRAPS = {
 def _fixture_statements():
     out = []
     for path in _INPUT:
+        if path.stem == "42":       # Redshift-only DDL (`IDENTITY`, `ENCODE`): Postgres declines it
+            continue
         for stmt in split_statements(path.read_text()):
             text = stmt.strip().rstrip(";")
             if text and "$$" not in text and not text.upper().startswith(
@@ -386,13 +394,13 @@ def test_the_structural_check_compares_heads_as_text_and_statements_as_trees(oth
 
 
 def test_heads_are_split_from_the_statement_behind_them():
-    assert plpgsql.split_heads("if (a) then if b then delete from t", "postgres") == (
+    assert plpgsqltext.split_heads("if (a) then if b then delete from t", "postgres") == (
         "if (a) then if b then ", "delete from t")
-    assert plpgsql.split_heads("else begin x := 1", "postgres") == ("else begin ", "x := 1")
-    assert plpgsql.split_heads("-- c\nelsif a = 'then' then x := 1", "postgres") == (
+    assert plpgsqltext.split_heads("else begin x := 1", "postgres") == ("else begin ", "x := 1")
+    assert plpgsqltext.split_heads("-- c\nelsif a = 'then' then x := 1", "postgres") == (
         "-- c\nelsif a = 'then' then ", "x := 1")
-    assert plpgsql.split_heads("declare v int", "postgres") == ("declare ", "v int")
-    assert plpgsql.split_heads("insert into t select 1", "postgres") == (
+    assert plpgsqltext.split_heads("declare v int", "postgres") == ("declare ", "v int")
+    assert plpgsqltext.split_heads("insert into t select 1", "postgres") == (
         "", "insert into t select 1")
 
 
@@ -448,11 +456,11 @@ def test_a_procedures_own_exception_section():
     assert out == "DELETE FROM a.t;\n\nEXCEPTION\n  WHEN OTHERS THEN\n    RAISE NOTICE 'x';"
 
 
-def test_execute_into_stays_as_written_and_is_named_not_the_procedure():
+def test_execute_into_is_laid_out_with_the_statements_around_it():
     result = fmt(proc("execute 'select 1' into n;\ndelete from t where a = 1;"))
-    assert "execute 'select 1' into n;" in result.text
+    assert "EXECUTE 'select 1' INTO n;" in result.text
     assert "DELETE FROM t\nWHERE a = 1;" in result.text
-    assert [d.reason for d in result.declines] == ["EXECUTE ... INTO"]
+    assert not result.declines
 
 
 def test_keywords_in_plain_statements_that_were_missed():

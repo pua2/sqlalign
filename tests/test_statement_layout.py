@@ -51,9 +51,9 @@ def test_update_from_one_source_is_unchanged():
         "UPDATE t\nSET a = 1\nFROM u\nWHERE u.id = t.id;")
 
 
-def test_update_from_keeps_every_join_condition_and_the_alias_style():
+def test_update_from_keeps_every_join_condition():
     out = fmt("update t set a = 1 from u join v on v.id = u.id and v.k = 1 "
-              "cross join w where t.id = u.id;", style=Style(table_alias_style="as"))
+              "cross join w where t.id = u.id;")
     assert out == ("UPDATE t\nSET a = 1\nFROM u\nJOIN v ON v.id = u.id\n      AND v.k  = 1\n"
                    "CROSS JOIN w\nWHERE t.id = u.id;")
 
@@ -86,9 +86,8 @@ def test_from_values_stacks_one_row_per_line_and_keeps_a_bare_alias():
     )
 
 
-def test_from_values_takes_the_configured_alias_style():
-    assert fmt("select * from (values (1, 2), (3, 4)) g (a, b);",
-               style=Style(table_alias_style="as")) == (
+def test_from_values_keeps_an_as_it_was_written_with():
+    assert fmt("select * from (values (1, 2), (3, 4)) as g (a, b);") == (
         "SELECT *\nFROM (VALUES (1, 2)\n           , (3, 4)\n     ) AS g(a, b);")
 
 
@@ -173,8 +172,8 @@ MERGE = ("merge into a.t as target using (select 1 as id) as source on target.id
 
 def test_merge_branches_are_indented_and_then_stays_on_the_when_line():
     assert fmt(MERGE, "redshift") == (
-        "MERGE INTO a.t target\n"
-        "USING (SELECT 1 AS id) source\n"
+        "MERGE INTO a.t AS target\n"
+        "USING (SELECT 1 AS id) AS source\n"
         "  ON target.id = source.id\n"
         "WHEN MATCHED THEN UPDATE\n"
         "  SET x = 1\n"
@@ -184,9 +183,12 @@ def test_merge_branches_are_indented_and_then_stays_on_the_when_line():
     )
 
 
-def test_merge_aliases_follow_table_alias_style_like_a_select():
-    out = fmt(MERGE, "redshift", Style(table_alias_style="as"))
+def test_merge_aliases_keep_their_as_like_a_select():
+    out = fmt(MERGE, "redshift")
     assert out.startswith("MERGE INTO a.t AS target\nUSING (SELECT 1 AS id) AS source\n")
+    bare = fmt(MERGE.replace(" as target", " target").replace(" as source", " source"),
+               "redshift")
+    assert bare.startswith("MERGE INTO a.t target\nUSING (SELECT 1 AS id) source\n")
 
 
 def test_merge_delete_and_star_actions_share_the_when_line():
@@ -305,7 +307,6 @@ def test_with_before_update_or_delete_keeps_its_blank_line(sql):
 @pytest.mark.parametrize("sql, reason", [
     ("merge into t using s on t.id = s.id when not matched then insert default values;",
      "MERGE INSERT without VALUES"),
-    ("merge t using s on t.id = s.id when matched then delete;", "MERGE without INTO"),
     ("merge into t using s on t.id = s.id when not matched by target then insert (a) values (1);",
      "MERGE ... BY TARGET"),
 ])
@@ -313,6 +314,14 @@ def test_merge_spellings_the_tree_loses_decline_by_name(sql, reason):
     result = format_sql(sql, "tsql")
     assert result.text.strip() == sql
     assert [d.reason for d in result.declines] == [reason]
+
+
+def test_a_merge_without_into_keeps_its_spelling():
+    sql = "merge t using s on t.id = s.id when matched then delete;"
+    result = format_sql(sql, "tsql")
+    assert not result.declines
+    assert result.text.strip() == "MERGE t\nUSING s\n  ON t.id = s.id\nWHEN MATCHED THEN DELETE;"
+    assert format_sql(result.text, "tsql").text == result.text
 
 
 def test_a_merge_branch_keeps_one_column_under_a_river():

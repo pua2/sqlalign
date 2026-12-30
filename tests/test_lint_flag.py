@@ -21,11 +21,12 @@ pytest.importorskip("sqlfluff")
 
 MESSY = "select cust.id, ord.total from customers cust join orders ord on cust.id = ord.cid;\n"
 # Formatted, and free of the semantic findings sqlfluff makes about the above.
-# `INNER JOIN` rather than `JOIN` matters: AM05 wants joins fully qualified.
+# `INNER JOIN` rather than `JOIN` matters: AM05 wants joins fully qualified. `AS` matters
+# too: sqlalign leaves an alias as written, and AL01 wants it on a table alias.
 CLEAN = ("SELECT cust.id\n"
          "     , ord.total\n"
-         "FROM customers    cust\n"
-         "INNER JOIN orders ord ON cust.id = ord.cid\n"
+         "FROM customers    AS cust\n"
+         "INNER JOIN orders AS ord ON cust.id = ord.cid\n"
          "WHERE ord.total > 0;\n")
 
 
@@ -239,3 +240,55 @@ def test_a_missing_config_is_refused(tmp_path):
     with pytest.raises(SystemExit) as exit_info:
         main(["--lint", "--sqlfluff-config", str(tmp_path / "nope"), str(sql)])
     assert exit_info.value.code == 2
+
+
+# ---- off regions and skip-file ---------------------------------------------
+
+REGION_SQL = ("select 1 as x;\n"
+              "-- fmt: off\n"
+              "select  X,  y from   z;\n"
+              "-- fmt: on\n"
+              "select cust.id from c cust join o on cust.id = o.id;\n")
+
+
+def _lines(out):
+    return [int(line.split("|")[0].split(":")[1]) for line in out.splitlines()
+            if line.startswith("L:")]
+
+
+def test_lint_reports_nothing_inside_an_off_region(tmp_path, capsys):
+    path = _sql(tmp_path, REGION_SQL)
+    assert main(["--lint", "--stdout", str(path)]) == 1
+    found = _lines(capsys.readouterr().err)
+    assert found, "the formatted statement after the region should still be linted"
+    assert not {2, 3, 4} & set(found)
+
+
+def test_lint_of_a_file_whose_only_findings_are_in_a_region_passes(tmp_path, capsys):
+    path = _sql(tmp_path, "-- fmt: off\nselect  X,  y from   z;\n-- fmt: on\n")
+    assert main(["--lint", "--stdout", str(path)]) == 0
+    captured = capsys.readouterr()
+    out = captured.out + captured.err
+    assert "FAIL" not in out
+    assert "L:" not in out
+
+
+def test_lint_skips_a_whole_file_with_skip_file(tmp_path, capsys):
+    path = _sql(tmp_path, "-- sqlalign: skip-file\n" + MESSY)
+    assert main(["--lint", "--check", str(path)]) == 0
+    assert "L:" not in capsys.readouterr().out
+
+
+def test_lint_does_not_change_what_it_lints_outside_a_region(tmp_path, capsys):
+    path = _sql(tmp_path, "-- fmt: off\nselect  X from z;\n-- fmt: on\n" + MESSY)
+    assert main(["--lint", "--stdout", str(path)]) == 1
+    assert _lines(capsys.readouterr().err)
+
+
+def test_lint_reports_nothing_in_a_region_of_a_crlf_file(tmp_path, capsys):
+    path = tmp_path / "q.sql"
+    path.write_bytes(REGION_SQL.replace("\n", "\r\n").encode())
+    assert main(["--lint", "--stdout", str(path)]) == 1
+    found = _lines(capsys.readouterr().err)
+    assert found
+    assert not {2, 3, 4} & set(found)

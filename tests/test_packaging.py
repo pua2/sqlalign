@@ -182,6 +182,11 @@ def test_the_sdist_carries_no_internal_files():
             if not relative.startswith(allowed_docs) and relative != "docs/index.html":
                 leaked.append(name)
     assert not leaked, leaked
+    # The release corpora are for tools/differential.py alone and stay out.
+    vendored = [n for n in names if "/tests/corpus/" in n and n.endswith(".sql")
+                and n.split("/tests/corpus/")[1].split("/")[0]
+                in ("sql-server-samples", "amazon-redshift-utils", "postgres-regress")]
+    assert not vendored, vendored[:3]
     # The allowlist must not starve the suite either: the files a downstream
     # needs to run the tests are part of the artifact's contract.
     for needed in ("tests/corpus/README.md", "tests/fixtures/expected/01.sql",
@@ -195,7 +200,7 @@ def test_every_pinned_version_in_the_docs_is_the_version_being_shipped():
     differs from the package version fails here, so the next release cannot miss
     one."""
     pinned = re.compile(r"(?:@v|rev:\s*v)(\d+\.\d+\.\d+)")
-    files = [ROOT / "README.md", ROOT / "docs" / "index.html",
+    files = [ROOT / "README.md", ROOT / ".pre-commit-hooks.yaml", ROOT / "docs" / "index.html",
              *(ROOT / "docs" / "guide").glob("*.md"), *(ROOT / "docs" / "v1").glob("*.html")]
     found = {path: pinned.findall(path.read_text()) for path in files if path.exists()}
     assert any(found.values()), "no pinned version found: the pattern matches no snippet"

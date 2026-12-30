@@ -23,8 +23,9 @@ where the tag machinery itself was:
 """
 import pytest
 
-from sqlalign.formatter import comment_text, format_sql
-from sqlalign.splitter import DOLLAR_TAG
+from sqlalign.equality import comment_text
+from sqlalign.formatter import format_sql
+from sqlalign.scan import DOLLAR_TAG
 from sqlalign.style import Style, preset_style
 
 TAGS = ["$$", "$func$", "$body$", "$BODY$", "$MyTag$", "$_$", "$_x1$", "$sql$",
@@ -111,13 +112,13 @@ def test_a_non_ascii_tag_makes_the_region_opaque():
 def test_the_tag_pattern_has_one_definition():
     """It had two, in different modules under different names, and only one got
     widened when the first was found. The comment scanner now has no scanner of
-    its own at all: it walks the splitter's regions."""
-    from sqlalign import splitter
+    its own at all: it walks `scan`'s regions."""
+    from sqlalign import scan
     from sqlalign.layout import comments
 
     assert not hasattr(comments, "_DOLLAR")
-    assert comments.regions is splitter.regions
-    assert splitter.DOLLAR_TAG is DOLLAR_TAG
+    assert comments.regions is scan.regions
+    assert scan.DOLLAR_TAG is DOLLAR_TAG
 
 
 # ---- keyword_case must not touch a delimiter ------------------------------
@@ -152,13 +153,13 @@ def test_comment_text_descends_into_a_body():
     fail for anything inside one."""
     source = ("create function f() returns int as $func$\ndeclare n int; -- keep me\n"
               "begin\n  return n;\nend;\n$func$ language plpgsql;")
-    assert comment_text(source, "postgres") == ["keep me"]
+    assert comment_text(source, "postgres") == ["-- keep me"]
 
 
 def test_a_body_with_no_comment_is_not_tokenized_twice():
     """The descent is guarded by a substring scan: descending into every body
     doubled the tokenizing work for every procedure in a tree."""
-    from sqlalign.formatter import _maybe_comment
+    from sqlalign.equality import _maybe_comment
 
     assert not _maybe_comment("begin return 1; end;")
     assert _maybe_comment("begin return 1; -- why\nend;")
@@ -166,14 +167,16 @@ def test_a_body_with_no_comment_is_not_tokenized_twice():
 
 
 @pytest.mark.parametrize(("body", "language", "expected"), [
-    pytest.param("select 1 -- why", "sql", "SELECT 1; -- why", id="language-sql"),
+    pytest.param("select 1 -- why", "sql", "SELECT 1 -- why\n$s$", id="language-sql"),
+    pytest.param("select 1; -- why", "sql", "SELECT 1; -- why", id="language-sql-terminated"),
     pytest.param("begin\n  insert into t select 1; -- why\n  return 1;\nend;",
-                 "plpgsql", "INSERT INTO t\nSELECT 1; -- why", id="plpgsql-sql-clause"),
+                 "plpgsql", "INSERT INTO t\n  SELECT 1; -- why", id="plpgsql-sql-clause"),
 ])
 def test_the_terminator_never_lands_inside_a_trailing_comment(body, language, expected):
     """`_render_sql_stmt` appended `;` to the raw clause, so a trailing comment
-    swallowed it: `select 1 -- why` shipped as `SELECT 1 -- why;`, leaving the
-    statement unterminated. The same defect as the DECLARE one below, on the
+    swallowed it: `select 1; -- why` shipped as `SELECT 1 -- why;`, leaving the
+    statement unterminated. A `;` the author did not write is not added since 1.8, so
+    `select 1 -- why` stays as it is. The same defect as the DECLARE one below, on the
     other rendering path, and nothing caught either until `comment_text` learned
     to look inside a body."""
     source = f"create function f() returns int as $s$\n{body}\n$s$ language {language};"
@@ -186,7 +189,7 @@ def test_an_own_line_comment_in_a_language_sql_body_survives():
     source = "create function f() returns int as $s$\n-- why\nselect 1\n$s$ language sql;"
     result = format_sql(source, "postgres")
     assert not result.declines, [d.reason for d in result.declines]
-    assert "-- why\nSELECT 1;" in result.text, result.text
+    assert "  -- why\n  SELECT 1\n$s$" in result.text, result.text
 
 
 @pytest.mark.parametrize("tag", ["$$", "$func$"])
@@ -203,5 +206,5 @@ def test_a_trailing_comment_on_a_declare_survives(tag):
     result = format_sql(source, "postgres")
     assert not result.declines, [d.reason for d in result.declines]
     assert "-- count from the source table" in result.text, result.text
-    assert "DECLARE n INT;" in result.text, "the declaration itself stopped being cased"
+    assert "DECLARE\n  n INT;" in result.text, "the declaration itself stopped being cased"
     assert "TABLE;" not in result.text, "the terminator is inside the comment"

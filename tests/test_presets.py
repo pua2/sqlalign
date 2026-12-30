@@ -185,10 +185,11 @@ def test_gitlab_aligns_column_aliases_but_not_table_aliases():
     assert "LEFT JOIN date_details AS dd\n" in out
 
 
-def test_gitlab_keeps_the_as_their_guide_requires():
-    """"Use the AS operator when aliasing a column or table." sqlglot destroys
-    the distinction at parse time, so this is `table_alias_style`, not a
-    passthrough."""
+def test_gitlab_leaves_the_as_to_the_author_and_to_sqlfluff():
+    """"Use the AS operator when aliasing a column or table." sqlalign never adds or
+    drops a word, so the preset keeps the `AS` as written; the rule that requires it is
+    sqlfluff's AL01 (`aliasing.table = explicit`), in the team's own `.sqlfluff`."""
     style = preset_style("gitlab")
-    assert style.table_alias_style == "as"
-    assert "FROM orders AS o" in format_sql("select 1 from orders o;", "postgres", style).text
+    assert not hasattr(style, "table_alias_style")
+    assert "FROM orders AS o" in format_sql("select 1 from orders as o;", "postgres", style).text
+    assert "FROM orders o" in format_sql("select 1 from orders o;", "postgres", style).text

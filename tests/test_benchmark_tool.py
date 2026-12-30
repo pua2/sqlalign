@@ -18,7 +18,7 @@ def test_the_benchmark_runs_and_reports():
         [sys.executable, str(ROOT / "tools" / "benchmark.py"), "--files", "12"],
         capture_output=True, text=True, cwd=ROOT)
     assert proc.returncode == 0, proc.stderr
-    for expected in ("--check", "rewrite", "startup", "projected"):
+    for expected in ("--check", "rewrite", "startup", "projected", "cache warm"):
         assert expected in proc.stdout, f"{expected!r} missing from:\n{proc.stdout}"
 
 

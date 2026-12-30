@@ -67,7 +67,37 @@ def test_the_policy_is_written_down():
     their repository, and the answer only counts if it is published."""
     style = (ROOT / "docs" / "guide" / "style.md").read_text()
     assert "## Stability" in style
-    assert "A patch release never changes output" in style
+    assert "A patch release changes output only to repair" in style
+
+
+def _policy(path: str) -> str:
+    """The text with its line wrapping taken out, so a rule is matched as a sentence."""
+    return " ".join((ROOT / path).read_text().split())
+
+
+def test_the_patch_rule_has_its_three_clauses():
+    style = _policy("docs/guide/style.md")
+    assert "changes a file in just three cases" in style
+    assert ("a broken guarantee: an earlier 1.8 release changed a token or the text of a "
+            "string, reported a statement as passed through that was not byte-identical, or "
+            "changed its own output on a second run") in style
+    assert ("a regression from the previous minor release: something 1.7 formatted or left "
+            "alone that 1.8 declines, stops on, or rewrites wrongly") in style
+    assert ("a defect in a feature first shipped in 1.8, where the output contradicts the "
+            "documented style") in style
+
+
+@pytest.mark.parametrize("path", ["README.md", "docs/guide/style.md"])
+def test_the_yearly_style_rule_applies_from_the_release_after_1_8(path):
+    text = _policy(path)
+    assert "A patch release changes output only to repair" in text
+    for clause in ("broken guarantee", "regression from the previous minor release",
+                   "feature"):
+        assert clause in text
+    assert "rom the release after 1.8" in text
+    assert "1.8 is the last release to change default layout outside" in text
+    assert "first minor release of a calendar year" in text
+    assert "`--preview`" in text
 
 
 def test_the_policy_names_the_mechanism_that_enforces_it():

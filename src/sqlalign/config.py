@@ -1,9 +1,13 @@
+"""The width settings and the limit they make."""
+
 import sys
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
 class Width:
+    """The `width` setting, with the room a deeply indented construct gets."""
+
     width: int = 100
     grace: int = 5
     floor: int = 60
@@ -25,4 +29,16 @@ class Width:
         """
         if self.width == self.OFF:
             return sys.maxsize
-        return max(self.width, anchor + self.floor) + self.grace
+        deep = anchor > 0 and anchor + self.room > self.width
+        return self.reach(anchor) + (self.grace if deep else 0)
+
+    @property
+    def room(self) -> int:
+        """The working room a deep construct keeps: `floor`, but never more than
+        the width, so a narrow width does not widen a row anchored at column 0."""
+        return min(self.floor, self.width)
+
+    def reach(self, anchor: int) -> int:
+        """The last column a row anchored at `anchor` may reach without grace: the
+        width, or the room `floor` columns past the anchor when that is more."""
+        return max(self.width, anchor + self.room)

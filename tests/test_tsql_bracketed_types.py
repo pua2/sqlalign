@@ -26,11 +26,13 @@ def test_only_type_position_counts():
     assert {k.name: v for k, v in spellings.items()} == {"DATE": "date", "INT": "[int]"}
 
 
-def test_textimage_on_still_declines():
+def test_textimage_on_is_laid_out_after_the_filegroup():
     sql = "CREATE TABLE [dbo].[t]([id] [int] NOT NULL) ON [PRIMARY] TEXTIMAGE_ON [PRIMARY];\n"
     r = format_sql(sql, "tsql")
-    assert r.text == sql
-    assert [d.kind for d in r.declines] == ["unsupported"]
+    assert not r.declines
+    assert r.text == ("CREATE TABLE [dbo].[t] (\n    [id] [int] NOT NULL\n)\n"
+                      "ON [PRIMARY]\nTEXTIMAGE_ON [PRIMARY];\n")
+    assert format_sql(r.text, "tsql").text == r.text
 
 
 def test_a_bracketed_user_type_is_not_offered_as_a_spelling():

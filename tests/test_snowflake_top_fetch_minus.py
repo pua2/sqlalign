@@ -17,7 +17,7 @@ def test_snowflake_limit_stays_limit():
 
 def test_top_and_limit_in_one_statement_fall_back():
     r = format_sql("select top 5 a from (select a from t limit 3) s;\n", "snowflake")
-    assert r.outcomes == ("cased",)
+    assert r.outcomes == () and [d.kind for d in r.declines] == ["layout"]
 
 
 @pytest.mark.parametrize("dialect", ["snowflake", "postgres"])

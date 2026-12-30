@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from sqlalign.splitter import split_statements
 
 # Anchored to this file, not the cwd, so the suite runs from any directory.
@@ -120,3 +122,43 @@ def test_a_string_at_the_start_of_the_text_is_not_an_e_string():
     """Nothing precedes it, so there is no `E` prefix: `\\'` ends nothing."""
     parts = [p for p in split_statements("'C:\\'; SELECT 1;\nSELECT 2;\n", "postgres") if p.strip()]
     assert len(parts) == 3
+
+
+# ---- a CRLF file splits as its LF twin does (#329 re-review) ---------------------------------
+
+TSQL_SCRIPTS = [
+    "select 1\ngo\ncreate procedure p as\nupdate t\nset a = 1\n",
+    "select 1\nGO\n\ncreate procedure p as\nbegin\n  update t\n  set a = 1\n"
+    "  where b = 2\nend\ngo\nselect 2\n",
+    "set ansi_nulls on\ngo   \nset quoted_identifier on\nGO 5\n"
+    "create view v as select 1 as a\ngo\n",
+    "select 'a\ngo\nb'\ngo\nselect 2\n",
+    "create procedure p as\n    update t\n    set a = 1\n    where b = 2\ngo\n",
+    "go\nselect 1\ngo",
+]
+
+
+def crlf(text: str) -> str:
+    return text.replace("\n", "\r\n")
+
+
+@pytest.mark.parametrize("script", TSQL_SCRIPTS)
+def test_a_crlf_script_splits_where_its_lf_twin_does(script):
+    lf = split_statements(script, "tsql")
+    assert split_statements(crlf(script), "tsql") == [crlf(part) for part in lf]
+
+
+def test_a_go_line_ends_a_batch_in_a_crlf_file():
+    parts = split_statements("select 1\r\ngo\r\ncreate procedure p as\r\nupdate t\r\nset a = 1\r\n",
+                             "tsql")
+    assert parts == ["select 1\r\n", "go", "\r\ncreate procedure p as\r\nupdate t\r\nset a = 1\r\n"]
+
+
+def test_a_go_line_ends_a_batch_in_an_lf_file():
+    parts = split_statements("select 1\ngo\ncreate procedure p as\nupdate t\nset a = 1\n", "tsql")
+    assert parts == ["select 1\n", "go", "\ncreate procedure p as\nupdate t\nset a = 1\n"]
+
+
+@pytest.mark.parametrize("script", TSQL_SCRIPTS)
+def test_a_crlf_split_is_lossless(script):
+    assert "".join(split_statements(crlf(script), "tsql")) == crlf(script)

@@ -19,7 +19,15 @@ the statement's anchor, with no blank line before it.
 from sqlglot import exp
 
 from sqlalign.ir import Line, Seg
-from sqlalign.layout import Unsupported, guard_args, limit_as_top, source_tokens
+from sqlalign.layout import (
+    Unsupported,
+    arg_phrase,
+    clause_notes,
+    construct_name,
+    guard_args,
+    limit_as_top,
+    source_tokens,
+)
 from sqlalign.layout.grouporder import option_lines, order_limit_lines
 from sqlalign.written import DISTINCT
 
@@ -45,7 +53,8 @@ def layout_setop(node: exp.SetOperation, dialect: str, width, anchor: int = 0) -
     left = _arm_lines(node.this, dialect, width, anchor)
     right = _arm_lines(node.expression, dialect, width, anchor)
     tail = [*order_limit_lines(node, anchor, dialect, width), *option_lines(node, anchor, dialect)]
-    return [*left, Line(anchor, []), Line(anchor, [Seg(keyword)]), Line(anchor, []), *right, *tail]
+    operator = clause_notes(node, "op", [Line(anchor, [Seg(keyword)])])
+    return [*left, Line(anchor, []), *operator, Line(anchor, []), *right, *tail]
 
 
 def _arm_lines(arm, dialect, width, anchor):
@@ -71,7 +80,7 @@ def _arm_lines(arm, dialect, width, anchor):
 def _op_text(node: exp.SetOperation, dialect: str) -> str:
     base = _OP_KEYWORD.get(type(node))
     if base is None:
-        raise Unsupported(type(node).__name__)
+        raise Unsupported(construct_name(node, dialect))
     if base == "EXCEPT":
         # Snowflake's `MINUS` is one node with EXCEPT; the source says which.
         written = {text for kind, text in source_tokens(dialect) if kind == "EXCEPT"}
@@ -87,9 +96,9 @@ def _guard(node: exp.SetOperation, dialect: str) -> None:
         if value in (None, [], False):
             continue
         if name not in _ALLOWED_ARGS:
-            raise Unsupported(f"setop arg: {name}")
+            raise Unsupported(arg_phrase("set operation", name))
     if node.args.get("options") and dialect != "tsql":
-        raise Unsupported("setop arg: options")
+        raise Unsupported(arg_phrase("set operation", "options"))
     if node.comments:
         raise Unsupported("embedded comment")
     # The row count of a T-SQL `TOP n` rides an arm's SELECT head; there is no
@@ -100,7 +109,7 @@ def _guard(node: exp.SetOperation, dialect: str) -> None:
         if isinstance(limit, exp.Fetch):
             raise Unsupported("set operation FETCH")
         if not isinstance(limit, exp.Limit) or limit_as_top(dialect):
-            raise Unsupported("setop arg: limit")
+            raise Unsupported("set operation LIMIT")
         guard_args(limit, {"expression"}, "set operation LIMIT")
     if node.args.get("offset") is not None:
         # T-SQL's parser drops a combined `FETCH NEXT n ROWS ONLY` from the

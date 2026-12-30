@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.8 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -186,6 +186,7 @@ dl.meta dd { margin:0; }
 <a href="cli.html">CLI reference</a>
 <a href="dialects.html">Dialects</a>
 <a href="architecture.html">Architecture</a>
+<a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>
 <a href="faq.html">FAQ</a></nav>
   <main id="main"><p class="lede">Every setting sqlalign has, with its type, its
 default, and the <strong>same SQL rendered under each value</strong>. The
@@ -199,22 +200,55 @@ for one run. See <a href="configuration.html">Configuration</a> for how the two
 combine, and <a href="cli.html">CLI reference</a> for the flags.</p>
 <div class="settings-index"><h2 id="all-settings">All settings<a class="anchor" href="#all-settings">#</a></h2><ul>
 <li><a href="#keyword_case"><code>keyword_case</code></a><span>Whether SQL keywords are upper- or lowercase.</span></li>
+<li><a href="#function_case"><code>function_case</code></a><span>The case of built-in function names: follow keyword_case, or set it.</span></li>
+<li><a href="#type_case"><code>type_case</code></a><span>The case of built-in type names: follow keyword_case, or set it.</span></li>
+<li><a href="#identifier_case"><code>identifier_case</code></a><span>Whether unquoted names are folded to the dialect's case.</span></li>
+<li><a href="#literal_case"><code>literal_case</code></a><span>The case of TRUE, FALSE and NULL: follow keyword_case, or set it.</span></li>
+<li><a href="#extra_keywords"><code>extra_keywords</code></a><span>Words of your own to case as keywords.</span></li>
+<li><a href="#extra_functions"><code>extra_functions</code></a><span>Functions of your own to case as built-in ones are.</span></li>
+<li><a href="#line_ending"><code>line_ending</code></a><span>Which line break is written: the file's own, LF or CRLF.</span></li>
 <li><a href="#align"><code>align</code></a><span>The master switch for columnar alignment.</span></li>
 <li><a href="#align_targets"><code>align_targets</code></a><span>Which columns are aligned, when <code>align</code> is on.</span></li>
+<li><a href="#align_max_gap"><code>align_max_gap</code></a><span>The most spaces a column may pad a row; a wider outlier sits out.</span></li>
+<li><a href="#align_within_width"><code>align_within_width</code></a><span>Whether a column is padded only where every row stays in the width.</span></li>
 <li><a href="#comma_position"><code>comma_position</code></a><span>Whether a list's commas lead or trail their line.</span></li>
+<li><a href="#leading_comma_space"><code>leading_comma_space</code></a><span>Whether a leading comma is followed by a space.</span></li>
 <li><a href="#boolean_operator_position"><code>boolean_operator_position</code></a><span>Whether <code>AND</code> / <code>OR</code> lead or trail their line.</span></li>
+<li><a href="#operator_position"><code>operator_position</code></a><span>Whether <code>||</code> and arithmetic operators lead or trail their line.</span></li>
 <li><a href="#on_placement"><code>on_placement</code></a><span>Whether a join's <code>ON</code> rides the join line or takes its own.</span></li>
 <li><a href="#select_placement"><code>select_placement</code></a><span>Whether the first select item rides the <code>SELECT</code> line.</span></li>
 <li><a href="#select_indent"><code>select_indent</code></a><span>How far the select list is indented under <code>SELECT</code>.</span></li>
+<li><a href="#indent_width"><code>indent_width</code></a><span>How many columns one step of indentation is.</span></li>
+<li><a href="#indent_style"><code>indent_style</code></a><span>Whether indentation is written with spaces or tabs.</span></li>
+<li><a href="#explain_placement"><code>explain_placement</code></a><span>Whether the query after <code>EXPLAIN</code> starts on its own row.</span></li>
+<li><a href="#body_query_placement"><code>body_query_placement</code></a><span>Whether a <code>$$</code> body's <code>FOR ... IN</code> or <code>RETURN QUERY</code> query starts on its own row.</span></li>
+<li><a href="#blank_after_with"><code>blank_after_with</code></a><span>Whether a blank line follows the last CTE before its query.</span></li>
+<li><a href="#blank_lines_between_clauses"><code>blank_lines_between_clauses</code></a><span>How many blank lines separate the clauses of a query.</span></li>
+<li><a href="#semicolon_placement"><code>semicolon_placement</code></a><span>Whether a multi-line statement's <code>;</code> ends its last row or has its own.</span></li>
 <li><a href="#clause_keyword_align"><code>clause_keyword_align</code></a><span>Whether root clause keywords are left-aligned or form a river.</span></li>
 <li><a href="#river_gutter"><code>river_gutter</code></a><span>How wide the river's gutter is.</span></li>
-<li><a href="#table_alias_style"><code>table_alias_style</code></a><span>Whether a table alias is written bare or with <code>AS</code>.</span></li>
-<li><a href="#neq_style"><code>neq_style</code></a><span>How the not-equal operator is spelled: always one way, or as written.</span></li>
-<li><a href="#decimal_style"><code>decimal_style</code></a><span>How the fixed-point type is spelled: as written, or always one way.</span></li>
 <li><a href="#width"><code>width</code></a><span>The column the formatter tries to stay inside.</span></li>
 <li><a href="#blank_lines_between_statements"><code>blank_lines_between_statements</code></a><span>How many blank lines separate two statements.</span></li>
+<li><a href="#max_blank_lines"><code>max_blank_lines</code></a><span>The most blank lines in a row: a longer run is cut to this.</span></li>
+<li><a href="#strip_trailing_whitespace"><code>strip_trailing_whitespace</code></a><span>Whether whitespace at the end of a line is removed.</span></li>
+<li><a href="#final_newline"><code>final_newline</code></a><span>Whether the file is made to end with exactly one line break.</span></li>
+<li><a href="#keep_blank_lines_in_statement"><code>keep_blank_lines_in_statement</code></a><span>Whether a blank line inside one statement is kept.</span></li>
+<li><a href="#keep_line_breaks"><code>keep_line_breaks</code></a><span>Whether a break you wrote between two items stays.</span></li>
+<li><a href="#tsql_body_blank_lines"><code>tsql_body_blank_lines</code></a><span>How many blank lines separate statements in a T-SQL body.</span></li>
+<li><a href="#body_tabs"><code>body_tabs</code></a><span>Whether a leading tab in a kept body statement becomes spaces.</span></li>
+<li><a href="#other_off_markers"><code>other_off_markers</code></a><span>Whether other formatters' off/on markers fence a region left as written.</span></li>
 <li><a href="#body_blank_lines"><code>body_blank_lines</code></a><span>How many blank lines separate statements inside a <code>$$</code> body.</span></li>
+<li><a href="#body_indent"><code>body_indent</code></a><span>How far a body's statements sit in from its <code>BEGIN</code> and <code>END</code>.</span></li>
+<li><a href="#if_layout"><code>if_layout</code></a><span>Whether a one-line <code>IF</code> in a <code>$$</code> body stays on one row.</span></li>
+<li><a href="#column_list_layout"><code>column_list_layout</code></a><span>Whether a short bracketed column list stays on one line.</span></li>
+<li><a href="#case_layout"><code>case_layout</code></a><span>Whether a CASE that fits stays on one line.</span></li>
+<li><a href="#in_list_layout"><code>in_list_layout</code></a><span>Whether an IN list that fits stays on one line.</span></li>
+<li><a href="#between_layout"><code>between_layout</code></a><span>Whether BETWEEN and its AND share a line.</span></li>
+<li><a href="#boolean_layout"><code>boolean_layout</code></a><span>Whether an AND/OR chain that fits stays on one line.</span></li>
+<li><a href="#then_placement"><code>then_placement</code></a><span>Whether <code>THEN</code> rides the <code>IF</code> condition's line or takes its own.</span></li>
+<li><a href="#layout_style"><code>layout_style</code></a><span>Whether continuations hang from their opener or indent in blocks.</span></li>
 <li><a href="#format_dollar_bodies"><code>format_dollar_bodies</code></a><span>Whether <code>$$ … $$</code> procedure bodies are formatted at all.</span></li>
+<li><a href="#format_script_bodies"><code>format_script_bodies</code></a><span>Whether scripting bodies (Snowflake, Databricks, <code>DO</code>) are laid out.</span></li>
 <li><a href="#protect_templating"><code>protect_templating</code></a><span>Whether Jinja / dbt templating is masked before parsing.</span></li>
 </ul></div>
 <section class="setting" id="keyword_case">
@@ -227,18 +261,209 @@ combine, and <a href="cli.html">CLI reference</a> for the flags.</p>
 </dl>
 <div class="detail"><p>Applies to keywords and function names, never to identifiers or string literals — a quoted identifier keeps the spelling you gave it, because in most dialects that spelling is load-bearing.</p>
 </div>
-<p class="sample-label">Given this input:</p><pre class="sql"><code>select customer_id, email, signup_date from customers where active;</code></pre>
+<div class="note"><p><code>preserve</code> keeps each keyword in the case it was written in, including in a statement kept as written. <code>capitalize</code> writes each keyword word with a capital first letter (<code>Group By</code>). Both lay the statement out twice (once in each case) and read the keywords from the difference (and format the result once more, to be sure it is a fixed point), so they take about four times as long as <code>upper</code> or <code>lower</code>; a statement the two runs lay out differently, or whose result formatting again would change, is passed through as written, with a warning. A known limitation, not a finding to report.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>Select customer_id, email From customers Where active and Not deleted ORDER BY email;</code></pre>
 <div class="panels">
 <figure><figcaption><code>&#x27;upper&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT customer_id
      , email
-     , signup_date
 FROM customers
-WHERE active;</code></pre></figure>
+WHERE active
+  AND NOT deleted
+ORDER BY email;</code></pre></figure>
 <figure><figcaption><code>&#x27;lower&#x27;</code></figcaption><pre class="sql"><code>select customer_id
      , email
-     , signup_date
 from customers
-where active;</code></pre></figure>
+where active
+  and not deleted
+order by email;</code></pre></figure>
+<figure><figcaption><code>&#x27;preserve&#x27;</code></figcaption><pre class="sql"><code>Select customer_id
+     , email
+From customers
+Where active
+  and Not deleted
+ORDER BY email;</code></pre></figure>
+<figure><figcaption><code>&#x27;capitalize&#x27;</code></figcaption><pre class="sql"><code>Select customer_id
+     , email
+From customers
+Where active
+  And Not deleted
+Order By email;</code></pre></figure>
+</div></section>
+<section class="setting" id="function_case">
+<h3><code>function_case</code>
+<a class="anchor" href="#function_case" aria-label="Link to this setting">#</a></h3>
+<p class="summary">The case of built-in function names: follow keyword_case, or set it.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;keyword&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p>The case of the dialect's built-in functions (<code>SUM</code>, <code>COALESCE</code>, <code>CURRENT_DATE</code>), apart from the keywords around them. <code>keyword</code>, the default, follows <code>keyword_case</code>. <code>preserve</code> keeps the spelling you wrote. <code>capitalize</code> writes <code>Sum</code>, <code>Coalesce</code>, <code>Current_Date</code>. A function you defined, a schema-qualified name and a quoted name are names: they keep their case under every value. (<code>upper</code> would read the same as <code>keyword</code> here, whose default is upper, so it is not shown.)</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select Coalesce(sum(total), 0)::Numeric(12, 2) as paid, my_Rounding(total) as r from ledger where created &gt; Current_Date - 7;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;keyword&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT COALESCE(SUM(total), 0)::NUMERIC(12, 2) AS paid
+     , my_Rounding(total)                      AS r
+FROM ledger
+WHERE created &gt; CURRENT_DATE - 7;</code></pre></figure>
+<figure><figcaption><code>&#x27;lower&#x27;</code></figcaption><pre class="sql"><code>SELECT coalesce(sum(total), 0)::NUMERIC(12, 2) AS paid
+     , my_Rounding(total)                      AS r
+FROM ledger
+WHERE created &gt; current_date - 7;</code></pre></figure>
+<figure><figcaption><code>&#x27;preserve&#x27;</code></figcaption><pre class="sql"><code>SELECT Coalesce(sum(total), 0)::NUMERIC(12, 2) AS paid
+     , my_Rounding(total)                      AS r
+FROM ledger
+WHERE created &gt; Current_Date - 7;</code></pre></figure>
+</div></section>
+<section class="setting" id="type_case">
+<h3><code>type_case</code>
+<a class="anchor" href="#type_case" aria-label="Link to this setting">#</a></h3>
+<p class="summary">The case of built-in type names: follow keyword_case, or set it.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;keyword&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p>The case of built-in type names (<code>int</code>, <code>varchar(10)</code>, <code>timestamp with time zone</code>), apart from the keywords around them. <code>keyword</code>, the default, follows <code>keyword_case</code>. <code>preserve</code> keeps the spelling you wrote. <code>capitalize</code> writes <code>Varchar(10)</code>, <code>Timestamp With Time Zone</code>. A type you defined is a name and keeps its case under every value. (<code>upper</code> would read the same as <code>keyword</code> here, so it is not shown.)</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select Coalesce(sum(total), 0)::Numeric(12, 2) as paid, my_Rounding(total) as r from ledger where created &gt; Current_Date - 7;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;keyword&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT COALESCE(SUM(total), 0)::NUMERIC(12, 2) AS paid
+     , my_Rounding(total)                      AS r
+FROM ledger
+WHERE created &gt; CURRENT_DATE - 7;</code></pre></figure>
+<figure><figcaption><code>&#x27;lower&#x27;</code></figcaption><pre class="sql"><code>SELECT COALESCE(SUM(total), 0)::numeric(12, 2) AS paid
+     , my_Rounding(total)                      AS r
+FROM ledger
+WHERE created &gt; CURRENT_DATE - 7;</code></pre></figure>
+<figure><figcaption><code>&#x27;preserve&#x27;</code></figcaption><pre class="sql"><code>SELECT COALESCE(SUM(total), 0)::Numeric(12, 2) AS paid
+     , my_Rounding(total)                      AS r
+FROM ledger
+WHERE created &gt; CURRENT_DATE - 7;</code></pre></figure>
+</div></section>
+<section class="setting" id="identifier_case">
+<h3><code>identifier_case</code>
+<a class="anchor" href="#identifier_case" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether unquoted names are folded to the dialect's case.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;preserve&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p>Unquoted names only, and only where the dialect folds them: <code>lower</code> for Postgres and Redshift, <code>upper</code> for Snowflake. The setting must be the dialect's own fold or <code>preserve</code>, so the output always spells a name the way the database keeps it. A quoted name, a string, a comment, a <code>$$</code> body, a keyword, a function or type name and a name with a template in it are never touched. T-SQL and Databricks do not fold (whether two spellings are one name depends on a collation or a session setting a formatter cannot see), so there it is refused with an error.</p>
+</div>
+<div class="note"><p>Rendered below for Postgres. Snowflake takes <code>upper</code>.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select Cust.ID, Cust.&quot;Mixed Case&quot; as Total from Customers Cust where Cust.Segment = &#x27;Enterprise&#x27;;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;preserve&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT Cust.ID
+     , Cust.&quot;Mixed Case&quot; AS Total
+FROM Customers Cust
+WHERE Cust.Segment = &#x27;Enterprise&#x27;;</code></pre></figure>
+<figure><figcaption><code>&#x27;lower&#x27;</code></figcaption><pre class="sql"><code>SELECT cust.id
+     , cust.&quot;Mixed Case&quot; AS total
+FROM customers cust
+WHERE cust.segment = &#x27;Enterprise&#x27;;</code></pre></figure>
+</div></section>
+<section class="setting" id="literal_case">
+<h3><code>literal_case</code>
+<a class="anchor" href="#literal_case" aria-label="Link to this setting">#</a></h3>
+<p class="summary">The case of TRUE, FALSE and NULL: follow keyword_case, or set it.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;follow&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p>The case of <code>TRUE</code>, <code>FALSE</code> and <code>NULL</code>, apart from the keywords around them. <code>follow</code>, the default, follows <code>keyword_case</code>; <code>preserve</code> keeps each as written. The <code>NULL</code> of a column constraint is a keyword, not a literal. The generated <code>.sqlfluff</code> sets CP04 to agree.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select id, Null as note from users where active = TRUE and deleted_at is null;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;follow&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT id
+     , NULL AS note
+FROM users
+WHERE active      = TRUE
+  AND deleted_at IS NULL;</code></pre></figure>
+<figure><figcaption><code>&#x27;lower&#x27;</code></figcaption><pre class="sql"><code>SELECT id
+     , null AS note
+FROM users
+WHERE active      = true
+  AND deleted_at IS null;</code></pre></figure>
+<figure><figcaption><code>&#x27;preserve&#x27;</code></figcaption><pre class="sql"><code>SELECT id
+     , Null AS note
+FROM users
+WHERE active      = TRUE
+  AND deleted_at IS null;</code></pre></figure>
+</div></section>
+<section class="setting" id="extra_keywords">
+<h3><code>extra_keywords</code>
+<a class="anchor" href="#extra_keywords" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Words of your own to case as keywords.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>tuple[str, ...]</code></dd></div>
+  <div><dt>Default</dt><dd><code>()</code></dd></div>
+</dl>
+<div class="detail"><p>A list of bare words, cased where one stands as a bare value word, never where it is a name.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>create table t (lzo int, a int encode lzo);</code></pre>
+<div class="panels">
+<figure><figcaption><code>()</code> · default</figcaption><pre class="sql"><code>CREATE TABLE t (
+    lzo INT
+  , a   INT ENCODE lzo
+);</code></pre></figure>
+<figure><figcaption><code>(&#x27;lzo&#x27;,)</code></figcaption><pre class="sql"><code>CREATE TABLE t (
+    lzo INT
+  , a   INT ENCODE LZO
+);</code></pre></figure>
+</div></section>
+<section class="setting" id="extra_functions">
+<h3><code>extra_functions</code>
+<a class="anchor" href="#extra_functions" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Functions of your own to case as built-in ones are.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>tuple[str, ...]</code></dd></div>
+  <div><dt>Default</dt><dd><code>()</code></dd></div>
+</dl>
+<div class="detail"><p>A list of bare words, cased where one stands as a call name, never where it is a name.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select my_rounding(amount) as total, my_rounding from t;</code></pre>
+<div class="panels">
+<figure><figcaption><code>()</code> · default</figcaption><pre class="sql"><code>SELECT my_rounding(amount) AS total
+     , my_rounding
+FROM t;</code></pre></figure>
+<figure><figcaption><code>(&#x27;my_rounding&#x27;,)</code></figcaption><pre class="sql"><code>SELECT MY_ROUNDING(amount) AS total
+     , my_rounding
+FROM t;</code></pre></figure>
+</div></section>
+<section class="setting" id="line_ending">
+<h3><code>line_ending</code>
+<a class="anchor" href="#line_ending" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Which line break is written: the file's own, LF or CRLF.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;auto&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>auto</code> keeps the file's own line breaks; <code>lf</code> and <code>crlf</code> set them. A literal or a comment keeps the breaks it was written with. <code>--line-ending</code> on the command line wins over the file.</p>
+</div>
+<div class="note"><p>The input is already laid out and has <code>\r\n</code> breaks on all but its last line; each <code>\r\n</code> is shown as written. <code>auto</code> leaves a line it did not change with the break it had.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>SELECT a\r\n
+     , b\r\n
+FROM t\r\n
+WHERE x = 1;
+</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;auto&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT a\r\n
+     , b\r\n
+FROM t\r\n
+WHERE x = 1;
+</code></pre></figure>
+<figure><figcaption><code>&#x27;lf&#x27;</code></figcaption><pre class="sql"><code>SELECT a
+     , b
+FROM t
+WHERE x = 1;
+</code></pre></figure>
+<figure><figcaption><code>&#x27;crlf&#x27;</code></figcaption><pre class="sql"><code>SELECT a\r\n
+     , b\r\n
+FROM t\r\n
+WHERE x = 1;\r\n
+</code></pre></figure>
 </div></section>
 <section class="setting" id="align">
 <h3><code>align</code>
@@ -277,7 +502,7 @@ WHERE ord.total &gt; 0
 </dl>
 <div class="detail"><p>A set of names. <code>aliases</code> is shorthand for <code>column_aliases</code> plus <code>table_aliases</code>. Anything not listed simply takes one space, so you can keep the join-condition column and drop the rest.</p>
 </div>
-<div class="note"><p>Available: <code>aliases</code>, <code>case_results</code>, <code>column_aliases</code>, <code>column_constraints</code>, <code>column_types</code>, <code>join_conditions</code>, <code>operators</code>, <code>table_aliases</code>, <code>table_names</code></p>
+<div class="note"><p>Available: <code>aliases</code>, <code>case_results</code>, <code>column_aliases</code>, <code>column_constraints</code>, <code>column_types</code>, <code>join_conditions</code>, <code>operators</code>, <code>table_aliases</code>, <code>table_names</code>, <code>trailing_comments</code>, <code>values</code>. Not in the default set: <code>table_names</code>, <code>trailing_comments</code> (one column for the <code>--</code> notes of consecutive rows) and <code>values</code> (the cells of <code>VALUES</code> rows). To add one, list the default set and it.</p>
 </div>
 <p class="sample-label">Given this input:</p><pre class="sql"><code>select cust.id, cust.email, ord.total from customers cust inner join orders ord on ord.customer_id = cust.id where ord.total &gt; 0 and cust.segment = &#x27;enterprise&#x27;;</code></pre>
 <div class="panels">
@@ -303,6 +528,60 @@ INNER JOIN orders ord ON ord.customer_id = cust.id
 WHERE ord.total &gt; 0
   AND cust.segment = &#x27;enterprise&#x27;;</code></pre></figure>
 </div></section>
+<section class="setting" id="align_max_gap">
+<h3><code>align_max_gap</code>
+<a class="anchor" href="#align_max_gap" aria-label="Link to this setting">#</a></h3>
+<p class="summary">The most spaces a column may pad a row; a wider outlier sits out.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>int or unset</code></dd></div>
+  <div><dt>Default</dt><dd><code>None</code></dd></div>
+</dl>
+<div class="detail"><p>Unset, every row of a column is padded out to the widest one. An integer N takes the column from the largest set of rows whose positions are within N columns of each other (ties: fewer pad spaces in all, then the leftmost), at the widest position in it: no row is padded more than N spaces, and a row outside the set, wider or narrower, is an outlier that does not set the column and is written one space after what comes before it. A continuation row that starts in the column (the <code>AND</code> under an <code>ON</code>) is padded to the column of the row it continues. <code>0</code> pads nothing. Needs <code>align</code>.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select a as x, bb as y, cccccccccccccccccccccccccccc as z, d as w, ee as v from t;</code></pre>
+<div class="panels">
+<figure><figcaption><code>None</code> · default</figcaption><pre class="sql"><code>SELECT a                            AS x
+     , bb                           AS y
+     , cccccccccccccccccccccccccccc AS z
+     , d                            AS w
+     , ee                           AS v
+FROM t;</code></pre></figure>
+<figure><figcaption><code>3</code></figcaption><pre class="sql"><code>SELECT a  AS x
+     , bb AS y
+     , cccccccccccccccccccccccccccc AS z
+     , d  AS w
+     , ee AS v
+FROM t;</code></pre></figure>
+</div></section>
+<section class="setting" id="align_within_width">
+<h3><code>align_within_width</code>
+<a class="anchor" href="#align_within_width" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a column is padded only where every row stays in the width.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>bool</code></dd></div>
+  <div><dt>Default</dt><dd><code>True</code></dd></div>
+</dl>
+<div class="detail"><p><code>true</code> is the 1.8 rule: a scope that padding would push past <code>width</code> is not padded at all. <code>false</code> pads every row to the widest one whatever the width, as 1.7 did. Needs <code>align</code>. <code>--no-align</code> stays a separate setting: it turns alignment off everywhere.</p>
+</div>
+<div class="note"><p>Rendered below at <code>width = 44</code>.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select c.id as k, c.created_at as created, o.total_amount_paid_in_full as paid_amount from customers c join orders o on o.customer_id = c.id where c.active = true and o.status = &#x27;paid&#x27;;</code></pre>
+<div class="panels">
+<figure><figcaption><code>True</code> · default</figcaption><pre class="sql"><code>SELECT c.id AS k
+     , c.created_at AS created
+     , o.total_amount_paid_in_full AS paid_amount
+FROM customers c
+JOIN orders    o ON o.customer_id = c.id
+WHERE c.active = TRUE
+  AND o.status = &#x27;paid&#x27;;</code></pre></figure>
+<figure><figcaption><code>False</code></figcaption><pre class="sql"><code>SELECT c.id                        AS k
+     , c.created_at                AS created
+     , o.total_amount_paid_in_full AS paid_amount
+FROM customers c
+JOIN orders    o ON o.customer_id = c.id
+WHERE c.active = TRUE
+  AND o.status = &#x27;paid&#x27;;</code></pre></figure>
+</div></section>
 <section class="setting" id="comma_position">
 <h3><code>comma_position</code>
 <a class="anchor" href="#comma_position" aria-label="Link to this setting">#</a></h3>
@@ -323,6 +602,29 @@ WHERE active;</code></pre></figure>
 <figure><figcaption><code>&#x27;trailing&#x27;</code></figcaption><pre class="sql"><code>SELECT customer_id,
        email,
        signup_date
+FROM customers
+WHERE active;</code></pre></figure>
+</div></section>
+<section class="setting" id="leading_comma_space">
+<h3><code>leading_comma_space</code>
+<a class="anchor" href="#leading_comma_space" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a leading comma is followed by a space.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>bool</code></dd></div>
+  <div><dt>Default</dt><dd><code>True</code></dd></div>
+</dl>
+<div class="detail"><p><code>true</code> writes a leading comma, a space, then the item (<code>, b</code>). <code>false</code> writes the comma against its item (<code>,b</code>): the item stays in its column and the comma moves one column right, so every item still lines up with the first. It applies to every list a leading comma heads, and does nothing under <code>comma_position = &quot;trailing&quot;</code>.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select customer_id, email, signup_date from customers where active;</code></pre>
+<div class="panels">
+<figure><figcaption><code>True</code> · default</figcaption><pre class="sql"><code>SELECT customer_id
+     , email
+     , signup_date
+FROM customers
+WHERE active;</code></pre></figure>
+<figure><figcaption><code>False</code></figcaption><pre class="sql"><code>SELECT customer_id
+      ,email
+      ,signup_date
 FROM customers
 WHERE active;</code></pre></figure>
 </div></section>
@@ -352,6 +654,31 @@ FROM customers    cust
 INNER JOIN orders ord ON ord.customer_id = cust.id
 WHERE ord.total    &gt; 0 AND
       cust.segment = &#x27;enterprise&#x27;;</code></pre></figure>
+</div></section>
+<section class="setting" id="operator_position">
+<h3><code>operator_position</code>
+<a class="anchor" href="#operator_position" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether <code>||</code> and arithmetic operators lead or trail their line.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;leading&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p>Where <code>||</code>, <code>+</code> and <code>-</code> sit when a chain of them spans lines (<code>*</code>, <code>/</code> and <code>%</code> too, where a select item is a chain of them). <code>leading</code> starts the next row with the operator; <code>trailing</code> ends the row with it.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select cust.first_name_as_registered || &#x27; &#x27; || cust.middle_name_as_registered || &#x27; &#x27; || cust.last_name_as_registered as full_name from customers cust;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;leading&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT cust.first_name_as_registered
+    || &#x27; &#x27;
+    || cust.middle_name_as_registered
+    || &#x27; &#x27;
+    || cust.last_name_as_registered AS full_name
+FROM customers cust;</code></pre></figure>
+<figure><figcaption><code>&#x27;trailing&#x27;</code></figcaption><pre class="sql"><code>SELECT cust.first_name_as_registered ||
+       &#x27; &#x27; ||
+       cust.middle_name_as_registered ||
+       &#x27; &#x27; ||
+       cust.last_name_as_registered AS full_name
+FROM customers cust;</code></pre></figure>
 </div></section>
 <section class="setting" id="on_placement">
 <h3><code>on_placement</code>
@@ -432,6 +759,285 @@ WHERE active;</code></pre></figure>
 FROM customers
 WHERE active;</code></pre></figure>
 </div></section>
+<section class="setting" id="indent_width">
+<h3><code>indent_width</code>
+<a class="anchor" href="#indent_width" aria-label="Link to this setting">#</a></h3>
+<p class="summary">How many columns one step of indentation is.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>int</code></dd></div>
+  <div><dt>Default</dt><dd><code>2</code></dd></div>
+</dl>
+<div class="detail"><p>One step is how far a nested construct sits in from the one that holds it: a CTE or subquery body, a stacked list, an own-line <code>ON</code>, a wrapped continuation. A column that hangs from a word (the list under <code>SELECT </code>, a leading comma, <code>AND</code> under <code>WHERE</code>) is alignment and does not move. <code>select_indent</code> and <code>river_gutter</code> keep their own meaning, and an explicit <code>body_indent</code> wins in a body.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>with recent as (select id, total from orders where total &gt; 0) select * from recent;
+create table t (id int not null, name text);</code></pre>
+<div class="panels">
+<figure><figcaption><code>2</code> · default</figcaption><pre class="sql"><code>WITH recent AS (
+  SELECT id
+       , total
+  FROM orders
+  WHERE total &gt; 0
+)
+
+SELECT *
+FROM recent;
+
+CREATE TABLE t (
+    id   INT NOT NULL
+  , name TEXT
+);</code></pre></figure>
+<figure><figcaption><code>4</code></figcaption><pre class="sql"><code>WITH recent AS (
+    SELECT id
+         , total
+    FROM orders
+    WHERE total &gt; 0
+)
+
+SELECT *
+FROM recent;
+
+CREATE TABLE t (
+      id   INT NOT NULL
+    , name TEXT
+);</code></pre></figure>
+</div></section>
+<section class="setting" id="indent_style">
+<h3><code>indent_style</code>
+<a class="anchor" href="#indent_style" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether indentation is written with spaces or tabs.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;spaces&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>tabs</code> writes each whole step that leads a line as one tab and counts it as <code>indent_width</code> columns for <code>width</code> and for alignment. Alignment padding, and any hang after the indent, stay spaces. Read with each tab as <code>indent_width</code> spaces, the output is the <code>spaces</code> output.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>with recent as (select id, total from orders where total &gt; 0) select * from recent;
+create table t (id int not null, name text);</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;spaces&#x27;</code> · default</figcaption><pre class="sql"><code>WITH recent AS (
+  SELECT id
+       , total
+  FROM orders
+  WHERE total &gt; 0
+)
+
+SELECT *
+FROM recent;
+
+CREATE TABLE t (
+    id   INT NOT NULL
+  , name TEXT
+);</code></pre></figure>
+<figure><figcaption><code>&#x27;tabs&#x27;</code></figcaption><pre class="sql"><code>WITH recent AS (
+	SELECT id
+	     , total
+	FROM orders
+	WHERE total &gt; 0
+)
+
+SELECT *
+FROM recent;
+
+CREATE TABLE t (
+	  id   INT NOT NULL
+	, name TEXT
+);</code></pre></figure>
+</div></section>
+<section class="setting" id="explain_placement">
+<h3><code>explain_placement</code>
+<a class="anchor" href="#explain_placement" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether the query after <code>EXPLAIN</code> starts on its own row.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;own_line&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>own_line</code> starts the query on the row below <code>EXPLAIN</code> and its options, at column 0. <code>inline</code> starts it on that row and indents the rest of the query to match, laid out in the width that is left. Options written over several rows keep their own row. T-SQL has no <code>EXPLAIN</code> form here.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>explain analyze select a, b from t where x = 1;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;own_line&#x27;</code> · default</figcaption><pre class="sql"><code>EXPLAIN ANALYZE
+SELECT a
+     , b
+FROM t
+WHERE x = 1;</code></pre></figure>
+<figure><figcaption><code>&#x27;inline&#x27;</code></figcaption><pre class="sql"><code>EXPLAIN ANALYZE SELECT a
+                     , b
+                FROM t
+                WHERE x = 1;</code></pre></figure>
+</div></section>
+<section class="setting" id="body_query_placement">
+<h3><code>body_query_placement</code>
+<a class="anchor" href="#body_query_placement" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a <code>$$</code> body's <code>FOR ... IN</code> or <code>RETURN QUERY</code> query starts on its own row.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;stepped&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>stepped</code> starts the query of a <code>$$</code> body's <code>FOR ... IN</code> or <code>RETURN QUERY</code> a step under those words. <code>inline</code> starts it on their row and indents the rest of the query to match, where it has more than one row and every row then fits the width. <code>SELECT ... INTO</code> starts on its own row either way.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>create function f() returns table (a int, b int) language plpgsql as $$ begin return query select a, b from t where x = 1; end; $$;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;stepped&#x27;</code> · default</figcaption><pre class="sql"><code>CREATE FUNCTION f()
+RETURNS TABLE (a INT, b INT)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RETURN QUERY
+    SELECT a
+         , b
+    FROM t
+    WHERE x = 1;
+END;
+$$;</code></pre></figure>
+<figure><figcaption><code>&#x27;inline&#x27;</code></figcaption><pre class="sql"><code>CREATE FUNCTION f()
+RETURNS TABLE (a INT, b INT)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RETURN QUERY SELECT a
+                    , b
+               FROM t
+               WHERE x = 1;
+END;
+$$;</code></pre></figure>
+</div></section>
+<section class="setting" id="blank_after_with">
+<h3><code>blank_after_with</code>
+<a class="anchor" href="#blank_after_with" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a blank line follows the last CTE before its query.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;keep&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>keep</code> is the house rule: one blank line wherever a <code>WITH</code> precedes its query (top level or a subquery; <code>SELECT</code>, <code>UPDATE</code>, <code>DELETE</code>), none in <code>CREATE ... AS</code>, <code>INSERT INTO t WITH ... SELECT</code> and <code>WITH ... INSERT</code>. <code>drop</code> writes none anywhere, and <code>add</code> writes one in all of them. The blank lines between two CTEs are not affected. A comment between the last CTE and its query is kept.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>with a as (select 1 x), b as (select 2 y) select a.x from a join b on a.x = b.y;
+create table t2 as with a as (select 1 x) select x from a;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;keep&#x27;</code> · default</figcaption><pre class="sql"><code>WITH a AS (
+  SELECT 1 x
+)
+
+, b AS (
+  SELECT 2 y
+)
+
+SELECT a.x
+FROM a
+JOIN b ON a.x = b.y;
+
+CREATE TABLE t2 AS
+WITH a AS (
+  SELECT 1 x
+)
+SELECT x
+FROM a;</code></pre></figure>
+<figure><figcaption><code>&#x27;drop&#x27;</code></figcaption><pre class="sql"><code>WITH a AS (
+  SELECT 1 x
+)
+
+, b AS (
+  SELECT 2 y
+)
+SELECT a.x
+FROM a
+JOIN b ON a.x = b.y;
+
+CREATE TABLE t2 AS
+WITH a AS (
+  SELECT 1 x
+)
+SELECT x
+FROM a;</code></pre></figure>
+<figure><figcaption><code>&#x27;add&#x27;</code></figcaption><pre class="sql"><code>WITH a AS (
+  SELECT 1 x
+)
+
+, b AS (
+  SELECT 2 y
+)
+
+SELECT a.x
+FROM a
+JOIN b ON a.x = b.y;
+
+CREATE TABLE t2 AS
+WITH a AS (
+  SELECT 1 x
+)
+
+SELECT x
+FROM a;</code></pre></figure>
+</div></section>
+<section class="setting" id="blank_lines_between_clauses">
+<h3><code>blank_lines_between_clauses</code>
+<a class="anchor" href="#blank_lines_between_clauses" aria-label="Link to this setting">#</a></h3>
+<p class="summary">How many blank lines separate the clauses of a query.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>int</code></dd></div>
+  <div><dt>Default</dt><dd><code>0</code></dd></div>
+</dl>
+<div class="detail"><p>0 writes none. N puts N blank rows above each of <code>FROM</code>, <code>WHERE</code>, <code>GROUP BY</code>, <code>HAVING</code>, <code>WINDOW</code>, <code>QUALIFY</code>, <code>ORDER BY</code>, <code>LIMIT</code>, <code>OFFSET</code>, <code>FETCH</code>, <code>SET</code>, <code>VALUES</code> and <code>RETURNING</code>, above the comments that lead into it, of the statement itself: a clause inside parentheses (a window's <code>ORDER BY</code>, a subquery, a CTE body) or under a <code>MERGE</code> branch gets none. <code>JOIN</code> belongs to its <code>FROM</code> and gets none, and the <code>UNION</code> rows keep the one blank row the house layout already writes. It is a layout setting: a blank row is never a word. It cannot be more than <code>max_blank_lines</code>.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select a, b from t join u on t.id = u.id where a &gt; 1 group by a, b order by a;
+select 1;</code></pre>
+<div class="panels">
+<figure><figcaption><code>0</code> · default</figcaption><pre class="sql"><code>SELECT a
+     , b
+FROM t
+JOIN u ON t.id = u.id
+WHERE a &gt; 1
+GROUP BY a
+       , b
+ORDER BY a;
+SELECT 1;</code></pre></figure>
+<figure><figcaption><code>1</code></figcaption><pre class="sql"><code>SELECT a
+     , b
+
+FROM t
+JOIN u ON t.id = u.id
+
+WHERE a &gt; 1
+
+GROUP BY a
+       , b
+
+ORDER BY a;
+SELECT 1;</code></pre></figure>
+</div></section>
+<section class="setting" id="semicolon_placement">
+<h3><code>semicolon_placement</code>
+<a class="anchor" href="#semicolon_placement" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a multi-line statement's <code>;</code> ends its last row or has its own.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;inline&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>own_line</code> writes the <code>;</code> of a statement that spans several rows on a row of its own, in the statement's column, and a <code>$$</code> routine's after its closing <code>$$</code> (sqlfluff CV06 with <code>multiline_newline = True</code>; the generated <code>.sqlfluff</code> sets it). A one-row statement keeps its <code>;</code> where it is, as does a statement whose last row ends in a comment kept beside the <code>;</code>.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select a, b from t join u on t.id = u.id where a &gt; 1 group by a, b order by a;
+select 1;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;inline&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT a
+     , b
+FROM t
+JOIN u ON t.id = u.id
+WHERE a &gt; 1
+GROUP BY a
+       , b
+ORDER BY a;
+SELECT 1;</code></pre></figure>
+<figure><figcaption><code>&#x27;own_line&#x27;</code></figcaption><pre class="sql"><code>SELECT a
+     , b
+FROM t
+JOIN u ON t.id = u.id
+WHERE a &gt; 1
+GROUP BY a
+       , b
+ORDER BY a
+;
+SELECT 1;</code></pre></figure>
+</div></section>
 <section class="setting" id="clause_keyword_align">
 <h3><code>clause_keyword_align</code>
 <a class="anchor" href="#clause_keyword_align" aria-label="Link to this setting">#</a></h3>
@@ -487,71 +1093,6 @@ WHERE ord.total    &gt; 0
            INNER JOIN orders ord ON ord.customer_id = cust.id
      WHERE ord.total    &gt; 0
        AND cust.segment = &#x27;enterprise&#x27;;</code></pre></figure>
-</div></section>
-<section class="setting" id="table_alias_style">
-<h3><code>table_alias_style</code>
-<a class="anchor" href="#table_alias_style" aria-label="Link to this setting">#</a></h3>
-<p class="summary">Whether a table alias is written bare or with <code>AS</code>.</p>
-<dl class="meta">
-  <div><dt>Type</dt><dd><code>str</code></dd></div>
-  <div><dt>Default</dt><dd><code>&#x27;bare&#x27;</code></dd></div>
-</dl>
-<div class="detail"><p><code>FROM orders ord</code> and <code>FROM orders AS ord</code> parse identically, so which one comes out is sqlalign's decision rather than yours — which is exactly why it is a setting.</p>
-</div>
-<p class="sample-label">Given this input:</p><pre class="sql"><code>select cust.id as customer, sum(ord.total) as lifetime_value from customers cust join orders ord on ord.customer_id = cust.id group by cust.id;</code></pre>
-<div class="panels">
-<figure><figcaption><code>&#x27;bare&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT cust.id        AS customer
-     , SUM(ord.total) AS lifetime_value
-FROM customers cust
-JOIN orders    ord ON ord.customer_id = cust.id
-GROUP BY cust.id;</code></pre></figure>
-<figure><figcaption><code>&#x27;as&#x27;</code></figcaption><pre class="sql"><code>SELECT cust.id        AS customer
-     , SUM(ord.total) AS lifetime_value
-FROM customers AS cust
-JOIN orders    AS ord ON ord.customer_id = cust.id
-GROUP BY cust.id;</code></pre></figure>
-</div></section>
-<section class="setting" id="neq_style">
-<h3><code>neq_style</code>
-<a class="anchor" href="#neq_style" aria-label="Link to this setting">#</a></h3>
-<p class="summary">How the not-equal operator is spelled: always one way, or as written.</p>
-<dl class="meta">
-  <div><dt>Type</dt><dd><code>str</code></dd></div>
-  <div><dt>Default</dt><dd><code>&#x27;!=&#x27;</code></dd></div>
-</dl>
-<div class="detail"><p><code>&lt;&gt;</code> and <code>!=</code> parse to the same node, so the distinction is lost before layout ever runs and one of them has to be chosen. Set it to whatever your linter expects, or to <code>preserve</code> to read each comparison's own spelling back from its source, so a statement that writes both keeps each.</p>
-</div>
-<p class="sample-label">Given this input:</p><pre class="sql"><code>select a from t where status != &#x27;draft&#x27; and total &lt;&gt; 0;</code></pre>
-<div class="panels">
-<figure><figcaption><code>&#x27;!=&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT a
-FROM t
-WHERE status != &#x27;draft&#x27;
-  AND total  != 0;</code></pre></figure>
-<figure><figcaption><code>&#x27;&lt;&gt;&#x27;</code></figcaption><pre class="sql"><code>SELECT a
-FROM t
-WHERE status &lt;&gt; &#x27;draft&#x27;
-  AND total  &lt;&gt; 0;</code></pre></figure>
-</div></section>
-<section class="setting" id="decimal_style">
-<h3><code>decimal_style</code>
-<a class="anchor" href="#decimal_style" aria-label="Link to this setting">#</a></h3>
-<p class="summary">How the fixed-point type is spelled: as written, or always one way.</p>
-<dl class="meta">
-  <div><dt>Type</dt><dd><code>str</code></dd></div>
-  <div><dt>Default</dt><dd><code>&#x27;NUMERIC&#x27;</code></dd></div>
-</dl>
-<div class="detail"><p><code>DECIMAL</code> and <code>NUMERIC</code> are synonyms that parse to one node — the same forced choice as <code>neq_style</code>.</p>
-</div>
-<p class="sample-label">Given this input:</p><pre class="sql"><code>create table t (amount decimal(10, 2), rate numeric(5, 4));</code></pre>
-<div class="panels">
-<figure><figcaption><code>&#x27;NUMERIC&#x27;</code> · default</figcaption><pre class="sql"><code>CREATE TABLE t (
-    amount NUMERIC(10, 2)
-  , rate   NUMERIC(5, 4)
-);</code></pre></figure>
-<figure><figcaption><code>&#x27;DECIMAL&#x27;</code></figcaption><pre class="sql"><code>CREATE TABLE t (
-    amount DECIMAL(10, 2)
-  , rate   DECIMAL(5, 4)
-);</code></pre></figure>
 </div></section>
 <section class="setting" id="width">
 <h3><code>width</code>
@@ -610,43 +1151,590 @@ UPDATE u
 SET b = 2
 WHERE c = 3;</code></pre></figure>
 </div></section>
+<section class="setting" id="max_blank_lines">
+<h3><code>max_blank_lines</code>
+<a class="anchor" href="#max_blank_lines" aria-label="Link to this setting">#</a></h3>
+<p class="summary">The most blank lines in a row: a longer run is cut to this.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>int or unset</code></dd></div>
+  <div><dt>Default</dt><dd><code>None</code></dd></div>
+</dl>
+<div class="detail"><p>Unset, a run of blank lines keeps the length it was written with. A number cuts every longer run, between statements and inside a body, to that many, and drops the blank lines a file begins with (sqlfluff's LT13 and LT15). A string, a block comment and a statement kept as written are not touched, and the file's last blank lines belong to <code>final_newline</code>. Inside a <code>$$</code> body the count is <code>body_blank_lines</code>, which this setting bounds.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select 1;
+
+
+
+
+select 2;
+
+
+select 3;
+</code></pre>
+<div class="panels">
+<figure><figcaption><code>None</code> · default</figcaption><pre class="sql"><code>SELECT 1;
+
+
+
+
+SELECT 2;
+
+
+SELECT 3;
+</code></pre></figure>
+<figure><figcaption><code>1</code></figcaption><pre class="sql"><code>SELECT 1;
+
+SELECT 2;
+
+SELECT 3;
+</code></pre></figure>
+<figure><figcaption><code>0</code></figcaption><pre class="sql"><code>SELECT 1;
+SELECT 2;
+SELECT 3;
+</code></pre></figure>
+</div></section>
+<section class="setting" id="strip_trailing_whitespace">
+<h3><code>strip_trailing_whitespace</code>
+<a class="anchor" href="#strip_trailing_whitespace" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether whitespace at the end of a line is removed.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>bool</code></dd></div>
+  <div><dt>Default</dt><dd><code>True</code></dd></div>
+</dl>
+<div class="detail"><p>Removes the blanks after a <code>;</code>, on a line that holds nothing else, and after a comment (sqlfluff's LT01). Never inside a string, a quoted name, a <code>$$</code> body or the lines of a block comment, and never inside a statement left as written (declined, <code>-- sqlalign: skip</code>, an <code>off</code> region): the blanks before it and after its <code>;</code> still go. Off leaves all of it as written.</p>
+</div>
+<div class="note"><p>A <code>·</code> marks a blank at the end of a line, since a page cannot show one.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select a from t;···
+
+···
+select b from u; -- note···
+/* kept···
+   as written */···
+</code></pre>
+<div class="panels">
+<figure><figcaption><code>True</code> · default</figcaption><pre class="sql"><code>SELECT a
+FROM t;
+
+SELECT b
+FROM u; -- note
+/* kept···
+   as written */
+</code></pre></figure>
+<figure><figcaption><code>False</code></figcaption><pre class="sql"><code>SELECT a
+FROM t;···
+
+SELECT b
+FROM u; -- note···
+/* kept···
+   as written */···
+</code></pre></figure>
+</div></section>
+<section class="setting" id="final_newline">
+<h3><code>final_newline</code>
+<a class="anchor" href="#final_newline" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether the file is made to end with exactly one line break.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;keep&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>keep</code> leaves the end of the file as written: a file without a final line break stays without, a file that ends in four keeps four. <code>ensure</code> ends it with exactly one (sqlfluff's LT12): a missing one is added and a run of blank lines at the end is cut. An empty file stays empty.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select a from t;
+
+
+</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;keep&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT a
+FROM t;
+
+
+</code></pre></figure>
+<figure><figcaption><code>&#x27;ensure&#x27;</code></figcaption><pre class="sql"><code>SELECT a
+FROM t;
+</code></pre></figure>
+</div></section>
+<section class="setting" id="keep_blank_lines_in_statement">
+<h3><code>keep_blank_lines_in_statement</code>
+<a class="anchor" href="#keep_blank_lines_in_statement" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a blank line inside one statement is kept.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>bool</code></dd></div>
+  <div><dt>Default</dt><dd><code>False</code></dd></div>
+</dl>
+<div class="detail"><p>A blank line written between two tokens of one statement (between select items, joins or predicates) is written again at the row break where its token landed, whichever way the commas and <code>AND</code> / <code>OR</code> are placed, up to <code>max_blank_lines</code>. A gap the layout writes on one row has no row break to hold it, and loses the blank line. Off, they are dropped (sqlfluff's LT15, <code>maximum_empty_lines_inside_statements</code>).</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select a,
+
+ b,
+
+ c
+from t
+
+where x = 1
+
+  and y = 2;</code></pre>
+<div class="panels">
+<figure><figcaption><code>False</code> · default</figcaption><pre class="sql"><code>SELECT a
+     , b
+     , c
+FROM t
+WHERE x = 1
+  AND y = 2;</code></pre></figure>
+<figure><figcaption><code>True</code></figcaption><pre class="sql"><code>SELECT a
+
+     , b
+
+     , c
+FROM t
+
+WHERE x = 1
+
+  AND y = 2;</code></pre></figure>
+</div></section>
+<section class="setting" id="keep_line_breaks">
+<h3><code>keep_line_breaks</code>
+<a class="anchor" href="#keep_line_breaks" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a break you wrote between two items stays.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>bool</code></dd></div>
+  <div><dt>Default</dt><dd><code>False</code></dd></div>
+</dl>
+<div class="detail"><p>On, a break you wrote between two items of a list or clause (around a comma, <code>AND</code> / <code>OR</code> or an operator, a <code>CASE</code> branch) stays even where both fit one row. No break is ever removed and no word changes.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>insert into t (id, kind,
+created_at) select 1, 2, 3;</code></pre>
+<div class="panels">
+<figure><figcaption><code>False</code> · default</figcaption><pre class="sql"><code>INSERT INTO t (id, kind, created_at)
+SELECT 1
+     , 2
+     , 3;</code></pre></figure>
+<figure><figcaption><code>True</code></figcaption><pre class="sql"><code>INSERT INTO t (id, kind
+             , created_at)
+SELECT 1
+     , 2
+     , 3;</code></pre></figure>
+</div></section>
+<section class="setting" id="tsql_body_blank_lines">
+<h3><code>tsql_body_blank_lines</code>
+<a class="anchor" href="#tsql_body_blank_lines" aria-label="Link to this setting">#</a></h3>
+<p class="summary">How many blank lines separate statements in a T-SQL body.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>int or unset</code></dd></div>
+  <div><dt>Default</dt><dd><code>None</code></dd></div>
+</dl>
+<div class="detail"><p>Unset, a T-SQL body keeps its house rule: one blank line beside a multi-line statement, one where the source had one, none between one-liners. A number puts exactly that many between every pair of statements, as <code>body_blank_lines</code> does in a <code>$$</code> body. It is a setting of its own because <code>body_blank_lines</code> defaults to 0, which would pack every T-SQL body that has its blank lines today.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>create procedure p as
+begin
+select 1;
+select 2;
+
+select a, b from t where x = 1;
+end
+</code></pre>
+<div class="panels">
+<figure><figcaption><code>None</code> · default</figcaption><pre class="sql"><code>CREATE PROCEDURE p AS
+BEGIN
+  SELECT 1;
+  SELECT 2;
+
+  SELECT a
+       , b
+  FROM t
+  WHERE x = 1;
+END
+</code></pre></figure>
+<figure><figcaption><code>0</code></figcaption><pre class="sql"><code>CREATE PROCEDURE p AS
+BEGIN
+  SELECT 1;
+  SELECT 2;
+  SELECT a
+       , b
+  FROM t
+  WHERE x = 1;
+END
+</code></pre></figure>
+<figure><figcaption><code>2</code></figcaption><pre class="sql"><code>CREATE PROCEDURE p AS
+BEGIN
+  SELECT 1;
+
+
+  SELECT 2;
+
+
+  SELECT a
+       , b
+  FROM t
+  WHERE x = 1;
+END
+</code></pre></figure>
+</div></section>
+<section class="setting" id="body_tabs">
+<h3><code>body_tabs</code>
+<a class="anchor" href="#body_tabs" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a leading tab in a kept body statement becomes spaces.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;spaces&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>spaces</code> writes a leading tab on a line of a statement the formatter keeps as written in a T-SQL or <code>$$</code> body as spaces (one body indent each), so the body has one kind of indentation. <code>keep</code> leaves the tab, as 1.7 did: the kept statement's own lines keep their tabs, mixed with the laid-out lines. Never touches a tab inside a string or a comment.</p>
+</div>
+<div class="note"><p>A page shows a tab as eight columns.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>create procedure p as
+begin
+	set nocount on;
+	fetch next from c
+		into @a, @b;
+	select a from t;
+end
+</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;spaces&#x27;</code> · default</figcaption><pre class="sql"><code>CREATE PROCEDURE p AS
+BEGIN
+  SET NOCOUNT ON;
+
+  FETCH NEXT FROM c
+    INTO @a, @b;
+
+  SELECT a
+  FROM t;
+END
+</code></pre></figure>
+<figure><figcaption><code>&#x27;keep&#x27;</code></figcaption><pre class="sql"><code>CREATE PROCEDURE p AS
+BEGIN
+  SET NOCOUNT ON;
+
+	fetch next from c
+		into @a, @b;
+
+  SELECT a
+  FROM t;
+END
+</code></pre></figure>
+</div></section>
+<section class="setting" id="other_off_markers">
+<h3><code>other_off_markers</code>
+<a class="anchor" href="#other_off_markers" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether other formatters' off/on markers fence a region left as written.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>bool</code></dd></div>
+  <div><dt>Default</dt><dd><code>False</code></dd></div>
+</dl>
+<div class="detail"><p>Besides <code>-- sqlalign: off</code> and sqlfmt's <code>-- fmt: off</code>, which always fence a region, <code>true</code> reads the markers other tools write: Redgate SQL Prompt's <code>-- SQL Prompt formatting off</code> / <code>on</code>, sql-formatter's <code>/* sql-formatter-disable */</code> / <code>enable</code> and prettier-plugin-sql-cst's <code>/* sql-parser-cst-disable */</code> / <code>enable</code>. Each must be the only thing on its line. The region between them comes back byte for byte, as with the sqlalign marker.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select   a  from t;
+-- SQL Prompt formatting off
+select   b  from t;
+-- SQL Prompt formatting on
+select  c from t;
+</code></pre>
+<div class="panels">
+<figure><figcaption><code>False</code> · default</figcaption><pre class="sql"><code>SELECT a
+FROM t;
+
+-- SQL Prompt formatting off
+SELECT b
+FROM t;
+
+-- SQL Prompt formatting on
+SELECT c
+FROM t;
+</code></pre></figure>
+<figure><figcaption><code>True</code></figcaption><pre class="sql"><code>SELECT a
+FROM t;
+-- SQL Prompt formatting off
+select   b  from t;
+-- SQL Prompt formatting on
+SELECT c
+FROM t;
+</code></pre></figure>
+</div></section>
 <section class="setting" id="body_blank_lines">
 <h3><code>body_blank_lines</code>
 <a class="anchor" href="#body_blank_lines" aria-label="Link to this setting">#</a></h3>
 <p class="summary">How many blank lines separate statements inside a <code>$$</code> body.</p>
 <dl class="meta">
   <div><dt>Type</dt><dd><code>int</code></dd></div>
-  <div><dt>Default</dt><dd><code>1</code></dd></div>
+  <div><dt>Default</dt><dd><code>0</code></dd></div>
 </dl>
-<div class="detail"><p>A procedure body has its own vertical rhythm, separate from the one between top-level statements.</p>
+<div class="detail"><p>A procedure body has its own vertical rhythm, separate from the one between top-level statements. 1 is 1.7's gap, after the <code>AS $$</code> row and between the elements.</p>
 </div>
 <p class="sample-label">Given this input:</p><pre class="sql"><code>create function bump() returns int as $$ begin update t set n = n + 1; return 1; end; $$ language plpgsql;</code></pre>
 <div class="panels">
-<figure><figcaption><code>1</code> · default</figcaption><pre class="sql"><code>CREATE FUNCTION bump()
+<figure><figcaption><code>0</code> · default</figcaption><pre class="sql"><code>CREATE FUNCTION bump()
 RETURNS INT
-LANGUAGE plpgsql
+AS $$
+BEGIN
+  UPDATE t
+  SET n = n + 1;
+  RETURN 1;
+END;
+$$
+LANGUAGE plpgsql;</code></pre></figure>
+<figure><figcaption><code>1</code></figcaption><pre class="sql"><code>CREATE FUNCTION bump()
+RETURNS INT
 AS $$
 
 BEGIN
 
-UPDATE t
-SET n = n + 1;
+  UPDATE t
+  SET n = n + 1;
 
-RETURN 1;
+  RETURN 1;
 
 END;
-$$;</code></pre></figure>
-<figure><figcaption><code>0</code></figcaption><pre class="sql"><code>CREATE FUNCTION bump()
+$$
+LANGUAGE plpgsql;</code></pre></figure>
+</div></section>
+<section class="setting" id="body_indent">
+<h3><code>body_indent</code>
+<a class="anchor" href="#body_indent" aria-label="Link to this setting">#</a></h3>
+<p class="summary">How far a body's statements sit in from its <code>BEGIN</code> and <code>END</code>.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>int or unset</code></dd></div>
+  <div><dt>Default</dt><dd><code>None</code></dd></div>
+</dl>
+<div class="detail"><p>Unset, a body's statements sit one <code>indent_width</code> in from <code>BEGIN</code> and <code>END</code>, in a <code>$$</code> body and a T-SQL body alike. A number sets the step for both, and is also what a leading tab on a line kept as written becomes. 0 is 1.7's flush <code>$$</code> body.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>create function bump() returns int as $$ begin update t set n = n + 1; return 1; end; $$ language plpgsql;</code></pre>
+<div class="panels">
+<figure><figcaption><code>None</code> · default</figcaption><pre class="sql"><code>CREATE FUNCTION bump()
+RETURNS INT
+AS $$
+BEGIN
+  UPDATE t
+  SET n = n + 1;
+  RETURN 1;
+END;
+$$
+LANGUAGE plpgsql;</code></pre></figure>
+<figure><figcaption><code>4</code></figcaption><pre class="sql"><code>CREATE FUNCTION bump()
+RETURNS INT
+AS $$
+BEGIN
+    UPDATE t
+    SET n = n + 1;
+    RETURN 1;
+END;
+$$
+LANGUAGE plpgsql;</code></pre></figure>
+</div></section>
+<section class="setting" id="if_layout">
+<h3><code>if_layout</code>
+<a class="anchor" href="#if_layout" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a one-line <code>IF</code> in a <code>$$</code> body stays on one row.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;fit&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>fit</code> keeps an <code>IF c THEN stmt; END IF;</code> the author wrote on one line as one row when it fits. <code>expanded</code> always lays an <code>IF</code> out on rows. Only a <code>$$</code> body has a one-line <code>IF</code> to expand: a T-SQL <code>IF</code> is always on rows, and the <code>IF &lt;test&gt; DROP &lt;object&gt;</code> guard is left as written.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>create function f(a int) returns int language plpgsql as $$ begin if a &gt; 1 then return 1; end if; return 0; end; $$;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;fit&#x27;</code> · default</figcaption><pre class="sql"><code>CREATE FUNCTION f(a INT)
 RETURNS INT
 LANGUAGE plpgsql
 AS $$
-
 BEGIN
-UPDATE t
-SET n = n + 1;
-RETURN 1;
+  IF a &gt; 1 THEN RETURN 1; END IF;
+  RETURN 0;
 END;
 $$;</code></pre></figure>
+<figure><figcaption><code>&#x27;expanded&#x27;</code></figcaption><pre class="sql"><code>CREATE FUNCTION f(a INT)
+RETURNS INT
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF a &gt; 1 THEN
+    RETURN 1;
+  END IF;
+  RETURN 0;
+END;
+$$;</code></pre></figure>
+</div></section>
+<section class="setting" id="column_list_layout">
+<h3><code>column_list_layout</code>
+<a class="anchor" href="#column_list_layout" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a short bracketed column list stays on one line.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;fit&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>expanded</code> puts each name of a bracketed column list (<code>INSERT INTO t (...)</code>, a view's or a CTE's columns, a key's) on its own row. The select list is one item to a row under either value.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>insert into events (id, kind, created_at) select id, kind, created_at from staged;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;fit&#x27;</code> · default</figcaption><pre class="sql"><code>INSERT INTO events (id, kind, created_at)
+SELECT id
+     , kind
+     , created_at
+FROM staged;</code></pre></figure>
+<figure><figcaption><code>&#x27;expanded&#x27;</code></figcaption><pre class="sql"><code>INSERT INTO events (
+    id
+  , kind
+  , created_at
+)
+SELECT id
+     , kind
+     , created_at
+FROM staged;</code></pre></figure>
+</div></section>
+<section class="setting" id="case_layout">
+<h3><code>case_layout</code>
+<a class="anchor" href="#case_layout" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether a CASE that fits stays on one line.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;fit&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>expanded</code> breaks a one-line <code>CASE</code> before each <code>WHEN</code>, the <code>ELSE</code> and the <code>END</code>.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select coalesce(case when a = 1 then &#x27;one&#x27; else &#x27;many&#x27; end, &#x27;&#x27;) as label from t;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;fit&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT COALESCE(CASE WHEN a = 1 THEN &#x27;one&#x27; ELSE &#x27;many&#x27; END, &#x27;&#x27;) AS label
+FROM t;</code></pre></figure>
+<figure><figcaption><code>&#x27;expanded&#x27;</code></figcaption><pre class="sql"><code>SELECT COALESCE(CASE WHEN a = 1 THEN &#x27;one&#x27;
+                     ELSE &#x27;many&#x27;
+                END, &#x27;&#x27;) AS label
+FROM t;</code></pre></figure>
+</div></section>
+<section class="setting" id="in_list_layout">
+<h3><code>in_list_layout</code>
+<a class="anchor" href="#in_list_layout" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether an IN list that fits stays on one line.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;fit&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>expanded</code> puts each value of a one-line <code>IN</code> list of two or more on its own row.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select id from t where region in (&#x27;north&#x27;, &#x27;south&#x27;, &#x27;west&#x27;);</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;fit&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT id
+FROM t
+WHERE region IN (&#x27;north&#x27;, &#x27;south&#x27;, &#x27;west&#x27;);</code></pre></figure>
+<figure><figcaption><code>&#x27;expanded&#x27;</code></figcaption><pre class="sql"><code>SELECT id
+FROM t
+WHERE region IN (
+          &#x27;north&#x27;
+        , &#x27;south&#x27;
+        , &#x27;west&#x27;
+      );</code></pre></figure>
+</div></section>
+<section class="setting" id="between_layout">
+<h3><code>between_layout</code>
+<a class="anchor" href="#between_layout" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether BETWEEN and its AND share a line.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;fit&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>expanded</code> puts <code>BETWEEN</code>'s <code>AND</code> on a row of its own. A window frame's <code>AND</code> stays.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select id from t where amount between 1 and 10;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;fit&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT id
+FROM t
+WHERE amount BETWEEN 1 AND 10;</code></pre></figure>
+<figure><figcaption><code>&#x27;expanded&#x27;</code></figcaption><pre class="sql"><code>SELECT id
+FROM t
+WHERE amount BETWEEN 1
+                 AND 10;</code></pre></figure>
+</div></section>
+<section class="setting" id="boolean_layout">
+<h3><code>boolean_layout</code>
+<a class="anchor" href="#boolean_layout" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether an AND/OR chain that fits stays on one line.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;fit&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>expanded</code> breaks every <code>AND</code> / <code>OR</code> chain, placing the operator by <code>boolean_operator_position</code>.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select id from t where a = 1 and b = 2 or c = 3;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;fit&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT id
+FROM t
+WHERE a = 1 AND b = 2
+   OR c = 3;</code></pre></figure>
+<figure><figcaption><code>&#x27;expanded&#x27;</code></figcaption><pre class="sql"><code>SELECT id
+FROM t
+WHERE a = 1
+  AND b = 2
+   OR c = 3;</code></pre></figure>
+</div></section>
+<section class="setting" id="then_placement">
+<h3><code>then_placement</code>
+<a class="anchor" href="#then_placement" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether <code>THEN</code> rides the <code>IF</code> condition's line or takes its own.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;inline&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p>Inline keeps <code>THEN</code> on the condition's row and puts the statements one step under it. <code>own_line</code> is 1.7's form: <code>THEN</code> on a row of its own, with a lone statement after it. A condition too wide for <code>THEN</code> to follow it, or one that ends in a line comment, puts <code>THEN</code> on its own row either way.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>create function f(a int) returns int as $$ begin if a &gt; 0 and a &lt; 10 then return a + 1; else return 0; end if; end; $$ language plpgsql;</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;inline&#x27;</code> · default</figcaption><pre class="sql"><code>CREATE FUNCTION f(a INT)
+RETURNS INT
+AS $$
+BEGIN
+  IF a &gt; 0 AND a &lt; 10 THEN
+    RETURN a + 1;
+  ELSE
+    RETURN 0;
+  END IF;
+END;
+$$
+LANGUAGE plpgsql;</code></pre></figure>
+<figure><figcaption><code>&#x27;own_line&#x27;</code></figcaption><pre class="sql"><code>CREATE FUNCTION f(a INT)
+RETURNS INT
+AS $$
+BEGIN
+  IF a &gt; 0 AND a &lt; 10
+    THEN RETURN a + 1;
+    ELSE RETURN 0;
+  END IF;
+END;
+$$
+LANGUAGE plpgsql;</code></pre></figure>
+</div></section>
+<section class="setting" id="layout_style">
+<h3><code>layout_style</code>
+<a class="anchor" href="#layout_style" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether continuations hang from their opener or indent in blocks.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>str</code></dd></div>
+  <div><dt>Default</dt><dd><code>&#x27;hanging&#x27;</code></dd></div>
+</dl>
+<div class="detail"><p><code>hanging</code> hangs each continuation from the word that opens it. <code>block</code> puts a clause keyword on its own row with its contents one <code>indent_width</code> below, opens a parenthesis that spans rows (and every subquery) at the end of a row and closes it at that row's indent, and indents the <code>WHEN</code> rows of a <code>CASE</code> that spans rows. A query is not aligned in columns. <code>MERGE</code>, <code>ALTER</code>, <code>GRANT</code>, and a statement with a comment between the words of an expression, keep the hanging layout.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>select id, case when total &gt; 100 then &#x27;big&#x27; else &#x27;small&#x27; end as size from orders where id in (select order_id from refunds);</code></pre>
+<div class="panels">
+<figure><figcaption><code>&#x27;hanging&#x27;</code> · default</figcaption><pre class="sql"><code>SELECT id
+     , CASE WHEN total &gt; 100 THEN &#x27;big&#x27;
+            ELSE &#x27;small&#x27;
+       END AS size
+FROM orders
+WHERE id IN (SELECT order_id
+             FROM refunds);</code></pre></figure>
+<figure><figcaption><code>&#x27;block&#x27;</code></figcaption><pre class="sql"><code>SELECT
+  id
+  , CASE
+    WHEN total &gt; 100 THEN &#x27;big&#x27;
+    ELSE &#x27;small&#x27;
+  END AS size
+FROM
+  orders
+WHERE
+  id IN (
+    SELECT
+      order_id
+    FROM
+      refunds
+  );</code></pre></figure>
 </div></section>
 <section class="setting" id="format_dollar_bodies">
 <h3><code>format_dollar_bodies</code>
@@ -662,19 +1750,40 @@ $$;</code></pre></figure>
 <div class="panels">
 <figure><figcaption><code>True</code> · default</figcaption><pre class="sql"><code>CREATE FUNCTION bump()
 RETURNS INT
-LANGUAGE plpgsql
 AS $$
-
 BEGIN
-
-UPDATE t
-SET n = n + 1;
-
-RETURN 1;
-
+  UPDATE t
+  SET n = n + 1;
+  RETURN 1;
+END;
+$$
+LANGUAGE plpgsql;</code></pre></figure>
+<figure><figcaption><code>False</code></figcaption><pre class="sql"><code>create function bump() returns int as $$ begin update t set n = n + 1; return 1; end; $$ language plpgsql;</code></pre></figure>
+</div></section>
+<section class="setting" id="format_script_bodies">
+<h3><code>format_script_bodies</code>
+<a class="anchor" href="#format_script_bodies" aria-label="Link to this setting">#</a></h3>
+<p class="summary">Whether scripting bodies (Snowflake, Databricks, <code>DO</code>) are laid out.</p>
+<dl class="meta">
+  <div><dt>Type</dt><dd><code>bool</code></dd></div>
+  <div><dt>Default</dt><dd><code>False</code></dd></div>
+</dl>
+<div class="detail"><p>Snowflake Scripting (<code>CREATE PROCEDURE ... AS $$</code> in <code>LANGUAGE SQL</code> and <code>EXECUTE IMMEDIATE $$</code>), Databricks SQL scripting (a <code>BEGIN ... END</code> compound statement) and Postgres <code>DO $$</code> are passed through by default. On, their bodies are laid out as a <code>$$</code> body is: the statements <code>body_indent</code> in from <code>BEGIN</code> and <code>END</code>, <code>body_blank_lines</code> between the elements. A body the layout does not model stays as written.</p>
+</div>
+<p class="sample-label">Given this input:</p><pre class="sql"><code>execute immediate $$ declare n int default 3; begin if (n &gt; 1) then insert into t values (1); end if; return n; end; $$;</code></pre>
+<div class="panels">
+<figure><figcaption><code>False</code> · default</figcaption><p class="declined">Declined — passed through unchanged.<br><span>EXECUTE</span></p><pre class="sql"><code>execute immediate $$ declare n int default 3; begin if (n &gt; 1) then insert into t values (1); end if; return n; end; $$;</code></pre></figure>
+<figure><figcaption><code>True</code></figcaption><pre class="sql"><code>EXECUTE IMMEDIATE $$
+DECLARE
+  n INT DEFAULT 3;
+BEGIN
+  IF (n &gt; 1) THEN
+    INSERT INTO t
+    VALUES (1);
+  END IF;
+  RETURN n;
 END;
 $$;</code></pre></figure>
-<figure><figcaption><code>False</code></figcaption><pre class="sql"><code>create function bump() returns int as $$ begin update t set n = n + 1; return 1; end; $$ language plpgsql;</code></pre></figure>
 </div></section>
 <section class="setting" id="protect_templating">
 <h3><code>protect_templating</code>
@@ -730,7 +1839,7 @@ WHERE active;</code></pre></figure>
 FROM customers
 WHERE active;</code></pre></figure>
 </div></main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#all-settings">All settings</a><a class="lvl3" href="#keyword_case">keyword_case</a><a class="lvl3" href="#align">align</a><a class="lvl3" href="#align_targets">align_targets</a><a class="lvl3" href="#comma_position">comma_position</a><a class="lvl3" href="#boolean_operator_position">boolean_operator_position</a><a class="lvl3" href="#on_placement">on_placement</a><a class="lvl3" href="#select_placement">select_placement</a><a class="lvl3" href="#select_indent">select_indent</a><a class="lvl3" href="#clause_keyword_align">clause_keyword_align</a><a class="lvl3" href="#river_gutter">river_gutter</a><a class="lvl3" href="#table_alias_style">table_alias_style</a><a class="lvl3" href="#neq_style">neq_style</a><a class="lvl3" href="#decimal_style">decimal_style</a><a class="lvl3" href="#width">width</a><a class="lvl3" href="#blank_lines_between_statements">blank_lines_between_statements</a><a class="lvl3" href="#body_blank_lines">body_blank_lines</a><a class="lvl3" href="#format_dollar_bodies">format_dollar_bodies</a><a class="lvl3" href="#protect_templating">protect_templating</a><a class="lvl2" href="#presets">Presets</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#all-settings">All settings</a><a class="lvl3" href="#keyword_case">keyword_case</a><a class="lvl3" href="#function_case">function_case</a><a class="lvl3" href="#type_case">type_case</a><a class="lvl3" href="#identifier_case">identifier_case</a><a class="lvl3" href="#literal_case">literal_case</a><a class="lvl3" href="#extra_keywords">extra_keywords</a><a class="lvl3" href="#extra_functions">extra_functions</a><a class="lvl3" href="#line_ending">line_ending</a><a class="lvl3" href="#align">align</a><a class="lvl3" href="#align_targets">align_targets</a><a class="lvl3" href="#align_max_gap">align_max_gap</a><a class="lvl3" href="#align_within_width">align_within_width</a><a class="lvl3" href="#comma_position">comma_position</a><a class="lvl3" href="#leading_comma_space">leading_comma_space</a><a class="lvl3" href="#boolean_operator_position">boolean_operator_position</a><a class="lvl3" href="#operator_position">operator_position</a><a class="lvl3" href="#on_placement">on_placement</a><a class="lvl3" href="#select_placement">select_placement</a><a class="lvl3" href="#select_indent">select_indent</a><a class="lvl3" href="#indent_width">indent_width</a><a class="lvl3" href="#indent_style">indent_style</a><a class="lvl3" href="#explain_placement">explain_placement</a><a class="lvl3" href="#body_query_placement">body_query_placement</a><a class="lvl3" href="#blank_after_with">blank_after_with</a><a class="lvl3" href="#blank_lines_between_clauses">blank_lines_between_clauses</a><a class="lvl3" href="#semicolon_placement">semicolon_placement</a><a class="lvl3" href="#clause_keyword_align">clause_keyword_align</a><a class="lvl3" href="#river_gutter">river_gutter</a><a class="lvl3" href="#width">width</a><a class="lvl3" href="#blank_lines_between_statements">blank_lines_between_statements</a><a class="lvl3" href="#max_blank_lines">max_blank_lines</a><a class="lvl3" href="#strip_trailing_whitespace">strip_trailing_whitespace</a><a class="lvl3" href="#final_newline">final_newline</a><a class="lvl3" href="#keep_blank_lines_in_statement">keep_blank_lines_in_statement</a><a class="lvl3" href="#keep_line_breaks">keep_line_breaks</a><a class="lvl3" href="#tsql_body_blank_lines">tsql_body_blank_lines</a><a class="lvl3" href="#body_tabs">body_tabs</a><a class="lvl3" href="#other_off_markers">other_off_markers</a><a class="lvl3" href="#body_blank_lines">body_blank_lines</a><a class="lvl3" href="#body_indent">body_indent</a><a class="lvl3" href="#if_layout">if_layout</a><a class="lvl3" href="#column_list_layout">column_list_layout</a><a class="lvl3" href="#case_layout">case_layout</a><a class="lvl3" href="#in_list_layout">in_list_layout</a><a class="lvl3" href="#between_layout">between_layout</a><a class="lvl3" href="#boolean_layout">boolean_layout</a><a class="lvl3" href="#then_placement">then_placement</a><a class="lvl3" href="#layout_style">layout_style</a><a class="lvl3" href="#format_dollar_bodies">format_dollar_bodies</a><a class="lvl3" href="#format_script_bodies">format_script_bodies</a><a class="lvl3" href="#protect_templating">protect_templating</a><a class="lvl2" href="#presets">Presets</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

@@ -117,7 +117,7 @@ def test_a_body_is_still_exempt_from_the_census():
     reaching what the tokenizer reads as content, a terminator added to a clause
     that had none -- so bodies are compared structurally instead. Dropping the
     exemption turns 102 tests red."""
-    from sqlalign.formatter import _has_body
+    from sqlalign.equality import _has_body
 
     assert _has_body("create function f() returns int as $$select 1$$ language sql;",
                      "postgres")

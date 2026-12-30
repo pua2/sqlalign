@@ -1,14 +1,6 @@
 """A table's own alias before a PIVOT is not moved after it (#183)."""
 import pytest
-
-from sqlalign import formatter
-from sqlalign.casing import render_style
-from sqlalign.style import HOUSE
-
-
-def _format(sql, dialect):
-    with render_style(HOUSE):
-        return formatter._format_all(sql, dialect, HOUSE)
+from conftest import format_all as _format
 
 
 @pytest.mark.parametrize("dialect", ["snowflake", "databricks"])

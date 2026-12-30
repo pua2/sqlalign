@@ -139,9 +139,9 @@ def test_the_decline_examples_in_the_guide_actually_decline():
     from sqlalign.formatter import format_sql
 
     examples = {
-        "faq.md": "with c(a, b) as (select 1, 2) select a from c;",
-        "architecture.md": "with c(a, b) as (select 1, 2) select a from c;",
-        "style.md": "with c(a, b) as (select 1, 2) select a from c;",
+        "faq.md": "create table t (a int) partition by range (a);",
+        "architecture.md": "create table t (a int) partition by range (a);",
+        "style.md": "create table t (a int) partition by range (a);",
     }
     for page, sql in examples.items():
         assert sql in GUIDE[page], f"{page} no longer shows {sql!r}; update this map"

@@ -37,17 +37,10 @@ for.
 import itertools
 
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import Style, preset_style
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
-
 
 # ---- the simple CASE form -------------------------------------------------
 
@@ -216,12 +209,6 @@ def test_keyword_case_reaches_a_nested_construct():
     out = fmt("select coalesce(case when x then 1 end, 0) as v from t;",
               Style(keyword_case="lower"))
     assert "coalesce(case when x then 1 end, 0)" in out, out
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
 
 
 def test_no_silent_declines_in_the_new_coverage():

@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.8 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -186,6 +186,7 @@ dl.meta dd { margin:0; }
 <a href="cli.html">CLI reference</a>
 <a href="dialects.html">Dialects</a>
 <a href="architecture.html" class='here'>Architecture</a>
+<a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>
 <a href="faq.html">FAQ</a></nav>
   <main id="main"><p>Read this page to understand why sqlalign's output looks the way it does, where to
 add support for a construct it declines, and, precisely, how far its semantic
@@ -217,14 +218,16 @@ between them happens once per statement:</p>
        ├─ drop disabled align targets align.py
        ├─ resolve columns and render  align.py        (fixpoint, then pad)
        ├─ apply keyword case          keywordcase.py  (AST-driven, only when `lower`)
-       └─ re-parse and AST-compare    formatter.ast_equal
+       └─ re-parse and AST-compare    equality.ast_equal
                                         │
                                         ├─ equal    → keep the formatted text
                                         └─ differs  → keep the ORIGINAL bytes + warn
   │
   ├─ rejoin statements                formatter._join_statements
+  ├─ settle the whitespace            whitespace.tidy (trailing blanks, blank runs, the end)
   ├─ restore the template expressions  templating.py
-  └─ restore line endings, write       cli.py
+  ├─ restore line endings             lineendings.py
+  └─ write                            cli.py
 </code></pre>
 <p>The safety check compares the <strong>masked</strong> input against the <strong>masked</strong> output, not
 the raw text. Raw templated SQL does not parse, so there would be nothing to
@@ -240,8 +243,24 @@ equality of the masked forms is equality of the originals.</p>
 </thead>
 <tbody>
 <tr>
+<td><code>command.py</code></td>
+<td>where the command starts, before anything imports sqlglot: on compiled sqlglot (<code>sqlglot[c]</code>) it has <code>sqlglot.*</code> imported from the <code>.py</code> files, in the command's process and in <code>--jobs</code> workers, never for the library</td>
+</tr>
+<tr>
 <td><code>cli.py</code></td>
-<td>argparse, file/directory expansion and excludes, line endings, writing, exit codes</td>
+<td>argparse, file/directory expansion and excludes, the worker pool (<code>--jobs</code>: each file is read, resolved and formatted by <code>_work</code>, which prints nothing, and the main process prints, writes and counts in input order), line endings, writing, exit codes</td>
+</tr>
+<tr>
+<td><code>__main__.py</code></td>
+<td><code>python -m sqlalign</code></td>
+</tr>
+<tr>
+<td><code>filecache.py</code></td>
+<td>the on-disk cache of a file's <code>FormatResult</code>, keyed on versions, installed code, dialect, every setting, line ranges, line ending and the text; plain JSON, never an entry for an internal error</td>
+</tr>
+<tr>
+<td><code>deep.py</code></td>
+<td>a statement nested past Python's recursion limit is tried again in a thread with a large stack and a raised limit, which is put back afterwards</td>
 </tr>
 <tr>
 <td><code>configfile.py</code></td>
@@ -256,20 +275,48 @@ equality of the masked forms is equality of the originals.</p>
 <td><code>Width</code>: the <code>width</code> / <code>grace</code> / <code>floor</code> triple and the effective break limit</td>
 </tr>
 <tr>
+<td><code>lineendings.py</code></td>
+<td>reads CRLF text as LF and puts each line break's ending back: literals and comments keep theirs, unchanged lines keep theirs, the rest take the file's</td>
+</tr>
+<tr>
+<td><code>scan.py</code></td>
+<td>where the strings, quoted names, comments and dollar quotes of a text are, under each dialect's rules: the one reader of them; imports nothing from sqlalign</td>
+</tr>
+<tr>
 <td><code>splitter.py</code></td>
 <td>cuts a file into statements; string-, comment-, dollar-quote- and <code>GO</code>-aware</td>
 </tr>
 <tr>
 <td><code>formatter.py</code></td>
-<td>orchestration, the AST safety check, the decline handling, inter-statement blank lines</td>
+<td>orchestration, the decline handling, inter-statement blank lines</td>
+</tr>
+<tr>
+<td><code>equality.py</code></td>
+<td>whether two texts say the same: the AST safety check, the comments and where each sits, the string literals and comments of a whole file, and the author's spelling</td>
 </tr>
 <tr>
 <td><code>templating.py</code></td>
-<td>masks <code>{{ }}</code> / <code>{% %}</code> / <code>{# #}</code> with same-width placeholders</td>
+<td>masks <code>{{ }}</code> / <code>{% %}</code> / <code>{# #}</code> with same-width placeholders; a block tag inside a statement is masked as a comment, and the token guard holds each tag to its place among the tokens; <code>alternatives</code> / <code>merge</code> lay out <code>{% if %}</code> branches that are whole clauses one at a time</td>
 </tr>
 <tr>
 <td><code>plpgsql.py</code></td>
 <td>dollar-quoted body scanning, body statement splitting, the plpgsql body read statement by statement (<code>BEGIN</code>/<code>END</code>, <code>IF</code>/<code>ELSIF</code>/<code>ELSE</code>)</td>
+</tr>
+<tr>
+<td><code>plpgsqltext.py</code></td>
+<td>reading a plpgsql clause's text: the control words glued to its front, its comments, quoted spans and whitespace, and the routine's language; imports nothing from <code>plpgsql.py</code></td>
+</tr>
+<tr>
+<td><code>bodycase.py</code></td>
+<td>which words of a <code>$$</code> body (and the frame of a T-SQL routine) are keywords, by each statement kind's grammar and never by spelling; the layout cases those words and the token guard allows a change at exactly those offsets</td>
+</tr>
+<tr>
+<td><code>tsqlbody.py</code></td>
+<td>the T-SQL routine and script reader: <code>CREATE PROCEDURE</code>, <code>FUNCTION</code> and <code>TRIGGER</code> are not parsed whole; the header is read as a tree, the body as <code>IF</code>/<code>WHILE</code>/<code>BEGIN</code>/<code>TRY</code> blocks of statements that each go through the ordinary engine, and a script-level block is read the same way</td>
+</tr>
+<tr>
+<td><code>sqlglotgaps.py</code></td>
+<td>names the valid T-SQL that sqlglot cannot parse (<code>+=</code>, <code>WITH XMLNAMESPACES</code>, <code>OPENXML ... WITH</code>, <code>!&lt;</code>, <code>SPARSE</code>, ...), looked for only after sqlglot has failed, so the decline reads <code>valid T-SQL: sqlglot cannot parse &lt;name&gt;</code> instead of <code>parse error</code>; each name has a row in <code>dialects.md</code></td>
 </tr>
 <tr>
 <td><code>bodyindent.py</code></td>
@@ -277,11 +324,15 @@ equality of the masked forms is equality of the originals.</p>
 </tr>
 <tr>
 <td><code>layout/</code></td>
-<td>one module per node family (select, fromjoin, conditions, case, window, cte, subquery, setop, dml, ddl, expr, grouporder) plus the comment engine</td>
+<td>one module per node family (select, fromjoin, conditions, case, window, cte, subquery, setop, dml, ddl, expr, grouporder, wrap) plus the comment engine</td>
 </tr>
 <tr>
 <td><code>ir.py</code></td>
-<td><code>Seg</code>, <code>Line</code>, and the set of right-aligned kinds</td>
+<td><code>Seg</code>, <code>Line</code>, and the set of right-aligned kinds; <code>Col</code>, a column that remembers how many whole indent steps lead it (what <code>indent_style = &quot;tabs&quot;</code> writes as tabs)</td>
+</tr>
+<tr>
+<td><code>indent.py</code></td>
+<td><code>step</code>, <code>item_col</code>, <code>indent_text</code>: one step of <code>indent_width</code>, as the layout asks for it. A column that hangs from a word is added to an anchor with <code>+</code>; a nested indent goes through here</td>
 </tr>
 <tr>
 <td><code>commas.py</code></td>
@@ -293,18 +344,179 @@ equality of the masked forms is equality of the originals.</p>
 </tr>
 <tr>
 <td><code>casing.py</code></td>
-<td><code>render_expr</code> and the ambient render style (<code>neq_style</code>, <code>decimal_style</code>)</td>
+<td><code>render_expr</code> and the ambient render style (the <code>&lt;&gt;</code> / <code>!=</code> spelling the statement used)</td>
 </tr>
 <tr>
 <td><code>written.py</code></td>
-<td>spellings sqlglot erases at parse time (typed literals, function names, <code>UNION DISTINCT</code>, <code>NULLS LAST</code>, bare <code>IDENTITY</code>, <code>s.p()</code>, bare aliases), stamped on the node and printed back</td>
+<td>spellings sqlglot erases at parse time (typed literals, function names, <code>UNION DISTINCT</code>, <code>NULLS LAST</code>, bare <code>IDENTITY</code>, <code>s.p()</code>, bare aliases, calls sqlglot would print under another name, values written as one word, strings as aliases, <code>ADD</code> with or without <code>COLUMN</code>), stamped on the node and printed back</td>
+</tr>
+<tr>
+<td><code>joinednumbers.py</code></td>
+<td>numbers sqlglot's tokenizer takes apart (Postgres <code>1_000</code> and <code>0o17</code>, and <code>0x</code>), read as one token by the layout's parse and the comparison parses</td>
+</tr>
+<tr>
+<td><code>whitespace.py</code></td>
+<td>the file-level whitespace pass: trailing blanks, runs of blank lines, the final newline. It changes whitespace outside strings, quoted names, block comments and <code>$$</code> bodies, never inside a statement left as written (<code>_join_statements</code> records where those sit), and never in an <code>off</code> region or outside <code>--lines</code></td>
+</tr>
+<tr>
+<td><code>blanklines.py</code></td>
+<td><code>keep_blank_lines_in_statement</code>: a blank line between two tokens of the source is written again at the row break where the layout put the same token pair, found by lining the two token streams up</td>
 </tr>
 <tr>
 <td><code>keywordcase.py</code></td>
 <td>the <code>lower</code> keyword pass, driven by the parse tree rather than a word list</td>
 </tr>
+<tr>
+<td><code>tokenguard.py</code></td>
+<td>the token guard: after layout the output's tokens must be the input's, one for one, but for the listed respellings; also the words a style may recase inside text kept as written</td>
+</tr>
+<tr>
+<td><code>spelling.py</code></td>
+<td>the spellings sqlalign may change, derived from sqlglot rather than listed</td>
+</tr>
+<tr>
+<td><code>sqlcache.py</code></td>
+<td>every call of sqlglot's parser, and tokens computed once per distinct text</td>
+</tr>
+<tr>
+<td><code>sourcecase.py</code></td>
+<td>cases a statement's keywords in its own text, without rebuilding it from the tree</td>
+</tr>
+<tr>
+<td><code>casetransfer.py</code></td>
+<td><code>keyword_case = &quot;preserve&quot;</code> and <code>&quot;capitalize&quot;</code>: formats twice, in upper and lower case, and sets each word that differs</td>
+</tr>
+<tr>
+<td><code>keywords.py</code></td>
+<td>the words of each dialect's grammar, generated by <code>tools/gen_keywords.py</code></td>
+</tr>
+<tr>
+<td><code>keywordvalues.py</code></td>
+<td>words that stand where a value goes but are the dialect's own keywords (<code>ENCODE az64</code>)</td>
+</tr>
+<tr>
+<td><code>dateparts.py</code></td>
+<td>the unit of a date function (<code>month</code> in <code>DATEPART(month, d)</code>) is cased with the keywords, by where it stands</td>
+</tr>
+<tr>
+<td><code>literalcase.py</code></td>
+<td><code>literal_case</code>: the case of <code>TRUE</code>, <code>FALSE</code> and <code>NULL</code></td>
+</tr>
+<tr>
+<td><code>identifiercase.py</code></td>
+<td><code>identifier_case</code>: folds the names a dialect folds</td>
+</tr>
+<tr>
+<td><code>extrawords.py</code></td>
+<td><code>extra_keywords</code> and <code>extra_functions</code>: a project's own words to case, by position</td>
+</tr>
+<tr>
+<td><code>builtins.py</code></td>
+<td>which function names are built-in, per dialect</td>
+</tr>
+<tr>
+<td><code>tsqlcalls.py</code></td>
+<td>which T-SQL calls are the author's own, where sqlglot has a rule for the name</td>
+</tr>
+<tr>
+<td><code>quotedtypes.py</code></td>
+<td>a quoted type is a name, in the layout's parse and the comparison parses</td>
+</tr>
+<tr>
+<td><code>grantwords.py</code></td>
+<td>which words of a <code>GRANT</code> or <code>REVOKE</code> read as raw text are the statement's own</td>
+</tr>
+<tr>
+<td><code>grammarwords.py</code></td>
+<td>which words spelled like a name of the statement are keywords: where a plain name in the word's place does not parse, the word is the grammar's</td>
+</tr>
+<tr>
+<td><code>carried.py</code></td>
+<td>clauses sqlglot cannot parse, carried as written around a laid-out core</td>
+</tr>
+<tr>
+<td><code>scripting.py</code></td>
+<td><code>DO</code> blocks, Snowflake Scripting and Databricks SQL scripting bodies, handed to the plpgsql reader</td>
+</tr>
+<tr>
+<td><code>verbatim.py</code></td>
+<td>statements left as written, recognised by their opening words</td>
+</tr>
+<tr>
+<td><code>verbatimcase.py</code></td>
+<td><code>keyword_case</code> for the statements kept as written</td>
+</tr>
+<tr>
+<td><code>offregions.py</code></td>
+<td><code>-- sqlalign: off</code> regions and the <code>skip-file</code> marker</td>
+</tr>
+<tr>
+<td><code>aliasguard.py</code></td>
+<td>declines a bare alias that is really the next statement's first word (T-SQL)</td>
+</tr>
+<tr>
+<td><code>block.py</code></td>
+<td><code>layout_style = &quot;block&quot;</code>: re-indents the laid-out rows by nesting</td>
+</tr>
+<tr>
+<td><code>breaks.py</code></td>
+<td>the row breaks <code>keep_line_breaks</code> and the <code>*_layout = &quot;expanded&quot;</code> settings ask for</td>
+</tr>
+<tr>
+<td><code>clausegaps.py</code></td>
+<td><code>blank_lines_between_clauses</code></td>
+</tr>
+<tr>
+<td><code>notloop.py</code></td>
+<td>stops sqlglot 30.14 to 30.20 looping on a <code>NOT</code> that starts no column constraint</td>
+</tr>
+<tr>
+<td><code>propertyloop.py</code></td>
+<td>stops sqlglot 30.14 and 30.15 looping on a function property that cannot finish</td>
+</tr>
+<tr>
+<td><code>versioningloop.py</code></td>
+<td>stops sqlglot looping on an option inside <code>SYSTEM_VERSIONING (...)</code> or <code>DATA_DELETION (...)</code></td>
+</tr>
+<tr>
+<td><code>compiledsqlglot.py</code></td>
+<td>refuses compiled sqlglot (<code>sqlglot[c]</code>), and says so</td>
+</tr>
+<tr>
+<td><code>__init__.py</code></td>
+<td>the two supported library functions, <code>format</code> and <code>format_result</code></td>
+</tr>
+<tr>
+<td><code>gui.py</code></td>
+<td><code>sqlalign --gui</code>: a settings panel beside a live preview</td>
+</tr>
+<tr>
+<td><code>lint.py</code></td>
+<td><code>--lint</code>: runs sqlfluff over the formatted result</td>
+</tr>
+<tr>
+<td><code>bodylint.py</code></td>
+<td>exposes the SQL inside a <code>$$</code> body to a linter</td>
+</tr>
+<tr>
+<td><code>sqlfluffconfig.py</code></td>
+<td>writes the sqlfluff config that lets it run beside sqlalign</td>
+</tr>
 </tbody>
 </table>
+<h2 id="indentation-steps-and-hangs">Indentation: steps and hangs<a class="anchor" href="#indentation-steps-and-hangs" aria-label="Link to this section">#</a></h2>
+<p>Two kinds of column look alike in the IR and must not be confused. A <strong>step</strong> is how
+far a nested construct sits in from the one that holds it (<code>indent.step</code>, one
+<code>indent_width</code>). A <strong>hang</strong> is a column that follows a word (<code>anchor + len(&quot;SELECT &quot;)</code>,
+a leading comma two columns before its item). Only steps move with <code>indent_width</code>.</p>
+<p><code>Line.indent</code> stays an <code>int</code>, but a column built by <code>step</code> is a <code>Col</code>: an <code>int</code> that
+also remembers how many whole steps lead it. A hang added with <code>+</code> keeps the count; a
+further step after a hang is not a step of the line's indentation, so it does not add
+to it. <code>render(tabs=True)</code> writes the leading steps of each row as tabs and the rest
+as spaces; any arithmetic that returns a plain <code>int</code> writes spaces, which is the
+safe direction. A row whose first segment is padded out to an alignment column is
+written with spaces whole. Tabs are only ever a row's first characters, and a tab is
+<code>indent_width</code> columns, so <code>width</code> and every column resolve as they do with spaces.</p>
 <h2 id="layout-and-alignment-are-two-passes">Layout and alignment are two passes<a class="anchor" href="#layout-and-alignment-are-two-passes" aria-label="Link to this section">#</a></h2>
 <p>The IR is deliberately small. A <code>Line</code> has an indent and a list of <code>Seg</code>s; a <code>Seg</code>
 is text plus an optional <code>(scope, kind)</code> tag:</p>
@@ -348,17 +560,24 @@ in the same column as the two unwrapped siblings, because the <code>AS</code> co
 resolved over the <em>rendered lines</em>, and the last line of a wrapped item is just
 another line.</p>
 <p>The ordering is one-way on purpose: breaking runs before
-alignment, and alignment is never sacrificed to fit the width limit. Padding that
-pushes a line past the limit is accepted rather than fed back into the breaker.
-Feeding it back is what makes an aligning formatter oscillate: pad, overflow,
-break, un-pad, fit, pad again.</p>
-<p>The width limit itself is a soft target, computed per construct:</p>
+alignment, and padding is never fed back into the breaker. Instead, the renderer
+checks each scope once the columns are known: a scope with a padded row past the
+width releases its padding (all of it, so the rule has no partial states) and
+the columns are resolved again. A released scope only shrinks, so this ends, and
+it cannot oscillate the way pad, overflow, break, un-pad, fit, pad would.
+<code>layout/wrap.py</code> wraps what the layout left on one row past the width: operator
+chains, calls (one argument per line), <code>OVER (...)</code> clauses, nested <code>CASE</code>, and
+long name lists. It works on the row's tokens and changes only the whitespace
+between them.</p>
+<p>The width limit is the width, computed per construct:</p>
 <pre><code class="language-python">def limit(self, anchor: int) -&gt; int:
-    return max(self.width, anchor + self.floor) + self.grace
+    deep = anchor + self.floor &gt; self.width
+    return self.reach(anchor) + (self.grace if deep else 0)
 </code></pre>
-<p>with <code>width=100</code>, <code>grace=5</code>, <code>floor=60</code> by default. A construct anchored deep in a
-subquery still gets 60 columns of working room, and nothing breaks over five
-columns of overshoot.</p>
+<p>with <code>width=100</code>, <code>grace=5</code>, <code>floor=60</code> by default. A row anchored at an ordinary
+column is held to 100, the statement's <code>;</code> included. Only a construct anchored
+deep in a subquery gets 60 columns of working room (<code>anchor + 60</code>) and the five
+columns of grace on top of it, so it is not shredded.</p>
 <h3 id="the-second-pass-is-genuinely-separable">The second pass is genuinely separable<a class="anchor" href="#the-second-pass-is-genuinely-separable" aria-label="Link to this section">#</a></h3>
 <p>Because padding is the only thing the alignment pass adds, switching it off leaves
 the line structure untouched. Same input, <code>--no-align</code>:</p>
@@ -471,6 +690,21 @@ compares nonsense. The file is split at <code>GO</code> lines, each batch compar
 separately, and the separators themselves compared so a dropped or added <code>GO</code>
 is still caught.</li>
 </ul>
+<h3 id="the-token-guard-allows-letter-case-and-whitespace-nothing-else">The token guard allows letter case and whitespace, nothing else<a class="anchor" href="#the-token-guard-allows-letter-case-and-whitespace-nothing-else" aria-label="Link to this section">#</a></h3>
+<p>Beside the tree comparison, <code>tokenguard.py</code> compares the statement's tokens in
+order. Since 1.8 (#333) the only differences it allows are letter case and
+whitespace: <code>keyword_case</code>, <code>function_case</code> and <code>type_case</code> (a keyword, built-in function or built-in type changing case, each to the case its own setting names),
+<code>identifier_case</code> (a word the parse places as an unquoted identifier, folded to its dialect's
+case and nowhere else: never a quoted name, a <code>$$</code> body, a variable or a path key; the other
+checks compare the output with the input's names folded the same way),
+the case of a literal's prefix (<code>e'x'</code>, <code>x'ff'</code>; a national string's <code>N</code> is kept as written), and the spaces inside a
+multi-word keyword (<code>ORDER   BY</code>). A word or mark added, dropped, replaced or moved
+declines the statement, which comes back byte for byte. The allowances that were
+removed: <code>neq_style</code> (<code>&lt;&gt;</code> for <code>!=</code>), <code>decimal_style</code>, <code>table_alias_style</code> (an <code>AS</code>
+added or dropped), the added statement terminator <code>;</code>, the sorted compare of a
+<code>CREATE FUNCTION</code> header's properties, and the token census's <code>AS</code> and <code>;</code> ignores.
+A header comment is compared with its marker, so <code>--first</code> becoming <code>/* first */</code>
+declines too.</p>
 <h3 id="what-the-guarantee-does-not-cover">What the guarantee does not cover<a class="anchor" href="#what-the-guarantee-does-not-cover" aria-label="Link to this section">#</a></h3>
 <p>Three limits. All three are real, and none of them can be closed by a better AST
 comparison.</p>
@@ -517,8 +751,9 @@ enforceable rather than aspirational.</p>
 <p><strong>3. Some distinctions are destroyed before the comparison exists.</strong> When
 sqlglot's parser collapses two spellings into one node, both sides of the
 comparison collapse identically and the difference is invisible. Where the two
-spellings are true synonyms this is harmless, and sqlalign picks one where it
-must: <code>!=</code> / <code>&lt;&gt;</code> and <code>AS</code> before a table alias, both configurable. Type names
+spellings are true synonyms this is harmless, but sqlalign changes no words, so it
+stamps what was written and prints it back: <code>!=</code> / <code>&lt;&gt;</code> and <code>AS</code> before a table
+alias, neither configurable (1.8, #333). Type names
 are the large class, and some are not synonyms at all: T-SQL <code>REAL</code> (FLOAT(24))
 and <code>FLOAT</code> (FLOAT(53)) are one node, as are <code>NTEXT</code> (Unicode) and <code>TEXT</code>. So the
 renderer prints each type as the source spelled it (<code>spelling.type_spellings</code>,
@@ -551,6 +786,10 @@ warning, so an expected decline is distinguishable from a bug in stderr:</p>
 <td><code>line N: parse error near 'token', passed through: …</code>, N being the line it failed on; under the default dialect, T-SQL's <code>[x]</code>, <code>TOP</code> or a <code>GO</code> line add a pointer to <code>--dialect tsql</code></td>
 </tr>
 <tr>
+<td>sqlglot's parser crashes on the statement (any error that is not its own)</td>
+<td><code>line N: unsupported construct (sqlglot's parser failed on this statement: &lt;error&gt;), passed through: …</code>, or <code>sqlglot cannot read this call's arguments</code> for an <code>IndexError</code>, <code>ValueError</code> or <code>TypeError</code>. Every parser call goes through <code>sqlcache.parse</code> or <code>parse_one</code>, which raise such a crash as a <code>ParserCrash</code>, a kind of parse failure; an error raised by sqlalign's own code, a house parser rule included, is an internal error, and so is a crash of a house dialect on a text the stock dialect reads</td>
+</tr>
+<tr>
 <td>a layout handler raised <code>Unsupported</code></td>
 <td><code>line N: unsupported construct (…), passed through: …</code>. A <code>CREATE</code> sqlglot kept as raw text is named <code>unparsed procedure</code>, <code>unparsed function</code> or <code>unparsed statement</code>, never <code>CREATE</code></td>
 </tr>
@@ -572,13 +811,15 @@ warning, so an expected decline is distinguishable from a bug in stderr:</p>
 </tr>
 </tbody>
 </table>
-<p><strong>A respelling is usually recovered rather than declined.</strong> sqlglot's parser
+<p><strong>A respelling that casing alone can repair is not declined, but it is not handled either.</strong> sqlglot's parser
 collapses some pairs of spellings onto one node (<code>ALTER COLUMN x TYPE t</code> and
 <code>SET DATA TYPE t</code> are the same tree), so rendering from the node prints whichever
 the generator prefers. When the token census catches that, the statement is cased
 from its own source instead (<code>sourcecase.py</code>): the source text with keyword spans
 recased and every other byte untouched. Nothing is rebuilt, so nothing can be
-respelt, and the same three checks are re-run against the result.</p>
+respelt, and the same three checks are re-run against the result. Since 1.8 that
+outcome is <code>abandoned</code>, a decline of kind <code>layout</code> named by the word that would have
+been respelt (<code>layout abandoned: ^ would be respelt</code>): it is not counted as handled.</p>
 <p>Keywords are told from identifiers by the parse tree, not by the keyword table.
 What the author wrote as a name or value is a node; the grammar around it lives
 in the generator and is on no node.</p>
@@ -590,7 +831,10 @@ invocation commands among them (<code>SET ROLE</code>, <code>RESET</code>, <code
 warning, no decline, and <code>--report</code> counts them as <strong>verbatim</strong>. So are the
 statements recognised by their opening words (<code>sqlalign/verbatim.py</code>), because
 sqlglot cannot parse some of them on every version: <code>LOCK</code>, a Postgres <code>DO</code>
-block, <code>ALTER TABLE ... REPLICA IDENTITY</code>, Redshift's <code>CREATE EXTERNAL FUNCTION</code>, and T-SQL's <code>EXEC</code>, <code>WAITFOR</code> and <code>IF ... DROP</code> guard. Any other
+block, <code>ALTER TABLE ... REPLICA IDENTITY</code>, an <code>ALTER TABLE</code> list of two or more actions
+of which one has no <code>COLUMN</code> or <code>CONSTRAINT</code> word, a <code>SET</code> of a setting and its value
+(<code>SET x TO DEFAULT</code>, <code>SET TIME ZONE LOCAL</code>, T-SQL's <code>SET DATEFIRST 7</code>; cased from the
+text because sqlglot drops every value after the first), Redshift's <code>CREATE EXTERNAL FUNCTION</code>, and T-SQL's <code>EXEC</code>, <code>WAITFOR</code>, <code>PRINT</code>, <code>RAISERROR</code>, <code>THROW</code>, <code>SAVE TRAN</code>, <code>DENY</code> and <code>IF ... DROP</code> guard. Any other
 Command (<code>CREATE EXTENSION</code>) is a gap, and declines with a warning like any
 unsupported construct.</p>
 <p>A clause sqlglot cannot parse is carried when the statement is otherwise
@@ -610,14 +854,22 @@ raises that logger to <code>ERROR</code>: the fallback is expected, and <code>--
 counts the statement. The library does not touch the logger:
 <code>sqlalign.format</code> runs inside someone else's program, where silencing a
 dependency is not a formatter's business.</p>
+<p>A block tag inside a statement (<code>{% if %}</code>, <code>{% for %}</code>, <code>{% set %}</code>, <code>{# #}</code>) is masked as a
+comment (a <code>--</code> one when it stands alone on its row, else <code>/* */</code>), so the comment engine
+places it. The comment placeholders are invisible to the AST and token guards, so
+<code>tokenguard.positions_change</code> holds them to their place: both texts are cut at the tags and the
+tokens between the same two tags must be the same, in the same order, with no comma crossing a tag.
+A <code>{% for %}</code> that does not format as part
+of the statement is masked whole as one name; branches that are whole clauses are laid out
+one variant at a time and put back between their tags.</p>
 <p>Declining is per statement, not per file, templates included: an expression no
 same-width placeholder can stand for stays in the text, and only the statement
 holding it passes through, with <code>templating not maskable, passed through: …</code>.</p>
 <p>Every warning starts with the line it concerns (<code>line N: …</code>):</p>
 <pre><code class="language-console">$ sqlalign --stdout mixed.sql
-sqlalign: mixed.sql: line 1: unsupported construct (CTE column list), passed through: -- a decline next to a formatted stateme
+sqlalign: mixed.sql: line 1: unsupported construct (table property: PARTITIONED BY), passed through: -- a decline next to a formatted stateme
 -- a decline next to a formatted statement
-with c(a, b) as (select 1, 2) select a from c;
+create table t (a int) partition by range (a);
 SELECT x
      , y
 FROM z
@@ -654,7 +906,12 @@ warning instead of being silently rewritten.</p>
 <p>Two escape hatches exist for SQL that parses fine but that you want left alone:
 <code>-- sqlalign: skip</code> on the line above a statement passes exactly that statement
 through, with no parse, no layout and deliberately no warning; <code>--no-format-bodies</code>
-does the same for every dollar-quoted procedure body.</p>
+does the same for every dollar-quoted procedure body. For more than one statement,
+<code>-- sqlalign: off</code> / <code>-- sqlalign: on</code> (or <code>-- fmt: off</code> / <code>-- fmt: on</code>) fence a region
+and <code>-- sqlalign: skip-file</code> at the top of a file leaves it all as written
+(<code>sqlalign.offregions</code>). A region is cut from the splitter's statements: one that
+touches a statement's code keeps that statement whole, one that lies in its leading
+comments splits it there.</p>
 <pre><code class="language-console">$ sqlalign --stdout skip.sql
 -- sqlalign: skip
 select   a,b   from t where x=1;
@@ -668,7 +925,7 @@ WHERE x = 1;
 enforces. Treat them as the executable specification: grow them, never weaken
 them.</p>
 <p><strong>29 byte-exact golden pairs</strong> live in <code>tests/fixtures/input/NN.sql</code> and
-<code>tests/fixtures/expected/NN.sql</code>, generated from the 33 hand-formatted samples in
+<code>tests/fixtures/expected/NN.sql</code>, generated from the 44 hand-formatted samples in
 <code>samples/queries.sql</code> (24 postgres, one redshift, four T-SQL). Every pair is
 asserted three ways:</p>
 <table>
@@ -755,7 +1012,7 @@ statement was passed through, and what to do about it.</li>
 define the house style, and the only place it is defined byte-for-byte.</li>
 </ul>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#the-pipeline">The pipeline</a><a class="lvl2" href="#layout-and-alignment-are-two-passes">Layout and alignment are two passes</a><a class="lvl3" href="#alignment-composes-with-wrapping-because-it-runs-second">Alignment composes with wrapping because it runs second</a><a class="lvl3" href="#the-second-pass-is-genuinely-separable">The second pass is genuinely separable</a><a class="lvl2" href="#the-fixpoint-resolver">The fixpoint resolver</a><a class="lvl2" href="#the-safety-model">The safety model</a><a class="lvl3" href="#what-the-guarantee-does-not-cover">What the guarantee does not cover</a><a class="lvl2" href="#the-decline-contract">The decline contract</a><a class="lvl3" href="#why-this-is-the-product-not-a-limitation">Why this is the product, not a limitation</a><a class="lvl2" href="#testing">Testing</a><a class="lvl2" href="#adding-a-construct">Adding a construct</a><a class="lvl2" href="#see-also">See also</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#the-pipeline">The pipeline</a><a class="lvl2" href="#indentation-steps-and-hangs">Indentation: steps and hangs</a><a class="lvl2" href="#layout-and-alignment-are-two-passes">Layout and alignment are two passes</a><a class="lvl3" href="#alignment-composes-with-wrapping-because-it-runs-second">Alignment composes with wrapping because it runs second</a><a class="lvl3" href="#the-second-pass-is-genuinely-separable">The second pass is genuinely separable</a><a class="lvl2" href="#the-fixpoint-resolver">The fixpoint resolver</a><a class="lvl2" href="#the-safety-model">The safety model</a><a class="lvl3" href="#the-token-guard-allows-letter-case-and-whitespace-nothing-else">The token guard allows letter case and whitespace, nothing else</a><a class="lvl3" href="#what-the-guarantee-does-not-cover">What the guarantee does not cover</a><a class="lvl2" href="#the-decline-contract">The decline contract</a><a class="lvl3" href="#why-this-is-the-product-not-a-limitation">Why this is the product, not a limitation</a><a class="lvl2" href="#testing">Testing</a><a class="lvl2" href="#adding-a-construct">Adding a construct</a><a class="lvl2" href="#see-also">See also</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

@@ -4,8 +4,7 @@ import pytest
 
 from sqlalign import formatter
 from sqlalign.casing import render_style
-from sqlalign.layout.comments import scan_comments
-from sqlalign.splitter import scan_rules
+from sqlalign.scan import scan_comments, scan_rules
 from sqlalign.style import HOUSE
 
 
@@ -82,8 +81,11 @@ def test_the_file_guard_sees_case_inside_a_literal(dialect, before, after):
     assert not formatter.file_opaque_equal(before, after, dialect)
 
 
+def test_the_file_guard_refuses_a_national_prefix_that_changed_case():
+    assert not formatter.file_opaque_equal("select n'x';", "select N'x';", "postgres")
+
+
 @pytest.mark.parametrize(("dialect", "before", "after"), [
-    ("postgres", "select n'x';", "select N'x';"),
     ("postgres", "select e'x';", "select E'x';"),
     ("postgres", "select u&'x';", "select U&'x';"),
     # T-SQL's quoteless hex: the generator prints `0x`.

@@ -26,7 +26,6 @@ appending. `kind` alone is inert for alignment -- align.py only aligns a segment
 carrying BOTH a scope and a kind, and a comment never gets a scope.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import PRESETS, Style, preset_style
@@ -105,9 +104,3 @@ def test_every_preset_against_every_construct(preset, sql):
     assert result.warnings == [], f"{preset} declined: {result.warnings}"
     assert ast_equal(sql, result.text, "postgres")
     assert format_sql(result.text, "postgres", style).text == result.text
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected

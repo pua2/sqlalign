@@ -1,5 +1,351 @@
 # Changelog
 
+## 1.8.0
+
+1.8 changes output. It is the last release to change default layout outside the yearly style release (see [Stability](docs/guide/style.md#stability)). Run `sqlalign --diff .` on a repository before you commit the upgrade, and commit the reformat on its own.
+
+### Summary
+
+**Your output changes:**
+
+- A `$$` procedure or function body is indented and packed, with `THEN` on the condition's row.
+- A block of rows is no longer padded if the padding would push one of them past the width. Long expressions wrap.
+- sqlalign now changes layout, spacing and letter case only. It no longer changes which words or punctuation are written, or their order.
+- Trailing whitespace is removed, and two multi-line statements are separated by a blank line.
+- Statements kept as written (`LOCK`, `VACUUM`, `EXEC` and the like) take your keyword case.
+- A negation stays where you wrote it (`NOT x IS NULL` is not rewritten), and so does `LANGUAGE`.
+- A Postgres number such as `1_000` stays one number. Every earlier release printed it as `1 _000`, which selects 1. See [Numbers](#numbers-552-to-554) if you ran one over Postgres 16 code.
+
+**Settings removed:** `neq_style`, `table_alias_style`, `decimal_style` and their flags. A config or command line that names one fails.
+
+**Settings added,** all off or unchanged by default except those behind the changes above: indentation width and tabs, a block layout, `preserve` and `capitalize` keyword case, separate case for functions, types, literals and names, expand switches, blank-line controls, laying out Snowflake and Databricks script bodies, and more.
+
+**Command line:** `--jobs`, a result cache (on by default), `--quiet`, `--force-exclude`, `--print-sqlfluff-config --merge`, `python -m sqlalign`, and exit code `4` for a sqlfluff failure.
+
+**No longer declined, among others:** plpgsql loops, `CASE` statements and labels; Jinja block tags inside a statement; comments between clauses and in `CREATE TABLE`; T-SQL functions, triggers, `ALTER PROCEDURE` and script-level blocks; many Postgres and Redshift DDL forms; Snowflake paths, stage references and `LATERAL FLATTEN`; UTF-16 files with a byte-order mark.
+
+**Newly declined, so `--max-declines 0` can fail on a file 1.7.0 passed:** a statement the layout can only print by respelling it now counts as a decline, and so does a statement in a `$$` body that sqlalign cannot read.
+
+### Output changes: layout defaults
+
+#### `$$` bodies are indented and packed (#363)
+
+This breaks 1.7 output on purpose. It applies to `CREATE FUNCTION` and `CREATE PROCEDURE` bodies in Postgres and Redshift (`LANGUAGE plpgsql` and `LANGUAGE sql`). Before:
+
+```sql
+AS $$
+
+DECLARE x INT;
+
+BEGIN
+
+x := 1;
+
+IF a > 0
+  THEN RETURN a + 1;
+END IF;
+
+RETURN x;
+
+END;
+$$;
+```
+
+After:
+
+```sql
+AS $$
+DECLARE
+  x INT;
+BEGIN
+  x := 1;
+  IF a > 0 THEN
+    RETURN a + 1;
+  END IF;
+  RETURN x;
+END;
+$$;
+```
+
+- Statements step in one `indent_width` at each level (`body_indent` unset). A declaration sits one step under `DECLARE`. `EXCEPTION` stays level with its `BEGIN`.
+- There are no blank lines between the elements of a body (`body_blank_lines = 0`, it was 1).
+- `IF` and `ELSIF` keep `THEN` on the condition's row. A condition too wide for that, or ending in a line comment, puts `THEN` on its own row. A one-line `IF ... END IF;` stays on one line when it fits.
+- A statement is laid out in the width left at its depth.
+- For the 1.7 look set `body_indent = 0`, `body_blank_lines = 1` and `then_placement = "own_line"`. An explicit `body_indent = 0` also flushes a T-SQL body.
+
+#### Alignment is capped and long rows wrap (#305; P1a to P1j, P8a to P8i, R17, R23)
+
+- A select list, `FROM` block, `WHERE` or other scope is not padded at all if padding would push one of its rows past `--width`. Scopes that fit are unchanged. `align_within_width = false` pads as 1.7 did.
+- A row past the width breaks where it can. Operator chains (`||`, `+`, JSON arrows, `AND` / `OR`) break before each operator. A call takes one argument per line. `PARTITION BY` and `ORDER BY` get their own lines inside `OVER (...)`. A `CASE` inside a call is laid out. `MERGE ... USING (SELECT ...)`, a long `IN (subquery)` and `IF EXISTS (subquery)` in a body are laid out as subqueries. Long name lists (`FOREIGN KEY ... REFERENCES`, `CREATE INDEX ... WITH`, procedure parameters, and `DROP TABLE a, b` where sqlglot parses it) go one per line.
+- A row is held to the width exactly, its `;` included. `IS [NOT] DISTINCT FROM` and `AT TIME ZONE` are new break points. `NOT LIKE`, `NOT ILIKE`, `NOT BETWEEN` and `NOT SIMILAR TO` are never split.
+- A `WHERE`, `HAVING`, `QUALIFY` or `MERGE ... ON` condition now counts its trailing `AND` / `OR`, comments and `;` when it decides whether a subquery or `IN` list must break.
+- A subquery or a long `IN (...)` list in a `JOIN ... ON` is laid out as in a `WHERE` (#237).
+- When an `ON` moves to its own row, its `AND` / `OR` rows move with it.
+- In `compact`, `dbt` and `river`, or with `align = false`, a `CREATE TABLE` column past the width moves its constraints to the next row (#390).
+- Rows kept as written for a comment in them now wrap when past the width, lists under their first key (#407, #385). A row with a `/* */` between two of its words is left whole.
+- A row past the width wraps when a comment stands above it, as it does without one. Before, only the statement's first row did (#560). An expression with a comment inside it, such as a `CASE` with one between its branches, is still kept as written.
+- Statements that sqlglot reads as raw text are never wrapped.
+
+#### Whitespace and blank lines (#339)
+
+- Trailing whitespace is removed (`strip_trailing_whitespace`, on by default; `--no-strip-trailing-whitespace`). Nothing inside a string, a quoted name, a `$$` body, a block comment or a statement left as written is touched.
+- Two multi-line statements are separated by a blank line even when neither was laid out.
+- In a T-SQL body a blank line separates two statements when either spans several rows. A label stays with the statement after it.
+
+#### Style defaults (#311; R15, S6b, N11b, P6a to P6d, S2b, P8l)
+
+- Statements kept as written take `keyword_case`: `LOCK`, `ALTER TABLE ... OWNER TO`, `REPLICA IDENTITY`, `APPEND FROM`, `VACUUM`, `FETCH`, `WAITFOR`, `RAISERROR ... WITH NOWAIT`, `EXEC`, `PRINT` and others. A statement is cased in every keyword or in none. A name that reads like a keyword keeps its case.
+- `<>` and `!=` print as written. A table alias keeps its `AS` or lacks it, one alias at a time.
+- A `NOT` written in front of `IS`, `IN`, `BETWEEN`, `LIKE`, `ILIKE` or `SIMILAR TO` stays in front, in every dialect. `x NOT LIKE` and its relatives are laid out instead of declined.
+- `LANGUAGE`, `STABLE` and the other function properties stay on the side of the body you wrote them on.
+- `EXPLAIN [ANALYZE] [VERBOSE] SELECT ...` lays out its query on the next line.
+- A comma before `LATERAL (...)` or a derived table follows `comma_position = "trailing"`.
+
+#### No word is rewritten (#333)
+
+- No `;` is added: not to the last statement of a `LANGUAGE sql` body, not to a `CREATE FUNCTION` that had none, and not to a `$$` body's final `END`. A `;` at the end of a trailing comment is not read as a terminator (R2, which also happened under postgres).
+- A function header's properties keep the order you wrote them in.
+- A comment in a `CREATE FUNCTION` or `PROCEDURE` header comes back byte for byte, marker included.
+- `OFFSET n LIMIT m` keeps its order. T-SQL `DECLARE @a AS type` and Redshift `COPY ... FORMAT AS PARQUET` keep their `AS`.
+- The one thing that still moves: with a line comment in the way, a comma or `AND` / `OR` goes to the side `comma_position` or `boolean_operator_position` asks for.
+
+### Output changes: letter case
+
+sqlalign now decides a word's case by where it stands, not by how it is spelled. A keyword is cased in every place it stands, and a name keeps your case.
+
+- **Names are not recased** in `$$` bodies, T-SQL routine headers, `GRANT`, `REVOKE`, `lock table Comment, Session` and the like (#329). A statement in a body that fits no grammar stays exactly as written.
+- **Words that were left in your case are now cased:** codecs after Redshift `ENCODE`, formats after `STORED AS` and Databricks `USING`, T-SQL `inserted`, `deleted` and `$action` after `OUTPUT`, `EXPLAIN` option names, `COPY ... FROM STDIN` / `TO STDOUT`, `PARTITION BY RANGE` / `HASH`, T-SQL table and index `WITH (...)` options, `NEXT VALUE FOR`, date part units, every word of a `GRANT` or `COPY`, the whole `FOR XML` / `FOR JSON` clause, and every action of a multi-action `ALTER TABLE` (#349, #372, #348, #334; P8j, P8k, R14).
+- **Extension types are names** (`hstore`, `geometry`, `geography` and `vector` in Postgres): they keep your spelling where 1.7.0 upper-cased them. So does a type of your own in a `$$` `DECLARE`, and the modifier of a named type (`Geometry(Point, 4326)`). Function names in a T-SQL `RETURN` expression now follow `keyword_case` (#332). See Known limits for function headers.
+- **A quoted type is a name** (`"Date"`, `"Geometry"`): it is printed as written and never treated as the built-in type of that spelling (#534).
+- **A multi-action `ALTER TABLE` without `COLUMN` or `CONSTRAINT` on every action** stays on one line as written, keywords cased. Any other `ALTER TABLE` with an action sqlglot keeps as raw text is declined by name (#348).
+- **`SET` values** such as `DEFAULT`, `ON` and `OFF` are cased. User values and variables keep their case. On Databricks and Snowflake every value is kept as written, so `set my.flag = true` no longer prints `TRUE`.
+- **Words that were upper-cased although they are names now keep your case:** a column or other name spelled like a keyword in an `INSERT`, `UNIQUE`, `CREATE VIEW`, `REFERENCES`, `COPY` or `PARTITIONED BY` column list, a T-SQL inline index (also now written `INDEX ix (a)` with a space), the table after `OPENXML ... WITH`, a table before an old-style hint (`FROM a, Log (NOLOCK)`), and your own function with `OVER`, `FILTER` or `WITHIN GROUP` (#422, #445, #383, #433, #507, #468).
+- **T-SQL functions of your own** named `Decode`, `Ceil`, `Chr`, `Extract`, `Initcap`, `Normalize`, `Position`, `ArgMin`, `ArgMax`, `Min_By`, `Max_By` and a few more that sqlglot knows from other dialects keep their name and are laid out. `function_case` applies to them only through `extra_functions` (#498, #478).
+- **A call keeps the form you wrote** (`SUBSTRING(x FROM n FOR m)` or with commas, `POSITION(a IN b)`, `TRIM`, `DATE_PART`, `STRPOS`, `CHARINDEX`, Snowflake `EXTRACT`), and such statements are laid out (#510). A T-SQL `MERGE INTO t WITH (HOLDLOCK) AS x` keeps that order (#513).
+- **The `N` of a T-SQL national string** (`N'x'`, `n'x'`) is kept as written under every `keyword_case` and preset (#393). Other literal prefixes (`E'x'`, `B'1'`, `U&'a'`) follow `keyword_case`; a hex literal keeps `0x`.
+- **An argument with no name** has its type cased like a named one in Postgres and Redshift: `F(int, x int)` is now `F(INT, x INT)` (#500, #421).
+- **A `DELETE` after `THEN` in a `MERGE`** that is only cased is cased as a keyword (#405).
+- **A column named like a keyword** no longer stops the real keyword from following `keyword_case`, wherever that keyword stands: with `keyword_case = "lower"`, `SELECT OVER, SUM(a) OVER (PARTITION BY b)` gives `select OVER, sum(a) over (partition by b)`. sqlalign checks whether a name could stand where the word does, and keeps your case where one could. In a statement with such words in more than 24 different kinds of place, the rest keep the case you wrote. Several statements that were declined for this reason are now laid out, as is `ALTER TABLE ... ADD COLUMN c INT FIRST` or `AFTER b` under every `keyword_case` (#482).
+- **Built-ins after `IS DISTINCT FROM` or inside `EXTRACT`, `TRIM` and `SUBSTRING`** are cased again (#509). `for key share`, the modes of `BEGIN` and of `SET TRANSACTION`, and `[NOT] DEFERRABLE` are keywords (#408, #409, #428).
+- **In a routine body,** cursor declarations, `EXECUTE IMMEDIATE`, calls of `cube` and `rollup`, `CREATE EXTENSION`, and declarations with a `$` in the name are cased (#417, #424, #449).
+- **`LANGUAGE SQL` and `LANGUAGE PLPGSQL` keep the case you wrote** and the function is laid out instead of declined. A language name is not a keyword (#408). `LANGUAGE 'plpgsql'` in quotes still loses its quotes in a header.
+
+### Output changes: numbers and common statements
+
+#### Numbers (#552 to #554)
+
+- **A Postgres number with underscores or a base** (`1_000`, `0o17`, `0b101`) is one number, in `$$` bodies too. 1.7.0 and earlier printed `select 1_000` as `SELECT 1 _000`, the number 1 under the name `_000`, with no warning. To find a file that was changed, search for a digit, a space and an underscore: `grep -rnE '[0-9] _[0-9]' --include='*.sql' .`. The other dialects read `1_000` as `1 AS _000`, and their output is unchanged.
+- **A number that starts with a dot** (`.5`) no longer keeps its statement from being laid out, in any dialect.
+- **A number written `1E5`** no longer stops the layout when keywords are lower case, as in the `dbt` preset.
+- **A hex number** (`0x1F`, and the empty `0x`) is laid out as written in Databricks, Postgres and Snowflake, which passed most such statements through.
+
+#### Statements sqlglot would respell (#531, #551)
+
+These were passed through, or had only their keywords cased. They are laid out as written:
+
+- a string as an alias (`select a as 'X'`), a short date unit (`dateadd(dd, 1, d)`), and a column named like its date unit (`datepart(week, Week)`);
+- `ADD` with or without `COLUMN`;
+- a value written as one word (`current_user`, `current_time`, `localtime`);
+- a call sqlglot would print under another name (`date(a)`, `array(a)`, `log10(a)`, `mod(a, 7)`, `instr(a, b)`, T-SQL `DATENAME` and `EOMONTH`), or with fewer arguments (Databricks `transform(a, b, c)`, where the dropped name could also change case);
+- a T-SQL type in brackets or quotes (`[dbo].[MyType]`), also after `RETURNS`, and `[varbinary](max)` in a table with `TEXTIMAGE_ON`;
+- one string written in two quotes in one statement (`"x"` and `'x'`), a comma before a function in a Databricks `FROM`, and an index on a cast array (`array(a)::int[1]`).
+
+`weekday` as a date unit takes the keyword case in every date function, as other units do. A word before a dot is a name and keeps your case (`Current_Date.a`).
+
+#### `ALTER VIEW` (#558)
+
+- `ALTER VIEW v AS SELECT ...` is laid out as `CREATE VIEW` is: the head on its row, the query under it, comments included. Every earlier release kept it on one row. A query that has no layout keeps that row.
+
+#### Indented statements and blank rows (#547, #549, #546)
+
+- An indent never decides whether a statement is laid out. An indented `CREATE STATISTICS`, or a `CREATE TEMP TABLE ... AS` over several rows, is laid out as it is at the margin.
+- The gap above an indented T-SQL `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` is the one it has at the margin.
+- `SET`, `LOCK TABLE` and `ALTER TABLE` with a comment inside a comment are cased, where the dialect nests comments.
+
+### Output changes: comments and templates
+
+#### Comments that declined a statement (#306; R11, R22, P4a to P4o, P7f to P7h, D08, D10)
+
+- A comment is kept between clauses, before `UNION`, `FROM`, `WHERE`, `LIMIT`, a CTE, a `MERGE` branch or the `;`; in `CREATE TABLE`; in a function call, `IN` list, parenthesised predicate or operator chain (the expression stays as written); after `CASE`, window and scalar-subquery items; inside derived tables and `LATERAL`; after `DISTINCT`; and in a T-SQL procedure header.
+- A run of comments on one line is read as one. A `--` note before the `;` no longer changes the output on the second run.
+- A comment after `select` or another clause keyword, and `group by -- c` / `order by -- c`, no longer decline when the item moves to the next row. This holds in a CTE, a subquery, a body and an `IF` too, and after `SELECT DISTINCT` or `SELECT TOP n` (#559).
+- **A comment at the start of a subquery in `FROM` or `JOIN`**, after its `(` or its `SELECT`, has a row of its own: the `(` ends its row, with the comment and the query below it (#559).
+- A comment that cannot be placed declines its own statement, not the whole procedure, and the warning names the comment's line.
+
+#### Jinja block tags inside a statement (#337)
+
+`{% if %}`, `{% elif %}`, `{% else %}`, `{% for %}`, `{% set x = ... %}`, `{% do %}` and `{# #}` used to cause a parse error. They are now laid out like comments, each branch is formatted, and the template text is unchanged. A statement is still passed through when the layout would move SQL across a tag, when a tag is glued to the text around it, when a whitespace-stripping tag follows a line comment, or when it has more than 200 block tags. Under leading commas, a select list whose tag sits between an item and the next comma is kept as written; `comma_position = "trailing"` formats it.
+
+#### Off regions, skip and line endings
+
+- **New:** `-- sqlalign: off` / `on` and `-- fmt: off` / `on` keep a stretch of a file byte for byte, so a file that already holds `-- fmt: off` is now left alone there. Only the same tool's `on` closes a region, and with none it runs to the end of the file. A region that starts or ends inside a statement or a body keeps that whole statement, which counts as skipped (#341, #388).
+- `-- sqlalign: skip-file` in the comment block at the top leaves the file as written.
+- `-- sqlalign: skip` also works inside a T-SQL routine body and block, and a skipped statement is no longer recased in any body (#495, #486 to #488).
+- A line break inside a string, quoted name, dollar quote or block comment keeps its ending. Under `--line-ending auto` a file with mixed endings keeps the ending of every unchanged line; changed lines take CRLF if any line had it (R26).
+
+### Output changes: T-SQL
+
+#### Statement splitting and procedure bodies (#302; R1, R3, R6, R7, R10, R18, R24)
+
+- `OPEN`, `FETCH`, `CLOSE`, `DEALLOCATE`, `GOTO`, `REVERT`, `GRANT`, `REVOKE`, `DENY`, `USE`, `WAITFOR`, `DBCC`, `CHECKPOINT`, `KILL`, `SAVE`, a label and a second `ALTER TABLE` now start a statement without a `;`.
+- `DROP TABLE` followed by `IF`, `ALTER TABLE` followed by `DROP`, `SET` or `IF`, two `ALTER INDEX` in a row and `END TRY BEGIN CATCH` are separate statements.
+- A procedure body settles on the first run. A statement left as written moves as one piece.
+- `GO -- comment`, `go;` and `GO 3 ;` are batch separators, and `GO` takes the keyword case.
+- A bare `THROW` outside `CATCH` with no `;` before it (`select 1 throw`) is now read as an alias, as SQL Server reads it. Where that leaves a statement that does not parse, it is declined. `THROW` as a column or alias name no longer splits a statement (#436).
+
+#### Newly laid out (#307; R8, R9, R12, R13, R16, R20, R21)
+
+- `CREATE [OR ALTER] FUNCTION`, `ALTER FUNCTION`, `CREATE` and `ALTER TRIGGER` and `ALTER PROCEDURE` are laid out like `CREATE PROCEDURE`.
+- Script-level `IF`, `ELSE`, `WHILE`, `BEGIN ... END` and `TRY` / `CATCH` are laid out as inside a procedure.
+- A routine that follows a statement with no `;` is read whole to the next `GO`, and routines in one batch with no `GO` between them are laid out one by one (#494).
+- `FOR XML`, `FOR JSON`, `MERGE` without `INTO` and with `OUTPUT`, join hints, `TEXTIMAGE_ON`, `WITH SCHEMABINDING`, `DATA_COMPRESSION`, computed columns, CTE column lists, `CREATE TABLE #t`, `DELETE t WHERE ...` and `;WITH` after a terminated statement.
+- `PRINT`, `RAISERROR`, `THROW`, `SAVE TRAN`, `DENY`, `RECONFIGURE`, `CREATE STATISTICS` and `ALTER TABLE ... ENABLE|DISABLE TRIGGER` are kept as written and cased, not declined.
+- Routines and blocks with a comment after `AS`, before the statement of an `IF`, `ELSE` or `WHILE`, or between `END` and `ELSE`; a function with no `AS`; an empty statement; an `IF` before `GET CONVERSATION`, `MOVE CONVERSATION`, `ADD SIGNATURE` or `ADD SENSITIVITY CLASSIFICATION` (#496).
+
+#### `ALTER FUNCTION` and `ALTER TRIGGER` that may now be passed through whole (#491)
+
+1.8 reads them to the end of the batch, as `CREATE` forms are, so the statements after one, up to the next `GO`, are part of it. Where 1.7.0 laid out the pieces, a routine `CREATE` could not lay out is now passed through whole with them: a comment of several lines on a condition's or `ELSE`'s row with the statement after it, or between `END` and `TRY` or `CATCH`; a CLR function with no `AS` before `EXTERNAL NAME`; an `IF` before a statement sqlalign does not read; an off region or `skip` marker; a `BEGIN` or header split across Jinja branches; and invalid T-SQL such as an unbalanced `BEGIN ... END`.
+- **`ALTER TABLE t DROP ...` has every keyword cased**, here and in Snowflake, lists and `WITH (...)` options included. 1.7.0 left `drop` and what follows as written, or passed the statement through (#533).
+
+### Output changes: Postgres and Redshift (#308, #365; D18, D19, D22, P3a to P3i, P5a to P5k, P7a to P7j, P8p to P8za)
+
+- **plpgsql:** `FOR`, `FOREACH`, `WHILE` and `LOOP`, `CASE` statements and `<<labels>>` are laid out. `FOR r IN SELECT`, `RETURN QUERY` and `SELECT ... INTO a, b` get the layout of a query, and `INTO STRICT` and several targets are kept as written. A long `IF`, `ELSIF` or `WHEN` condition breaks before `OR`, else `AND`. `FETCH`, `MOVE`, `EXECUTE ... INTO`, `SAVEPOINT`, `RELEASE`, `ROLLBACK` and `COMMIT` are read. A note before `INTO` stays with its item (#404, #399).
+- **Queries and DML:** CTE column lists, `NOT IN (subquery)` in a join, `LATERAL` without an alias, `UNNEST ... WITH ORDINALITY` (on newer sqlglot; declined on 30.14), `INSERT INTO t (SELECT ...)`, `DELETE ... USING a, b`, `MERGE ... WHEN MATCHED AND`, `ON CONFLICT ... DO UPDATE ... WHERE (subquery)`, and `MERGE` after `WITH` (#405).
+- **Expressions:** `ROUND(x, 2)` keeps both arguments, `:name` binds keep their spelling, a Redshift column named `raw` stays unquoted, and backslashes in Redshift strings are kept.
+- **DDL:** `UNLOGGED`, `LIKE`, `WITH (...)` storage options, `TABLESPACE`, `ON COMMIT`, `IDENTITY` with `ENCODE`, `EXTERNAL TABLE`, materialized view `BACKUP` / `AUTO REFRESH`, `INOUT` and `NONATOMIC` parameters.
+- **Read-only transactions** (`begin read only`, `set transaction ...`) no longer give a parse error (#428).
+- **Kept as written without a warning:** `CREATE ROLE`, `USER`, `GROUP`, `SCHEMA ... AUTHORIZATION`, `ALTER TABLE ... APPEND FROM`, and psql meta-commands, which are now their own statement.
+- A Postgres `DO` block is no longer passed through for a keyword's letter case, and a Redshift `MERGE` with `INSERT VALUES` and no column list is formatted instead of failing (#446, #400).
+
+### Output changes: Snowflake and Databricks
+
+- Snowflake paths (`v:a.b[0]`, `v:"Quoted"`, `v:Name::string`), stage references (`@stage/path`, `@~`, `@%t`) and binds (`:x`, `:1`, `?`) are formatted and keep their spelling (#362).
+- `LATERAL FLATTEN` lays out, its alias as written. A `FLATTEN` as the first `FROM` item or inside `TABLE(...)` is still passed through (#371).
+- Snowflake `FILTER (WHERE ...)` is laid out. sqlalign does not check that Snowflake accepts it (#469).
+- `x NOT IN (subquery)` too long for its row in a `JOIN ... ON` is laid out.
+- A Databricks `CHAR(n)` or `VARCHAR(n)` cast keeps its words and length, and the statement is laid out. With `type_case` or `function_case` set, a `char` column is a type, not a function (#460, #438).
+- Databricks `DECLARE` no longer fails with an internal error (#396).
+
+### Settings added
+
+Every setting is a config key and a flag. A preset leaves all of these at their default.
+
+| Setting | Values (default first) | What it does |
+|---|---|---|
+| `indent_width` | `2`, a number | the width of one indent step (#335) |
+| `indent_style` | `spaces`, `tabs` | tabs for whole indent steps; alignment stays spaces |
+| `layout_style` | `hanging`, `block` | `block` puts a clause keyword on its own row with its contents indented (#336, #441) |
+| `keyword_case` | adds `preserve`, `capitalize` | keep each keyword's case, or capitalize each word (#331) |
+| `function_case`, `type_case` | `keyword`, `upper`, `lower`, `preserve`, `capitalize` | case built-in function and type names apart from keywords (#332) |
+| `literal_case` | `follow`, `preserve`, `upper`, `lower` | case of `TRUE`, `FALSE` and `NULL` |
+| `identifier_case` | `preserve`, `upper`, `lower` | fold unquoted names; `lower` for Postgres and Redshift, `upper` for Snowflake, an error elsewhere (#342, #420) |
+| `extra_keywords`, `extra_functions` | empty, lists | your own words to case as keywords or functions (#351) |
+| `operator_position` | `leading`, `trailing` | where `\|\|` and arithmetic operators go when a row breaks |
+| `column_list_layout`, `case_layout`, `in_list_layout`, `between_layout`, `boolean_layout` | `fit`, `expanded` | always expand |
+| `if_layout` | `fit`, `expanded` | expand a one-line `IF` in a `$$` body (#340) |
+| `explain_placement` | `own_line`, `inline` | where the query after `EXPLAIN` starts |
+| `body_query_placement` | `stepped`, `inline` | where the query after `FOR ... IN` and `RETURN QUERY` starts (#392) |
+| `keep_line_breaks` | `false`, `true` | keep your breaks between list items |
+| `blank_after_with` | `keep`, `drop`, `add` | the blank line after the last CTE |
+| `blank_lines_between_clauses` | `0`, a number | blank rows above each clause |
+| `semicolon_placement` | `inline`, `own_line` | the `;` of a multi-row statement |
+| `align_max_gap` | unset, a number | the most any row is padded |
+| `align_within_width` | `true`, `false` | `false` pads past the width, as 1.7 did |
+| `align_targets` | adds `trailing_comments`, `values` | align trailing notes and `VALUES` cells; neither is on by default |
+| `leading_comma_space` | `true`, `false` | `, b` or `,b` |
+| `final_newline` | `keep`, `ensure` | end the file with one line break |
+| `max_blank_lines` | unset, a number | cap every run of blank lines |
+| `keep_blank_lines_in_statement` | `false`, `true` | keep your blank lines inside a statement |
+| `strip_trailing_whitespace` | `true`, `false` | see layout defaults above |
+| `tsql_body_blank_lines` | unset, a number | blank lines between statements of a T-SQL routine |
+| `body_indent` | unset, a number | indent of a body's statements from `BEGIN` |
+| `body_tabs` | `spaces`, `keep` | a leading tab in a statement kept as written in a body |
+| `then_placement` | `inline`, `own_line` | where `THEN` goes in a `$$` body |
+| `format_script_bodies` | `false`, `true` | lay out Snowflake Scripting, Databricks SQL scripting and `DO` bodies (#338, #401) |
+| `other_off_markers` | `false`, `true` | also honor the off markers of SQL Prompt, sql-formatter and sql-parser-cst |
+| `line_ending` | `auto`, `lf`, `crlf` | now a config key too |
+
+Notes on these:
+
+- `preserve` and `capitalize` lay a statement out twice to find its keywords, and take about four times as long. A statement whose upper and lower case layouts differ is passed through with a warning (#387 reduced these).
+- `format_script_bodies` is separate from `format_dollar_bodies`. `REPEAT`, `LET x CURSOR FOR`, `DECLARE ... HANDLER` and labelled Databricks blocks are left as written.
+- `layout_style = "block"` covers queries, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CREATE TABLE`, views, `CREATE TABLE AS`, `ALTER`, `GRANT`, `REVOKE`, `DECLARE`, `DISTINCT ON` and the subqueries in a T-SQL `IF` or `WHILE` condition. A statement with a comment between the words of an expression keeps the hanging layout. Where one opens, the `IF` mostly stands alone with its condition a step in, as sqlfluff has it. Changing back to hanging leaves such a condition open.
+
+### Settings removed (#333)
+
+`neq_style` (`--neq-style`), `table_alias_style` (`--table-alias-style`) and `decimal_style` (`--decimal-style`) are gone, with no deprecation period. Naming one fails with exit `2` and nothing is written; under `--no-strict-config` it is a warning. sqlfluff has the rules that make these choices: CV01 for `<>` and `!=`, AL01 for `AS` on a table alias. It has none for `NUMERIC` and `DECIMAL`.
+
+### Command line, files and integrations (#310; R27 to R33, N10, N11a)
+
+- `--jobs N` or `-j auto` formats in worker processes, with the same output, messages and exit codes. Jobs are capped at the number of files and twice the usable CPUs.
+- **A cache of results, on by default,** outside the repository (`SQLALIGN_CACHE_DIR`, else your user cache directory). The key covers the versions, the dialect, every setting and the file's text. Entries are signed (`SQLALIGN_CACHE_SECRET`, 32 characters, sets the key in CI) and checked against the input before use. A directory other users can write to is refused. `--no-cache` turns it off, `--cache-dir` moves it, unused entries go after 30 days. On Windows it is off unless you pass `--cache-dir`.
+- `--check` and `--diff` end with a summary line on stderr, `--quiet` silences it, and `--check` says to use `--max-declines 0` when it passed over a declined statement. `--check` still exits `0` on a file it cannot parse.
+- `--report` goes to stderr with `--stdout` and `-`.
+- `--force-exclude` applies `exclude` to files named on the command line.
+- `python -m sqlalign` runs the command. `--init --dialect tsql` writes the dialect. `--print-sqlfluff-config --merge FILE` adds sqlalign's settings to your `.sqlfluff` without overwriting it.
+- **Files:** `--diff` output applies with `git apply -p0`; UTF-16 with a byte-order mark is formatted and saved as UTF-16; UTF-16 without one is named in an error; a directory named `x.sql`, `.git`, `node_modules`, link loops and unexpanded wildcards are handled; `--stdout` over several files no longer glues two together.
+- **Config:** a UTF-8 byte-order mark is read; a wrong value type, a negative width and another encoding are errors that name the problem; `--config` with `--isolated` is refused; `--no-strict-config` applies to a directory argument.
+- **sqlfluff (#349, #350):** run `sqlfluff fix`, then `sqlalign`, then `sqlfluff lint`. Output now passes the generated config's layout rules, CP01 and CP04, except for the known gaps listed in `tests/test_lint_clean_349.py`. The config excludes CP03 and CP05, no longer skips large files, and follows the new settings for names, semicolons, blank lines and capitalized keywords. `--lint` exits `4` when sqlfluff itself fails, runs sqlfluff once for all files, and no longer passes silently under the dbt templater.
+- **pre-commit:** a new `sqlalign-lint` hook; every hook sets `require_serial` and passes `--force-exclude`.
+- **GitHub action:** `uses: pua2/sqlalign@v1.8.0` installs 1.8.0; `lint` installs `sqlalign[lint]`; `paths` may hold a path with a space.
+
+### Python API and compiled sqlglot
+
+- `FormatResult` and `Decline` are typed and the package ships `py.typed`. `format_sql` reads CRLF text, and its `line_ending` argument now defaults to the style's value (R31).
+- A deeply nested statement formats instead of failing (R30); past 60,000 frames it is declined. `format_sql` from several threads no longer loses the recursion limit (#502).
+- **`sqlglot[c]` (compiled sqlglot):** the command, hooks and action now work, by loading sqlglot's `.py` files, at pure Python speed. `sqlalign.format` and `format_result` raise `RuntimeError`. In 1.7.0 every statement was passed through and the run exited `0` (#448, #452). Reinstall an editable checkout to pick up the new script entry point.
+- On some sqlglot releases in the supported range, sqlalign replaces a few parser methods that would otherwise loop for ever. The replacement applies to the whole process once sqlalign first formats something.
+
+### Declines, errors and exit codes (#303, #309; R4, R5, R19, R25, P2a to P2j)
+
+- **A layout sqlalign gives up on is a decline.** `MOD(a, 7)` (as `a % 7`), `a ^ 2`, `ADD_MONTHS`, `CONVERT_TIMEZONE`, `NOT RLIKE` and a string alias come back cased, with `layout abandoned (... would be respelt), keywords cased only`, and count in `--report` under `layout` and in `--max-declines`.
+- **A statement in a body that sqlalign cannot read is named,** `<KIND> in a body not read`, where 1.7 said nothing. An unread `INSERT`, `UPDATE`, `DELETE`, `MERGE` or `VALUES` counts even when nothing would change (#402).
+- **Messages name your SQL,** not a sqlglot class, and a body warning names its own line.
+- **Invalid or half-typed SQL is reported as `invalid` or `unsupported`,** not as a sqlalign bug or a feature to request (#462, #479, #490). A `LEFT`, `RIGHT` or `FULL JOIN` with no `ON` is named (#435).
+- **Lower-case `max`, `sysdate`, `openquery`, `string_split`, `TABLESAMPLE bernoulli` and the like** no longer decline for a change of case.
+- **Internal errors fixed:** `RETURNS NULL ON NULL INPUT` in a `$$` function header, `CREATE INDEX ... ON partition_scheme (col)`, `GET DIAGNOSTICS`, an apostrophe in a body comment, `DELETE` without `FROM`, a built-in with the wrong number of arguments, `SELECT ... INTO a, b` with no `FROM`, `ALTER SESSION SET`, and a bare `create` at the end of a Redshift file. A crash inside sqlglot's parser now declines one statement, not the whole file (#471).
+- **Hangs fixed:** half-typed `CREATE FUNCTION` headers, `NOT` in a column list, and unknown options in `SYSTEM_VERSIONING` or `DATA_DELETION` (#476, #423, #427, #444). One case remains: if sqlglot changes the last of these methods, its loop returns.
+- **A file with thousands of template rows is read about ten times faster:** each `{{ ... }}` on a row of its own was checked against all the ones before it.
+- **A statement with a comment inside each of many conditions or items** is read once, not once for each of them: 800 such conditions take about a second (#556).
+
+### Output that changed on a second run
+
+These now settle on the first run: text kept for a comment in it, with spaces or tabs (#413, #414, #473, #474); items after wide characters (#455); aliases beside a Jinja `for` loop (#458); `MERGE` without `INTO` under `river` (#526); a T-SQL template with code after it on its row (#527); trailing commas and `AND` under the trailing positions, which could also leave a blank row (#385); lower-case `dbt` output of routine headers and T-SQL blocks (#367).
+
+### `lower` and `capitalize` lay out what `upper` does (#387)
+
+Under `keyword_case = "lower"` many statements that were passed through, or laid out differently from `upper`, now match it: a type of your own in a T-SQL header, `WITH (DISTRIBUTION = ...)`, `UNNEST` in T-SQL, T-SQL table hints, Redshift `ENCODE`. Option words written as keywords (`autovacuum_enabled=OFF`) are one word in every case (#412).
+
+### Known limits
+
+- sqlfluff reads some words as names that sqlalign keeps as keywords, among them `SET x = ON` and `FORMAT CSV` in Postgres `COPY`. A `--noqa` comment on a row that is split stays on the last row.
+- Still passed through: a cast to an array type inside a Snowflake path (`v:a::array[0]`); a comment in an `INSERT` column list or a positional `GROUP BY`; a comment right after the `(` of a derived table that is a `UNION`, a `WITH` or a `VALUES` list; a cursor declaration with `ASENSITIVE`, `INSENSITIVE` or `FOR READ ONLY`; in Redshift, `MERGE ... INSERT ROW` and `INSERT DEFAULT VALUES`.
+- Databricks `DECLARE x INT DEFAULT 0` is cased and not laid out.
+
+### Decided
+
+- **#393:** the `N` of a national string is kept as written.
+- **R28:** a file named on the command line is excluded only with `--force-exclude`, and `exclude` stays relative to the directory you named. Writing a file still replaces it, which drops a hard link and, on Windows, an alternate data stream or an explicit ACL entry.
+- **N10, N11a:** `--check` keeps exit `0` on a file it cannot parse; `--max-declines 0` fails it.
+- **N6:** alignment is capped all or nothing. `align_max_gap` leaves a single long item out of the column.
+- **R16, R20, R21:** valid T-SQL that sqlglot cannot read stays declined, and the message says so: `+=`, `WITH XMLNAMESPACES`, `!<`, `!>`, `#100Match`, `db1..t.*`, `SPARSE`, `ROWGUIDCOL`, `OPENXML ... WITH`, `PARSE ... USING`, `SET TRANSACTION ISOLATION LEVEL SNAPSHOT`, `CREATE TYPE`, `CREATE SYNONYM`, `ALTER INDEX` and `UPDATE STATISTICS`.
+- **P1b, P8a to P8c, R23:** alignment is capped. This reverses the 1.7.0 decision not to cap it.
+- **P2c to P2h, P8m to P8o, R14:** a statement the layout cannot print without respelling is a named decline, not a handled one. `TOP n`, `CONVERT`, `STRPOS` and `CHARINDEX` are now laid out as written.
+- **P8j, P8k:** a keyword is cased everywhere or nowhere.
+- **D22, P7e:** sqlglot cannot parse a `name mode type` parameter list or `date_part('hour'::text, x)`. sqlalign formats the first and declines the second.
+- **P5l:** `%%` is client driver syntax, not SQL. A statement holding a bare `%%` is kept as written.
+- **P7k:** `EXISTS (...)` in a select item is not laid out.
+- **P8h:** a long `DROP TABLE a, b` list wraps only where sqlglot parses it; on 30.14 it does not.
+- **S6b, N11b, P6b, S2b, Issues 21 and 38:** `<>`, `!=` and `AS` on a table alias stay as written. There is no setting.
+- **P6a, Issue 37:** `LANGUAGE` and the other header properties stay where written.
+- **P6c:** a `NOT` written in front stays in front.
+- **P6d:** `body_indent` is a setting. Indentation in a body is spaces unless `indent_style = "tabs"`.
+- **S6a, Issue 22:** a body's closing `END` keeps the terminator you gave it.
+
+### For contributors
+
+`tools/differential.py` formats a licensed SQL corpus (`tests/corpus`) with the last release and with the checkout, and fails on an internal error, a changed token or string, a second-run change or a moved golden (#315, #359). It now compares `GO` lines (#379, #384).
+
 ## 1.7.0
 
 ### Output changes

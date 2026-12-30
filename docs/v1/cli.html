@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.8 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -186,8 +186,9 @@ dl.meta dd { margin:0; }
 <a href="cli.html" class='here'>CLI reference</a>
 <a href="dialects.html">Dialects</a>
 <a href="architecture.html">Architecture</a>
+<a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>
 <a href="faq.html">FAQ</a></nav>
-  <main id="main"><h2 id="all-flags">All flags<a class="anchor" href="#all-flags">#</a></h2><p>Generated from the parser, so it cannot fall behind it. The sections below explain the ones that need more than a line.</p><table><thead><tr><th>Flag</th><th>Description</th></tr></thead><tbody><tr><td><code>-h</code>, <code>--help</code></td><td>show this help message and exit</td></tr><tr><td><code>--version</code></td><td>print the version and exit</td></tr><tr><td><code>--check</code></td><td>do not write; exit 1 if any file would change</td></tr><tr><td><code>--stdout</code></td><td>write the result to stdout instead of the file</td></tr><tr><td><code>--diff</code></td><td>write nothing; print a unified diff of what would change (exit 1 if anything would)</td></tr><tr><td><code>--dialect</code> <code>databricks</code>, <code>postgres</code>, <code>redshift</code>, <code>snowflake</code>, <code>tsql</code></td><td>the SQL dialect to parse and print. Overrides a <code>dialect</code> in the config file (default: postgres)</td></tr><tr><td><code>--lines</code></td><td>format only statements overlapping these 1-based, inclusive line numbers; the rest of the file is left byte-identical. Repeatable. Applies to one file (or stdin), since line numbers mean nothing across several</td></tr><tr><td><code>--line-ending</code> <code>auto</code>, <code>lf</code>, <code>crlf</code></td><td>line endings to write: auto preserves the file's own (default)</td></tr><tr><td><code>--config</code></td><td>use this config file instead of discovering one</td></tr><tr><td><code>--exclude</code></td><td>skip files matching this glob when expanding a directory (repeatable; also settable as <code>exclude</code> in a config file)</td></tr><tr><td><code>--isolated</code></td><td>ignore any config file and use the built-in defaults</td></tr><tr><td><code>--show-config</code></td><td>print the effective settings as TOML and exit</td></tr><tr><td><code>--init</code></td><td>write a commented .sqlalign.toml in the current directory and exit; every setting is commented out, so the file changes nothing until you edit it</td></tr><tr><td><code>--gui</code></td><td>(experimental) open the settings panel with a live preview, and exit</td></tr><tr><td><code>--report</code></td><td>print a coverage summary: how many statements were formatted, and what the rest declined on. Adds output without changing the mode, so on its own it still rewrites; pair it with <code>--check</code> to survey without writing</td></tr><tr><td><code>--max-declines</code></td><td>exit 3 if more than N statements are passed through unformatted (implies --report)</td></tr><tr><td><code>--lint</code></td><td>after formatting, run sqlfluff over the result (needs the optional <code>sqlalign[lint]</code> extra)</td></tr><tr><td><code>--sqlfluff-config</code></td><td>lint with this sqlfluff config instead of the one discovered next to each file. For a shared config that lives outside the repository, which discovery cannot reach. Requires --lint</td></tr><tr><td><code>--print-sqlfluff-config</code></td><td>print a .sqlfluff that lets sqlfluff run alongside sqlalign without fighting it, and exit</td></tr><tr><td><code>--no-strict-config</code></td><td>warn on unknown config keys instead of failing</td></tr><tr><td><code>--preset</code> <code>compact</code>, <code>dbt</code>, <code>gitlab</code>, <code>house</code>, <code>river</code>, <code>trailing</code></td><td>named starting point; config keys and flags layer on top</td></tr><tr><td><code>--width</code></td><td>column the formatter tries to stay inside; 0 turns it off</td></tr><tr><td><code>--blank-lines-between-statements</code></td><td>force N blank lines between every pair of statements (default: one only between two multi-line statements)</td></tr><tr><td><code>--no-align</code></td><td>emit one space between tokens instead of aligning them into columns (same line structure, no padding)</td></tr><tr><td><code>--no-protect-templating</code></td><td>do not mask Jinja/dbt template expressions before formatting</td></tr><tr><td><code>--no-format-bodies</code></td><td>leave dollar-quoted ($$) procedure and function bodies untouched</td></tr><tr><td><code>--align-targets</code></td><td>comma-separated alignment targets to keep. Default is every target except table_names, which is opt-in because it pads the FROM/JOIN keyword out to a shared table column. Valid: aliases, case_results, column_aliases, column_constraints, column_types, join_conditions, operators, table_aliases, table_names</td></tr><tr><td><code>--comma-position</code> <code>leading</code>, <code>trailing</code></td><td>where the separator comma sits in a stacked list (default: leading)</td></tr><tr><td><code>--boolean-operator-position</code> <code>leading</code>, <code>trailing</code></td><td>where AND/OR sit when a predicate spans lines (default: leading)</td></tr><tr><td><code>--on-placement</code> <code>inline</code>, <code>own_line</code></td><td>whether a JOIN ON rides the table line or drops below it</td></tr><tr><td><code>--select-placement</code> <code>inline</code>, <code>own_line</code></td><td>whether the first select item rides the SELECT line</td></tr><tr><td><code>--select-indent</code></td><td>columns the select list indents under --select-placement own_line (default: 2)</td></tr><tr><td><code>--body-blank-lines</code></td><td>blank lines between the elements of a $$ body (default: 1)</td></tr><tr><td><code>--clause-keyword-align</code> <code>left</code>, <code>river</code></td><td>root clause keywords flush left, or right-aligned to a river</td></tr><tr><td><code>--river-gutter</code></td><td>column a river right-aligns clause keywords to (default: 6)</td></tr><tr><td><code>--keyword-case</code> <code>upper</code>, <code>lower</code></td><td>case for keywords, built-in function names and types (default: upper)</td></tr><tr><td><code>--neq-style</code> <code>!=</code>, <code><></code>, <code>preserve</code></td><td>spelling for the not-equal operator (default: !=; preserve keeps what each statement wrote)</td></tr><tr><td><code>--table-alias-style</code> <code>bare</code>, <code>as</code></td><td>print a table alias as <code>t a</code> (bare) or <code>t AS a</code></td></tr><tr><td><code>--decimal-style</code> <code>preserve</code>, <code>NUMERIC</code>, <code>DECIMAL</code></td><td>spelling for the NUMERIC/DECIMAL type (default: preserve, as written)</td></tr></tbody></table><pre><code>sqlalign [OPTIONS] FILE_OR_DIRECTORY...
+  <main id="main"><h2 id="all-flags">All flags<a class="anchor" href="#all-flags">#</a></h2><p>Generated from the parser, so it cannot fall behind it. The sections below explain the ones that need more than a line.</p><table><thead><tr><th>Flag</th><th>Description</th></tr></thead><tbody><tr><td><code>-h</code>, <code>--help</code></td><td>show this help message and exit</td></tr><tr><td><code>--version</code></td><td>print the version and exit</td></tr><tr><td><code>--check</code></td><td>do not write; exit 1 if any file would change</td></tr><tr><td><code>--stdout</code></td><td>write the result to stdout instead of the file</td></tr><tr><td><code>--diff</code></td><td>write nothing; print a unified diff of what would change (exit 1 if anything would)</td></tr><tr><td><code>--dialect</code> <code>databricks</code>, <code>postgres</code>, <code>redshift</code>, <code>snowflake</code>, <code>tsql</code></td><td>the SQL dialect to parse and print. Overrides a <code>dialect</code> in the config file (default: postgres)</td></tr><tr><td><code>--lines</code></td><td>format only statements overlapping these 1-based, inclusive line numbers; the rest of the file is left byte-identical. Repeatable. Applies to one file (or stdin), since line numbers mean nothing across several</td></tr><tr><td><code>--line-ending</code> <code>auto</code>, <code>lf</code>, <code>crlf</code></td><td>line endings to write: auto preserves the file's own (default); wins over <code>line_ending</code> in a config file</td></tr><tr><td><code>--jobs</code>, <code>-j</code></td><td>format files in N worker processes, or <code>auto</code> for one per CPU. Output, messages and exit codes are those of a serial run, in the same order (default: 1)</td></tr><tr><td><code>--no-cache</code></td><td>do not read or write the cache of formatted results</td></tr><tr><td><code>--cache-dir</code></td><td>keep the cache here (default: $SQLALIGN_CACHE_DIR, else the platform's user cache directory, never the repository)</td></tr><tr><td><code>--quiet</code>, <code>-q</code></td><td>print no summary line, and no hint, with --check or --diff</td></tr><tr><td><code>--config</code></td><td>use this config file instead of discovering one</td></tr><tr><td><code>--exclude</code></td><td>skip files matching this glob when expanding a directory (repeatable; also settable as <code>exclude</code> in a config file)</td></tr><tr><td><code>--force-exclude</code></td><td>apply the exclude patterns to files named on the command line too, for a caller (pre-commit) that passes every changed file by name</td></tr><tr><td><code>--isolated</code></td><td>ignore any config file and use the built-in defaults</td></tr><tr><td><code>--show-config</code></td><td>print the effective settings as TOML and exit</td></tr><tr><td><code>--init</code></td><td>write a commented .sqlalign.toml in the current directory and exit; every setting is commented out, so the file changes nothing until you edit it</td></tr><tr><td><code>--gui</code></td><td>(experimental) open the settings panel with a live preview, and exit</td></tr><tr><td><code>--report</code></td><td>print a coverage summary: how many statements were formatted, and what the rest declined on. Adds output without changing the mode, so on its own it still rewrites; pair it with <code>--check</code> to survey without writing</td></tr><tr><td><code>--max-declines</code></td><td>exit 3 if more than N statements are passed through unformatted (implies --report)</td></tr><tr><td><code>--lint</code></td><td>after formatting, run sqlfluff over the result (needs the optional <code>sqlalign[lint]</code> extra)</td></tr><tr><td><code>--sqlfluff-config</code></td><td>lint with this sqlfluff config instead of the one discovered next to each file. For a shared config that lives outside the repository, which discovery cannot reach. Requires --lint</td></tr><tr><td><code>--print-sqlfluff-config</code></td><td>print a .sqlfluff that lets sqlfluff run alongside sqlalign without fighting it, and exit</td></tr><tr><td><code>--merge</code></td><td>with --print-sqlfluff-config: print FILE (your .sqlfluff) with sqlalign's settings added, instead of a new file. Never overwrites FILE; redirect to a new file and compare</td></tr><tr><td><code>--no-strict-config</code></td><td>warn on unknown config keys instead of failing</td></tr><tr><td><code>--preset</code> <code>compact</code>, <code>dbt</code>, <code>gitlab</code>, <code>house</code>, <code>river</code>, <code>trailing</code></td><td>named starting point; config keys and flags layer on top</td></tr><tr><td><code>--width</code></td><td>column the formatter tries to stay inside; 0 turns it off</td></tr><tr><td><code>--blank-lines-between-statements</code></td><td>force N blank lines between every pair of statements (default: one only between two multi-line statements)</td></tr><tr><td><code>--max-blank-lines</code></td><td>cut every run of blank lines outside a literal, a comment and a statement kept as written to N, and drop the blank lines a file begins with (default: unset, runs keep their length)</td></tr><tr><td><code>--no-strip-trailing-whitespace</code></td><td>leave whitespace at the end of a line as written: after a <code>;</code>, on a blank line, after a comment</td></tr><tr><td><code>--final-newline</code> <code>keep</code>, <code>ensure</code></td><td>end the file with exactly one line break (ensure), or leave its ending as written (default: keep)</td></tr><tr><td><code>--keep-blank-lines-in-statement</code></td><td>keep a blank line written between two tokens of one statement, at the row break where the layout put them (default: dropped)</td></tr><tr><td><code>--keep-line-breaks</code></td><td>keep a break you wrote between two items of a list or clause, even where they would fit one line (default: the layout decides)</td></tr><tr><td><code>--tsql-body-blank-lines</code></td><td>force N blank lines between the statements of a T-SQL body (default: one beside a multi-line statement, none between one-liners)</td></tr><tr><td><code>--no-align-within-width</code></td><td>pad every column to its widest row even where that pushes a row past --width (default: a scope padding would push past the width is not padded)</td></tr><tr><td><code>--no-leading-comma-space</code></td><td>write a leading comma against its item (<code>,b</code>) instead of followed by a space (<code>, b</code>); the item keeps its column</td></tr><tr><td><code>--blank-lines-between-clauses</code></td><td>put N blank lines between the clauses of a query (default: 0)</td></tr><tr><td><code>--semicolon-placement</code> <code>inline</code>, <code>own_line</code></td><td>put the <code>;</code> of a statement that spans several rows on a row of its own (own_line), or at the end of its last row (inline, default)</td></tr><tr><td><code>--other-off-markers</code></td><td>also read Redgate SQL Prompt's, sql-formatter's and sql-parser-cst's off/on comments as <code>-- sqlalign: off</code> / <code>on</code> regions</td></tr><tr><td><code>--body-tabs</code> <code>spaces</code>, <code>keep</code></td><td>a leading tab on a line of a statement kept as written in a procedure body: spaces (default) or keep the tab</td></tr><tr><td><code>--no-align</code></td><td>emit one space between tokens instead of aligning them into columns (same line structure, no padding)</td></tr><tr><td><code>--no-protect-templating</code></td><td>do not mask Jinja/dbt template expressions before formatting</td></tr><tr><td><code>--no-format-bodies</code></td><td>leave dollar-quoted ($$) procedure and function bodies untouched</td></tr><tr><td><code>--format-script-bodies</code></td><td>also lay out Snowflake Scripting, Databricks SQL scripting and Postgres <code>DO $$</code> bodies, as a <code>$$</code> procedure body is</td></tr><tr><td><code>--align-targets</code></td><td>comma-separated alignment targets to keep. Default is every target except the opt-in ones: table_names (pads the FROM/JOIN keyword out to a shared table column), trailing_comments (one column for the <code>--</code> notes of consecutive rows) and values (the cells of VALUES rows). To add one, list the defaults and it. Valid: aliases, case_results, column_aliases, column_constraints, column_types, join_conditions, operators, table_aliases, table_names, trailing_comments, values</td></tr><tr><td><code>--align-max-gap</code></td><td>pad no row more than N spaces past where it falls; a row wider than that sits out of the column (default: unset, pad to the widest)</td></tr><tr><td><code>--if-layout</code> <code>fit</code>, <code>expanded</code></td><td>a one-line IF in a $$ body stays on one row when it fits (fit), or is always laid out on rows (expanded) (default: fit)</td></tr><tr><td><code>--explain-placement</code> <code>own_line</code>, <code>inline</code></td><td>the query after EXPLAIN starts on its own row or on the EXPLAIN row (default: own_line)</td></tr><tr><td><code>--body-query-placement</code> <code>stepped</code>, <code>inline</code></td><td>a $$ body's FOR ... IN or RETURN QUERY query starts a step under those words or on their row (default: stepped)</td></tr><tr><td><code>--blank-after-with</code> <code>keep</code>, <code>drop</code>, <code>add</code></td><td>the blank line between the last CTE and its query: the house rule (keep), none (drop), or one inside CREATE ... AS and before INSERT too (add) (default: keep)</td></tr><tr><td><code>--layout-style</code> <code>hanging</code>, <code>block</code></td><td>hang each continuation from the word that opens it (default: hanging), or put clause contents, subqueries and CASE rows a step in below it (block)</td></tr><tr><td><code>--comma-position</code> <code>leading</code>, <code>trailing</code></td><td>where the separator comma sits in a stacked list (default: leading)</td></tr><tr><td><code>--boolean-operator-position</code> <code>leading</code>, <code>trailing</code></td><td>where AND/OR sit when a predicate spans lines (default: leading)</td></tr><tr><td><code>--operator-position</code> <code>leading</code>, <code>trailing</code></td><td>|| and arithmetic operators at the start of the next row (leading, the default) or at the end of the row (trailing) when a chain wraps</td></tr><tr><td><code>--column-list-layout</code> <code>fit</code>, <code>expanded</code></td><td>expanded: one column per row in an INSERT, view, CTE or key column list (default fit: only when too long)</td></tr><tr><td><code>--case-layout</code> <code>fit</code>, <code>expanded</code></td><td>expanded: each WHEN, ELSE and END of a CASE on its own row (default fit: only when too long)</td></tr><tr><td><code>--in-list-layout</code> <code>fit</code>, <code>expanded</code></td><td>expanded: one item per row in an IN list of two or more (default fit: only when too long)</td></tr><tr><td><code>--between-layout</code> <code>fit</code>, <code>expanded</code></td><td>expanded: BETWEEN's AND on its own row (default fit: only when too long)</td></tr><tr><td><code>--boolean-layout</code> <code>fit</code>, <code>expanded</code></td><td>expanded: every AND and OR starts (or ends) a row (default fit: only when too long)</td></tr><tr><td><code>--on-placement</code> <code>inline</code>, <code>own_line</code></td><td>whether a JOIN ON rides the table line or drops below it</td></tr><tr><td><code>--then-placement</code> <code>inline</code>, <code>own_line</code></td><td>whether a $$ body's IF / ELSIF keeps THEN on the condition's line (default: inline) or drops it to a row of its own (1.7's form)</td></tr><tr><td><code>--select-placement</code> <code>inline</code>, <code>own_line</code></td><td>whether the first select item rides the SELECT line</td></tr><tr><td><code>--select-indent</code></td><td>columns the select list indents under --select-placement own_line (default: 2)</td></tr><tr><td><code>--indent-width</code></td><td>columns one step of indentation is: a CTE or subquery body, a stacked list, a wrapped continuation (default: 2)</td></tr><tr><td><code>--indent-style</code> <code>spaces</code>, <code>tabs</code></td><td>write indentation with spaces or tabs; a tab counts as --indent-width columns, alignment padding stays spaces (default: spaces)</td></tr><tr><td><code>--body-blank-lines</code></td><td>blank lines between the elements of a $$ body (default: 0)</td></tr><tr><td><code>--body-indent</code></td><td>columns a procedure body's statements sit in from BEGIN and END (default: indent_width; 0 is 1.7's flush $$ body)</td></tr><tr><td><code>--clause-keyword-align</code> <code>left</code>, <code>river</code></td><td>root clause keywords flush left, or right-aligned to a river</td></tr><tr><td><code>--river-gutter</code></td><td>column a river right-aligns clause keywords to (default: 6)</td></tr><tr><td><code>--keyword-case</code> <code>upper</code>, <code>lower</code>, <code>preserve</code>, <code>capitalize</code></td><td>case for keywords, built-in function names and types: upper (default), lower, preserve (each word as it was written) or capitalize (Select, Group By)</td></tr><tr><td><code>--function-case</code> <code>keyword</code>, <code>upper</code>, <code>lower</code>, <code>preserve</code>, <code>capitalize</code></td><td>case for built-in function names: keyword follows --keyword-case (default), or upper, lower, preserve, capitalize; your own functions never change</td></tr><tr><td><code>--type-case</code> <code>keyword</code>, <code>upper</code>, <code>lower</code>, <code>preserve</code>, <code>capitalize</code></td><td>case for built-in type names: keyword follows --keyword-case (default), or upper, lower, preserve, capitalize; your own types never change</td></tr><tr><td><code>--literal-case</code> <code>follow</code>, <code>preserve</code>, <code>upper</code>, <code>lower</code></td><td>case for TRUE, FALSE and NULL: follow --keyword-case (default), or preserve, upper, lower</td></tr><tr><td><code>--extra-keywords</code></td><td>words of your own to case as keywords, where a statement reads one as a bare value and never where it is a name</td></tr><tr><td><code>--extra-functions</code></td><td>functions of your own to case as built-in ones are</td></tr><tr><td><code>--identifier-case</code> <code>preserve</code>, <code>upper</code>, <code>lower</code></td><td>case for unquoted names, only where the dialect folds them: lower for postgres and redshift, upper for snowflake; refused for tsql and databricks (default: preserve)</td></tr><tr><td><code>--neq-style</code></td><td>==SUPPRESS==</td></tr><tr><td><code>--table-alias-style</code></td><td>==SUPPRESS==</td></tr><tr><td><code>--decimal-style</code></td><td>==SUPPRESS==</td></tr></tbody></table><pre><code>sqlalign [OPTIONS] FILE_OR_DIRECTORY...
 </code></pre>
 <p>Every flag below is the complete set: this page is written against
 <code>sqlalign --help</code> and nothing is omitted. New to the tool? Start with
@@ -208,15 +209,22 @@ committing these settings to a config file rather than typing them, see
 <tr>
 <td><code>files …</code></td>
 <td>required</td>
-<td>One or more files or directories. A <strong>directory</strong> is searched recursively for <code>*.sql</code>, in sorted order so a run is reproducible. At least one path is required, including with <code>--show-config</code>.</td>
+<td>One or more files or directories. A <strong>directory</strong> is searched recursively for <code>*.sql</code>, in sorted order so a run is reproducible. <code>.git</code> and <code>node_modules</code> are never walked (name a file inside one and it is formatted), a directory that happens to be called <code>x.sql</code> is not a file, and a link that loops back is walked once. A name with <code>*</code>, <code>?</code> or <code>[</code> that matches nothing on disk is expanded by sqlalign itself, so <code>sub\*.sql</code> works from PowerShell and cmd, where no shell does it; one that matches nothing is an error. At least one path is required, except with <code>--show-config</code>, <code>--print-sqlfluff-config</code>, <code>--init</code> and <code>--gui</code>.</td>
 </tr>
 <tr>
 <td><code>-h</code>, <code>--help</code></td>
 <td>none</td>
 <td>Print the usage summary and exit.</td>
 </tr>
+<tr>
+<td><code>--version</code></td>
+<td>none</td>
+<td>Print the installed version and exit.</td>
+</tr>
 </tbody>
 </table>
+<p>Where the <code>sqlalign</code> command is not on the <code>PATH</code>, <code>python -m sqlalign</code> runs the
+same thing.</p>
 <p>A single <code>-</code> reads stdin and writes the result to stdout, which is what an
 editor's format-on-save runs through a generic external-formatter setting:</p>
 <pre><code class="language-sh">cat query.sql | sqlalign -
@@ -250,7 +258,12 @@ flags change that.</p>
 <tr>
 <td><code>--diff</code></td>
 <td>off</td>
-<td>Write nothing. Print a unified diff of what would change. Exit <code>1</code> if anything would.</td>
+<td>Write nothing. Print a unified diff of what would change. Exit <code>1</code> if anything would. The patch applies with <code>git apply -p0</code> from the directory you ran it in: paths are written with <code>/</code> on every platform, and a last line with no newline carries the <code>\ No newline at end of file</code> marker.</td>
+</tr>
+<tr>
+<td><code>--quiet</code>, <code>-q</code></td>
+<td>off</td>
+<td>With <code>--check</code> or <code>--diff</code>, print no summary line and no hint.</td>
 </tr>
 <tr>
 <td><code>--lines START:END</code></td>
@@ -260,7 +273,7 @@ flags change that.</p>
 <tr>
 <td><code>--line-ending {auto,lf,crlf}</code></td>
 <td><code>auto</code></td>
-<td>Line endings to write. <code>auto</code> preserves each file's own: a CRLF file stays CRLF, and an already-formatted CRLF file does not report a spurious diff.</td>
+<td>Line endings to write. <code>auto</code> preserves each file's own: a CRLF file stays CRLF, and an already-formatted CRLF file does not report a spurious diff. Also the <code>line_ending</code> config key; the flag wins.</td>
 </tr>
 </tbody>
 </table>
@@ -268,12 +281,22 @@ flags change that.</p>
 argument error, not a silent precedence rule:</p>
 <pre><code>sqlalign: error: argument --stdout: not allowed with argument --check
 </code></pre>
+<p>With <code>--check</code> and <code>--diff</code> over more than one file, or none, the last line on stderr
+is a count, <code>sqlalign: 214 files checked, 3 would change</code>; a directory with no <code>.sql</code> file in it says so rather than
+passing silently. A write run prints nothing. <code>--stdout</code> over several files puts a
+newline between two when the first has none, so the last line of one never runs into
+the first of the next.</p>
 <p>A file with lone <code>\r</code> (classic-Mac) line endings is not a shape sqlalign models;
 it is passed through untouched with a warning.</p>
 <p>Files, stdin and stdout are UTF-8 whatever the system locale, and stdout writes
 exactly the line endings chosen above (no <code>\r\n</code> added on Windows). A UTF-8
-byte-order mark, as SSMS saves, is kept. A file that is not UTF-8 is reported
-and left unchanged.</p>
+byte-order mark, as SSMS saves, is kept.</p>
+<p>A UTF-16 file that starts with a byte-order mark (SSMS &quot;Unicode&quot;), little- or
+big-endian, is read and written back in its own encoding, mark and line endings
+kept; <code>-</code> and <code>--stdout</code> over one file write it in that encoding too. <code>--stdout</code>
+over several files is one stream, so it is all UTF-8. <code>--diff</code> is printed in UTF-8.
+Any other file that is not UTF-8, UTF-16 without a mark included, is reported and
+left unchanged.</p>
 <h2 id="file-selection">File selection<a class="anchor" href="#file-selection" aria-label="Link to this section">#</a></h2>
 <table>
 <thead>
@@ -293,9 +316,169 @@ and left unchanged.</p>
 </table>
 <p>A file you name explicitly on the command line is <strong>never</strong> excluded. Naming it
 is a clearer signal of intent than a pattern in a config file.</p>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--force-exclude</code></td>
+<td>off</td>
+<td>Apply the exclude patterns (<code>--exclude</code> and the config's) to files named on the command line as well. For a caller that passes every changed file by name, which is what pre-commit does. Patterns from a config are matched against the path relative to that config's directory.</td>
+</tr>
+</tbody>
+</table>
 <p>Exclusions are resolved per directory argument, before per-file style
 resolution, from <code>--exclude</code> plus the <code>exclude</code> key of the config discovered at
 that directory.</p>
+<h2 id="speed">Speed<a class="anchor" href="#speed" aria-label="Link to this section">#</a></h2>
+<p>A run formats every file in one process by default. <code>--jobs</code> spreads the files
+over worker processes, and a cache of formatted results lets a file that has not
+changed skip formatting altogether. They combine.</p>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--jobs N</code>, <code>-j N</code></td>
+<td><code>1</code></td>
+<td>Format files in <code>N</code> worker processes, or <code>auto</code> for one per CPU. Never more than the number of files or twice the CPUs the process may use (61 on Windows). Everything printed, every exit code and every file written is what a serial run produces, in input order. Below two files, or with <code>-</code> (stdin), it runs in-process. A worker that dies is reported against its file and exits <code>2</code>.</td>
+</tr>
+<tr>
+<td><code>--no-cache</code></td>
+<td>off</td>
+<td>Do not read or write the cache.</td>
+</tr>
+<tr>
+<td><code>--cache-dir DIR</code></td>
+<td>see below</td>
+<td>Keep the cache in <code>DIR</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>The cache holds, for each file, what formatting it produced: the text, the
+warnings and the declines, so a cached run reports exactly what an uncached one
+does, <code>--report</code> counts included. An entry is found by a hash of everything that
+decides the answer: the sqlalign and sqlglot versions and the installed code,
+the dialect, every resolved setting, the <code>--lines</code> ranges, the line ending and the
+file's own text. A change to any of them is a different key, so an entry can go
+stale only in the sense that nothing asks for it again; a file edited back to an
+earlier text is answered from that text's entry.</p>
+<p>Cache hits are signed. Each entry carries an HMAC-SHA256 over the whole entry (text,
+warnings, declines, outcomes) and its own key, made with a random key kept in your user
+state directory, outside the cache, readable by you alone and created on first use. The
+entry key already covers the sqlalign and sqlglot versions, every option and the input
+bytes. An entry without a valid signature (planted, edited, renamed or from another
+key) is deleted and formatted again.
+A cache directory that another user owns, or that group or others can write to, is not
+used at all (one warning on stderr). A new directory is created <code>0700</code> and marked with a
+<code>CACHEDIR.TAG</code>. Only a marked directory is ever cleaned, and only of files named like
+entries, so <code>--cache-dir</code> pointed at a folder of your own files deletes none of them.</p>
+<p>It lives outside the repository: <code>$SQLALIGN_CACHE_DIR</code> if set, otherwise
+<code>~/Library/Caches/sqlalign</code> on macOS, <code>$XDG_CACHE_HOME/sqlalign</code> (<code>~/.cache/sqlalign</code>) elsewhere. On Windows there is no
+default: the standard library cannot check who owns a directory there, so the cache is
+off unless you name one with <code>--cache-dir</code> or <code>$SQLALIGN_CACHE_DIR</code>. It is safe to delete at
+any time. Entries not used for 30 days are removed, checked at most once a day. A
+cache that cannot be written (read-only, full) is ignored. A statement that hit an
+internal error is never cached. In CI, restore and save the directory between runs
+to keep it warm, and set <code>SQLALIGN_CACHE_SECRET</code> to the same secret in every job: the
+signing key is otherwise per machine, so a restored cache without it only misses. The
+secret must be at least 32 characters (a shorter one is refused with one line on stderr
+and no cache is used). Generate it with
+<code>python -c &quot;import secrets; print(secrets.token_hex(32))&quot;</code>, keep it in the CI's secret
+store, and never expose it to untrusted branches (fork pull requests): whoever has it
+can write entries that are believed.</p>
+<h2 id="reports-and-gates">Reports and gates<a class="anchor" href="#reports-and-gates" aria-label="Link to this section">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--report</code></td>
+<td>off</td>
+<td>Print a coverage summary: how many statements were formatted and what the rest declined on (a statement whose layout was abandoned, <code>layout abandoned: ^ would be respelt</code>, is a decline and is not counted as handled). Adds output without changing the mode, so on its own it still rewrites; pair it with <code>--check</code> to survey without writing. With <code>--stdout</code>, or for <code>-</code>, the report goes to <strong>stderr</strong> so the SQL on stdout stays clean.</td>
+</tr>
+<tr>
+<td><code>--max-declines N</code></td>
+<td>none</td>
+<td>Exit <code>3</code> if more than <code>N</code> statements were declined: passed through, or cased but not laid out (implies <code>--report</code>). <code>N</code> is 0 or more.</td>
+</tr>
+</tbody>
+</table>
+<p><code>--check</code> fails on a file that would change, and a declined statement does not make
+it change: a statement passed through untouched is clean, and exits <code>0</code>. A decline
+that still recases the keywords (<code>layout abandoned</code>, <code>select mod(a, 7)</code> in lower
+case) would change the file, so it counts as a change and exits <code>1</code>. When a
+statement was declined, <code>--check</code> says so on stderr and names <code>--max-declines 0</code>,
+the flag that makes a decline fail with <code>3</code>.</p>
+<h2 id="linting">Linting<a class="anchor" href="#linting" aria-label="Link to this section">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--lint</code></td>
+<td>off</td>
+<td>After formatting, run sqlfluff over the result (needs the optional <code>sqlalign[lint]</code> extra). The dialect is passed to sqlfluff where the repository's own config names none.</td>
+</tr>
+<tr>
+<td><code>--sqlfluff-config PATH</code></td>
+<td>discovered</td>
+<td>Lint with this sqlfluff config instead of the one discovered next to each file. For a shared config that lives outside the repository. Requires <code>--lint</code>.</td>
+</tr>
+<tr>
+<td><code>--print-sqlfluff-config</code></td>
+<td>off</td>
+<td>Print a <code>.sqlfluff</code> that lets sqlfluff run alongside sqlalign without fighting it, for the dialect and settings that apply to the first file given, and exit.</td>
+</tr>
+<tr>
+<td><code>--merge FILE</code></td>
+<td>none</td>
+<td>With <code>--print-sqlfluff-config</code>: print <code>FILE</code> (your <code>.sqlfluff</code>, <code>setup.cfg</code> or <code>tox.ini</code>) with sqlalign's settings added instead of a new file. Never writes <code>FILE</code>: redirect to a new one and compare. A key you set keeps your value (a note on stderr says where sqlalign would differ); <code>exclude_rules</code> gains the missing rules in front of yours.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="utilities">Utilities<a class="anchor" href="#utilities" aria-label="Link to this section">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--init</code></td>
+<td>off</td>
+<td>Write a commented <code>.sqlalign.toml</code> in the current directory and exit. Every setting is commented out, so the file changes nothing until you edit it. <code>--preset</code> and <code>--dialect</code> are written live: choosing one is the decision you just made. It refuses to overwrite a file.</td>
+</tr>
+<tr>
+<td><code>--gui</code></td>
+<td>off</td>
+<td><em>(Experimental)</em> open the settings panel with a live preview, and exit.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="configuration">Configuration<a class="anchor" href="#configuration" aria-label="Link to this section">#</a></h2>
 <p>sqlalign reads a <code>.sqlalign.toml</code>, or a <code>[tool.sqlalign]</code> table in a
 <code>pyproject.toml</code>, discovered by walking up from each file being formatted.
@@ -312,7 +495,7 @@ Precedence is <strong>built-in defaults → preset → config file → command-l
 <tr>
 <td><code>--config PATH</code></td>
 <td>discovered</td>
-<td>Use this config file instead of discovering one.</td>
+<td>Use this config file instead of discovering one. Cannot be combined with <code>--isolated</code>.</td>
 </tr>
 <tr>
 <td><code>--isolated</code></td>
@@ -327,7 +510,7 @@ Precedence is <strong>built-in defaults → preset → config file → command-l
 <tr>
 <td><code>--no-strict-config</code></td>
 <td>off</td>
-<td>Warn on unknown config keys instead of failing. By default an unknown key is a hard <strong>error</strong> (exit <code>2</code>). A typo in a committed config would otherwise mean a team believes it has a setting it does not have.</td>
+<td>Warn on unknown config keys instead of failing, also for the <code>exclude</code> read while a directory is expanded. By default an unknown key is a hard <strong>error</strong> (exit <code>2</code>). A typo in a committed config would otherwise mean a team believes it has a setting it does not have.</td>
 </tr>
 <tr>
 <td><code>--dialect {databricks,postgres,redshift,snowflake,tsql}</code></td>
@@ -343,32 +526,66 @@ Its output is valid TOML you can paste straight into a config file:</p>
 </code></pre>
 <pre><code class="language-toml"># built-in defaults (no config file found)
 width = 100
+layout_style = &quot;hanging&quot;
 align = true
 align_targets = [&quot;aliases&quot;, &quot;case_results&quot;, &quot;column_aliases&quot;, &quot;column_constraints&quot;, &quot;column_types&quot;, &quot;join_conditions&quot;, &quot;operators&quot;, &quot;table_aliases&quot;]
+# align_max_gap is unset: every row is padded to the widest one.
+align_within_width = true
+if_layout = &quot;fit&quot;
+column_list_layout = &quot;fit&quot;
+case_layout = &quot;fit&quot;
+in_list_layout = &quot;fit&quot;
+between_layout = &quot;fit&quot;
+boolean_layout = &quot;fit&quot;
+explain_placement = &quot;own_line&quot;
+body_query_placement = &quot;stepped&quot;
+blank_after_with = &quot;keep&quot;
 comma_position = &quot;leading&quot;
+leading_comma_space = true
 boolean_operator_position = &quot;leading&quot;
+operator_position = &quot;leading&quot;
 on_placement = &quot;inline&quot;
+then_placement = &quot;inline&quot;
 select_placement = &quot;inline&quot;
 select_indent = 2
+indent_width = 2
+indent_style = &quot;spaces&quot;
 clause_keyword_align = &quot;left&quot;
 river_gutter = 6
+body_blank_lines = 0
+body_tabs = &quot;spaces&quot;
+blank_lines_between_clauses = 0
+semicolon_placement = &quot;inline&quot;
+other_off_markers = false
+strip_trailing_whitespace = true
+final_newline = &quot;keep&quot;
+keep_blank_lines_in_statement = false
+keep_line_breaks = false
 format_dollar_bodies = true
-neq_style = &quot;!=&quot;
-decimal_style = &quot;preserve&quot;
-table_alias_style = &quot;bare&quot;
+format_script_bodies = false
 keyword_case = &quot;upper&quot;
+function_case = &quot;keyword&quot;
+type_case = &quot;keyword&quot;
+identifier_case = &quot;preserve&quot;
+literal_case = &quot;follow&quot;
+extra_keywords = []
+extra_functions = []
+line_ending = &quot;auto&quot;
 protect_templating = true
 # blank_lines_between_statements is unset: one blank line between two
 # multi-line statements, none otherwise. Set an integer to force a count.
+# max_blank_lines is unset: a run of blank lines keeps the length it was written with.
+# tsql_body_blank_lines is unset: one blank line beside a multi-line statement in a
+# T-SQL body, none between one-liners. Set an integer to force a count.
 </code></pre>
 <h3 id="valid-config-keys">Valid config keys<a class="anchor" href="#valid-config-keys" aria-label="Link to this section">#</a></h3>
 <p>Every key below is accepted in <code>.sqlalign.toml</code> or <code>[tool.sqlalign]</code>. Anything
 else is an error unless you pass <code>--no-strict-config</code>.</p>
-<p><code>align</code> · <code>align_targets</code> · <code>blank_lines_between_statements</code> ·
-<code>boolean_operator_position</code> · <code>clause_keyword_align</code> · <code>comma_position</code> ·
-<code>decimal_style</code> · <code>dialect</code> · <code>exclude</code> · <code>format_dollar_bodies</code> · <code>keyword_case</code> ·
-<code>neq_style</code> · <code>on_placement</code> · <code>preset</code> · <code>protect_templating</code> · <code>river_gutter</code> ·
-<code>select_indent</code> · <code>select_placement</code> · <code>table_alias_style</code> · <code>width</code></p>
+<p><code>align</code> · <code>align_max_gap</code> · <code>align_targets</code> · <code>align_within_width</code> · <code>blank_after_with</code> · <code>blank_lines_between_clauses</code> · <code>body_query_placement</code> · <code>body_tabs</code> · <code>leading_comma_space</code> · <code>other_off_markers</code> · <code>semicolon_placement</code> · <code>blank_lines_between_statements</code> ·
+<code>boolean_operator_position</code> · <code>operator_position</code> · <code>clause_keyword_align</code> · <code>comma_position</code> ·
+<code>dialect</code> · <code>exclude</code> · <code>explain_placement</code> · <code>format_dollar_bodies</code> · <code>format_script_bodies</code> · <code>function_case</code> · <code>identifier_case</code> · <code>literal_case</code> · <code>extra_keywords</code> · <code>extra_functions</code> · <code>if_layout</code> · <code>column_list_layout</code> · <code>case_layout</code> · <code>in_list_layout</code> · <code>between_layout</code> · <code>boolean_layout</code> ·
+<code>final_newline</code> · <code>keep_blank_lines_in_statement</code> · <code>keep_line_breaks</code> · <code>keyword_case</code> · <code>layout_style</code> · <code>line_ending</code> · <code>max_blank_lines</code> · <code>body_blank_lines</code> · <code>body_indent</code> · <code>indent_style</code> · <code>indent_width</code> · <code>on_placement</code> · <code>preset</code> · <code>protect_templating</code> · <code>river_gutter</code> ·
+<code>select_indent</code> · <code>select_placement</code> · <code>strip_trailing_whitespace</code> · <code>then_placement</code> · <code>tsql_body_blank_lines</code> · <code>type_case</code> · <code>width</code></p>
 <h2 id="formatting-a-selection">Formatting a selection<a class="anchor" href="#formatting-a-selection" aria-label="Link to this section">#</a></h2>
 <pre><code class="language-console">$ sqlalign --lines 40:58 models/orders.sql        # just those lines
 $ sqlalign --lines 12 --lines 40:58 orders.sql    # two selections
@@ -377,7 +594,8 @@ $ sqlalign --diff --lines 40:58 orders.sql        # review before writing
 <p><strong>The unit is the statement, not the line.</strong> Half a statement does not parse, so
 a range starting or ending inside one formats that statement entire, which is
 also what a dragged editor selection means. A range that covers only blank lines
-selects nothing and the file is left alone.</p>
+selects nothing and the file is left alone. A statement inside an <code>-- sqlalign: off</code>
+region is left as written whatever the range says.</p>
 <p>Everything outside the range is byte-identical, including the blank lines around
 it. Asking for line 12 is not asking for the spacing at line 40 to be
 normalised.</p>
@@ -386,7 +604,7 @@ reformat in one commit: format the lines your change touches, leave the rest,
 and the review stays about your change. For an editor filter that hands over
 just the selected text (a visual selection piped through <code>:!</code> in vim), use
 stdin instead: <code>sqlalign -</code> formats what it is given and needs no line numbers.</p>
-<p><code>--line-ending</code> is the only setting with no config key. Three
+<p>Three
 of the four <code>--no-*</code> flags map onto the positive keys: <code>--no-align</code> is
 <code>align = false</code>, <code>--no-protect-templating</code> is <code>protect_templating = false</code>, and
 <code>--no-format-bodies</code> is <code>format_dollar_bodies = false</code>. The fourth,
@@ -410,7 +628,7 @@ file itself is read.</p>
 <tr>
 <td><code>--width WIDTH</code></td>
 <td><code>100</code></td>
-<td>Target line width for wrapping decisions. Not a hard cap: a construct anchored deep in an indent gets a floor of <code>anchor + 60</code>, plus 5 characters of grace, so alignment is never sacrificed to shave two columns.</td>
+<td>Line width. Long expressions wrap past it, and an alignment scope whose padding would pass it is not padded. A row is held to the width, the <code>;</code> included; a construct anchored deep in an indent gets <code>anchor + 60</code> columns, plus 5 characters of grace.</td>
 </tr>
 <tr>
 <td><code>--blank-lines-between-statements N</code></td>
@@ -424,7 +642,7 @@ file itself is read.</p>
 </tr>
 <tr>
 <td><code>--align-targets a,b,…</code></td>
-<td>all but <code>table_names</code></td>
+<td>all but <code>table_names</code>, <code>trailing_comments</code>, <code>values</code></td>
 <td>Comma-separated alignment columns to keep. Anything left out collapses to a single space. See the table below.</td>
 </tr>
 <tr>
@@ -438,24 +656,209 @@ file itself is read.</p>
 <td>Where <code>AND</code>/<code>OR</code> sit when a predicate spans lines. The condition column is identical either way, and only the operator moves.</td>
 </tr>
 <tr>
+<td><code>--layout-style {hanging,block}</code></td>
+<td><code>hanging</code> <em>(house)</em></td>
+<td><code>block</code> puts a clause keyword on its own row with its contents a step in, and indents subqueries and <code>CASE</code> rows. It aligns no column in a query. See <a href="style.html#layout-style-block-indentation">layout_style</a>.</td>
+</tr>
+<tr>
+<td><code>--operator-position {leading,trailing}</code></td>
+<td><code>leading</code></td>
+<td>Where <code>||</code> and arithmetic operators sit when a chain of them wraps.</td>
+</tr>
+<tr>
+<td><code>--keep-line-breaks</code></td>
+<td>off</td>
+<td>Keep a break you wrote between two items of a list or clause, even where they would fit one line.</td>
+</tr>
+<tr>
+<td><code>--column-list-layout {fit,expanded}</code></td>
+<td><code>fit</code></td>
+<td>Always put one column per row in an <code>INSERT</code>, view, CTE or key column list.</td>
+</tr>
+<tr>
+<td><code>--case-layout {fit,expanded}</code></td>
+<td><code>fit</code></td>
+<td>Always put each <code>WHEN</code>, <code>ELSE</code> and <code>END</code> of a <code>CASE</code> on its own row.</td>
+</tr>
+<tr>
+<td><code>--in-list-layout {fit,expanded}</code></td>
+<td><code>fit</code></td>
+<td>Always put one item per row in an <code>IN</code> list of two or more.</td>
+</tr>
+<tr>
+<td><code>--between-layout {fit,expanded}</code></td>
+<td><code>fit</code></td>
+<td>Always put <code>BETWEEN</code>'s <code>AND</code> on its own row.</td>
+</tr>
+<tr>
+<td><code>--boolean-layout {fit,expanded}</code></td>
+<td><code>fit</code></td>
+<td>Always break every <code>AND</code>/<code>OR</code> chain.</td>
+</tr>
+<tr>
 <td><code>--on-placement {inline,own_line}</code></td>
 <td><code>inline</code> <em>(house)</em></td>
 <td>Whether a <code>JOIN</code>'s <code>ON</code> rides the table line or drops below it. <strong><code>own_line</code> retires the FROM-block-wide <code>ON</code> column</strong> (there is no longer an <code>ON</code> after each alias to align), so <code>join_conditions</code> has nothing to act on.</td>
 </tr>
 <tr>
-<td><code>--keyword-case {upper,lower}</code></td>
+<td><code>--then-placement {inline,own_line}</code></td>
+<td><code>inline</code> <em>(house)</em></td>
+<td>Whether a <code>$$</code> body's <code>IF</code> and <code>ELSIF</code> keep <code>THEN</code> on the condition's row (<code>inline</code>, the statements one step under it) or drop it to a row of its own with a lone statement after it (<code>own_line</code>, 1.7's form).</td>
+</tr>
+<tr>
+<td><code>--select-placement {inline,own_line}</code></td>
+<td><code>inline</code> <em>(house)</em></td>
+<td>Whether the first select item rides the <code>SELECT</code> line.</td>
+</tr>
+<tr>
+<td><code>--select-indent N</code></td>
+<td><code>2</code></td>
+<td>Columns the select list indents under <code>--select-placement own_line</code>. 1 or more. Its own width: <code>--indent-width</code> does not move it.</td>
+</tr>
+<tr>
+<td><code>--indent-width N</code></td>
+<td><code>2</code></td>
+<td>Columns one step of indentation is: a CTE or subquery body, a stacked list, an own-line <code>ON</code>, a wrapped continuation, a procedure body's levels. Columns that hang from a word are alignment and do not move. 1 or more.</td>
+</tr>
+<tr>
+<td><code>--max-blank-lines N</code></td>
+<td>unset</td>
+<td>Cut every run of blank lines outside a string, a block comment and a statement kept as written to N, and drop the blank lines a file begins with.</td>
+</tr>
+<tr>
+<td><code>--no-strip-trailing-whitespace</code></td>
+<td>trailing whitespace is stripped</td>
+<td>Leave whitespace after a <code>;</code>, on a blank line and after a comment as written.</td>
+</tr>
+<tr>
+<td><code>--final-newline {keep,ensure}</code></td>
+<td><code>keep</code></td>
+<td><code>ensure</code> ends the file with exactly one line break.</td>
+</tr>
+<tr>
+<td><code>--keep-blank-lines-in-statement</code></td>
+<td>off</td>
+<td>Keep a blank line written between two tokens of one statement, at the row break where its token landed.</td>
+</tr>
+<tr>
+<td><code>--tsql-body-blank-lines N</code></td>
+<td>unset</td>
+<td>Force N blank lines between the statements of a T-SQL body.</td>
+</tr>
+<tr>
+<td><code>--align-max-gap N</code></td>
+<td>unset</td>
+<td>Pad no row more than N spaces; a row wider than that sits out of the column.</td>
+</tr>
+<tr>
+<td><code>--no-align-within-width</code></td>
+<td>off <em>(a scope padding would push past <code>--width</code> is not padded)</em></td>
+<td>Pad every row to the widest one whatever the width, as 1.7 did. Needs alignment on; <code>--no-align</code> stays separate.</td>
+</tr>
+<tr>
+<td><code>--no-leading-comma-space</code></td>
+<td>off <em>(<code>, b</code>)</em></td>
+<td>Write a leading comma against its item (<code>,b</code>): the item keeps its column, the comma moves one column right. Does nothing under <code>--comma-position trailing</code>.</td>
+</tr>
+<tr>
+<td><code>--blank-lines-between-clauses N</code></td>
+<td><code>0</code></td>
+<td>N blank rows above each <code>FROM</code>, <code>WHERE</code>, <code>GROUP BY</code>, <code>HAVING</code>, <code>ORDER BY</code>, <code>LIMIT</code> ... of a query. Not more than <code>--max-blank-lines</code>.</td>
+</tr>
+<tr>
+<td><code>--semicolon-placement {inline,own_line}</code></td>
+<td><code>inline</code></td>
+<td><code>own_line</code> puts the <code>;</code> of a statement that spans several rows on a row of its own (sqlfluff CV06 <code>multiline_newline</code>; the generated <code>.sqlfluff</code> sets it).</td>
+</tr>
+<tr>
+<td><code>--other-off-markers</code></td>
+<td>off</td>
+<td>Also read other formatters' off/on comments as format-off regions: Redgate SQL Prompt's <code>-- SQL Prompt formatting off</code>/<code>on</code>, sql-formatter's <code>/* sql-formatter-disable */</code>/<code>enable</code>, prettier-plugin-sql-cst's <code>/* sql-parser-cst-disable */</code>/<code>enable</code>. Each alone on its line.</td>
+</tr>
+<tr>
+<td><code>--body-tabs {spaces,keep}</code></td>
+<td><code>spaces</code></td>
+<td>A leading tab on a line of a statement kept as written in a procedure body: written as spaces, or left as a tab (1.7).</td>
+</tr>
+<tr>
+<td><code>--if-layout {fit,expanded}</code></td>
+<td><code>fit</code></td>
+<td>Keep a one-line <code>IF</code> in a <code>$$</code> body on one row when it fits, or always lay it out on rows.</td>
+</tr>
+<tr>
+<td><code>--explain-placement {own_line,inline}</code></td>
+<td><code>own_line</code></td>
+<td>Start the query after <code>EXPLAIN</code> on its own row, or on the <code>EXPLAIN</code> row.</td>
+</tr>
+<tr>
+<td><code>--body-query-placement {stepped,inline}</code></td>
+<td><code>stepped</code></td>
+<td>Start the query of a <code>$$</code> body's <code>FOR ... IN</code> or <code>RETURN QUERY</code> a step under those words, or on their row.</td>
+</tr>
+<tr>
+<td><code>--blank-after-with {keep,drop,add}</code></td>
+<td><code>keep</code></td>
+<td>The blank line between the last CTE and its query: the house rule, none, or one everywhere.</td>
+</tr>
+<tr>
+<td><code>--indent-style {spaces,tabs}</code></td>
+<td><code>spaces</code></td>
+<td>Write indentation with spaces or tabs. A tab leads a line for each whole step and counts as <code>--indent-width</code> columns; alignment padding stays spaces.</td>
+</tr>
+<tr>
+<td><code>--body-blank-lines N</code></td>
+<td><code>0</code></td>
+<td>Blank lines between the elements of a <code>$$</code> body and after its <code>AS $$</code> row. 0 or more; <code>1</code> is 1.7's gap.</td>
+</tr>
+<tr>
+<td><code>--body-indent N</code></td>
+<td>unset</td>
+<td>Columns a procedure body's statements sit in from <code>BEGIN</code> and <code>END</code>. Unset: one <code>--indent-width</code>, in a <code>$$</code> body and a T-SQL body alike. 0 is 1.7's flush <code>$$</code> body. 0 or more.</td>
+</tr>
+<tr>
+<td><code>--clause-keyword-align {left,river}</code></td>
+<td><code>left</code> <em>(house)</em></td>
+<td>Root clause keywords flush left, or right-aligned to a river.</td>
+</tr>
+<tr>
+<td><code>--river-gutter N</code></td>
+<td><code>6</code></td>
+<td>The column a river right-aligns clause keywords to. 2 or more.</td>
+</tr>
+<tr>
+<td><code>--keyword-case {upper,lower,preserve,capitalize}</code></td>
 <td><code>upper</code> <em>(house)</em></td>
-<td>Case for keywords, built-in function names and type names. Your own functions, identifiers and string literals are never touched.</td>
+<td>Case for keywords, and for built-in function and type names unless the next two flags set them. <code>preserve</code> keeps each keyword in the case it was written in, in a statement kept as written too; <code>capitalize</code> writes <code>Select</code>, <code>Group By</code>. Your own functions, identifiers and string literals are never touched.</td>
 </tr>
 <tr>
-<td><code>--neq-style {!=,&lt;&gt;,preserve}</code></td>
-<td><code>!=</code></td>
-<td>Spelling for the not-equal operator: always one of the two, or as each statement wrote it.</td>
+<td><code>--function-case {keyword,upper,lower,preserve,capitalize}</code></td>
+<td><code>keyword</code> <em>(house)</em></td>
+<td>Case for built-in function names. <code>keyword</code> follows <code>--keyword-case</code>; <code>preserve</code> keeps the spelling you wrote; <code>capitalize</code> writes <code>Sum</code>. A function you defined, a schema-qualified or quoted name never changes.</td>
 </tr>
 <tr>
-<td><code>--decimal-style {preserve,NUMERIC,DECIMAL}</code></td>
-<td><code>preserve</code></td>
-<td>Spelling for the <code>NUMERIC</code>/<code>DECIMAL</code> type: as written, or always one of the two.</td>
+<td><code>--type-case {keyword,upper,lower,preserve,capitalize}</code></td>
+<td><code>keyword</code> <em>(house)</em></td>
+<td>Case for built-in type names. <code>keyword</code> follows <code>--keyword-case</code>; <code>preserve</code> keeps the spelling you wrote; <code>capitalize</code> writes <code>Varchar(10)</code>. A type you defined never changes.</td>
+</tr>
+<tr>
+<td><code>--identifier-case {preserve,upper,lower}</code></td>
+<td><code>preserve</code> <em>(house)</em></td>
+<td>Case for unquoted names, only where the dialect folds them: <code>lower</code> for postgres and redshift, <code>upper</code> for snowflake. The other value for those dialects, and any value but <code>preserve</code> for tsql and databricks, is an error (exit 2). Quoted names, strings, comments and <code>$$</code> bodies are never touched.</td>
+</tr>
+<tr>
+<td><code>--literal-case {follow,preserve,upper,lower}</code></td>
+<td><code>follow</code></td>
+<td>Case for <code>TRUE</code>, <code>FALSE</code> and <code>NULL</code>. <code>follow</code> is <code>--keyword-case</code>.</td>
+</tr>
+<tr>
+<td><code>--extra-keywords WORD,WORD</code></td>
+<td>none</td>
+<td>Words of your own to case as keywords, where a statement reads one as a bare value, never where it is a name.</td>
+</tr>
+<tr>
+<td><code>--extra-functions NAME,NAME</code></td>
+<td>none</td>
+<td>Functions of your own to case as built-in ones are.</td>
 </tr>
 <tr>
 <td><code>--no-protect-templating</code></td>
@@ -467,13 +870,14 @@ file itself is read.</p>
 <td>off <em>(formatted)</em></td>
 <td>Leave dollar-quoted (<code>$$</code>) procedure and function bodies untouched. On by default; off passes the whole <code>CREATE FUNCTION</code>/<code>PROCEDURE</code> through byte-identical.</td>
 </tr>
+<tr>
+<td><code>--format-script-bodies</code></td>
+<td>off <em>(passed through)</em></td>
+<td>Also lay out the scripting bodies <code>--no-format-bodies</code> does not reach: Snowflake Scripting (<code>CREATE PROCEDURE ... AS $$</code> and <code>EXECUTE IMMEDIATE $$</code>), Databricks SQL scripting (<code>BEGIN ... END</code>) and Postgres <code>DO $$</code>. Config key <code>format_script_bodies</code>. See <a href="dialects.html#scripting-bodies">Scripting bodies</a>.</td>
+</tr>
 </tbody>
 </table>
-<p><code>--neq-style</code> exists because sqlglot's parser collapses <code>!=</code> and <code>&lt;&gt;</code> into a
-single AST node, so a spelling has to be chosen when printing; <code>preserve</code> takes
-it from the statement instead. Type names
-collapse too, but sqlalign prints the one you wrote; <code>--decimal-style</code> only
-makes <code>decimal</code>/<code>numeric</code> uniform when you ask for it.</p>
+<p><code>--neq-style</code>, <code>--table-alias-style</code> and <code>--decimal-style</code> were removed in 1.8: sqlalign never changes which words are written. A flag or config key that names one fails with a message naming the sqlfluff rule that owns the choice (CV01 for <code>&lt;&gt;</code> against <code>!=</code>, AL01 for <code>AS</code> on a table alias; sqlfluff has no rule for <code>NUMERIC</code> against <code>DECIMAL</code>), or warns under <code>--no-strict-config</code>.</p>
 <h3 id="presets">Presets<a class="anchor" href="#presets" aria-label="Link to this section">#</a></h3>
 <table>
 <thead>
@@ -497,7 +901,15 @@ makes <code>decimal</code>/<code>numeric</code> uniform when you ask for it.</p>
 </tr>
 <tr>
 <td><code>dbt</code></td>
-<td><code>keyword_case = &quot;lower&quot;</code>, <code>comma_position = &quot;trailing&quot;</code>, <code>align = false</code></td>
+<td><code>keyword_case = &quot;lower&quot;</code>, <code>comma_position = &quot;trailing&quot;</code>, <code>align = false</code>, <code>select_placement = &quot;own_line&quot;</code>, <code>select_indent = 4</code></td>
+</tr>
+<tr>
+<td><code>river</code></td>
+<td><code>clause_keyword_align = &quot;river&quot;</code>, <code>on_placement = &quot;own_line&quot;</code>, <code>align = false</code>: Holywell's river from sqlstyle.guide</td>
+</tr>
+<tr>
+<td><code>gitlab</code></td>
+<td><code>comma_position = &quot;trailing&quot;</code>, <code>on_placement = &quot;own_line&quot;</code>, <code>select_placement = &quot;own_line&quot;</code>, <code>align_targets = [&quot;column_aliases&quot;]</code>: GitLab's published SQL style guide</td>
 </tr>
 </tbody>
 </table>
@@ -548,10 +960,18 @@ sqlalign indents a CTE body 2.</p>
 <td><code>table_names</code></td>
 <td>table names padded to a shared column (opt-in, not in the default set)</td>
 </tr>
+<tr>
+<td><code>trailing_comments</code></td>
+<td>the <code>--</code> notes at the end of consecutive rows, in one column (opt-in, not in the default set)</td>
+</tr>
+<tr>
+<td><code>values</code></td>
+<td>the cells of the rows of a <code>VALUES</code> list, column by column (opt-in, not in the default set)</td>
+</tr>
 </tbody>
 </table>
 <p>An unknown name is an error, not a silent no-op:</p>
-<pre><code>sqlalign: unknown align_targets ['alias']; valid: ['aliases', 'case_results', 'column_aliases', 'column_constraints', 'column_types', 'join_conditions', 'operators', 'table_aliases', 'table_names']
+<pre><code>sqlalign: unknown align_targets ['alias']; valid: ['aliases', 'case_results', 'column_aliases', 'column_constraints', 'column_types', 'join_conditions', 'operators', 'table_aliases', 'table_names', 'trailing_comments', 'values']
 </code></pre>
 <p><code>--no-align</code> is the shorthand for switching every target off.</p>
 <h2 id="exit-codes">Exit codes<a class="anchor" href="#exit-codes" aria-label="Link to this section">#</a></h2>
@@ -573,11 +993,15 @@ sqlalign indents a CTE body 2.</p>
 </tr>
 <tr>
 <td><code>2</code></td>
-<td>A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, or sqlalign hit an internal error on a statement (<code>internal formatter error</code> on stderr: a bug, please report it).</td>
+<td>A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, the installed sqlglot is a compiled build (<code>sqlglot[c]</code>) that sqlalign cannot load from its source, or sqlalign hit an internal error on a statement (<code>internal formatter error</code> on stderr: a bug, please report it).</td>
 </tr>
 <tr>
 <td><code>3</code></td>
 <td>More statements were declined than <code>--max-declines</code> allows. New in 1.7: this was <code>1</code>.</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td><code>--lint</code>: sqlfluff itself failed (a crash, an unknown dialect, a config it refused) and linted nothing. Findings are <code>1</code>; this is not a finding. New in 1.8.</td>
 </tr>
 <tr>
 <td><code>141</code></td>
@@ -585,7 +1009,7 @@ sqlalign indents a CTE body 2.</p>
 </tr>
 </tbody>
 </table>
-<p>When several apply the run returns <code>2</code>, then <code>3</code>, then <code>1</code>: a malfunction outranks a gate, and a decline gate outranks a file that would change.</p>
+<p>When several apply the run returns <code>2</code>, then <code>4</code>, then <code>3</code>, then <code>1</code>: a malfunction outranks a gate, and a gate outranks a file that would change.</p>
 <p>Per-file failures do not abort the run: the file is reported on stderr and
 skipped, the rest still process, and the worst code seen is returned.</p>
 <pre><code class="language-sh">sqlalign --check nope.sql still.sql
@@ -706,8 +1130,9 @@ FROM orders;
      , SUM(total) OVER (PARTITION BY customer_id ORDER BY order_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total
 FROM orders;
 </code></pre>
-<p>Lowering <code>--width</code> below the default often changes nothing, because the
-<code>anchor + 60</code> floor keeps a deeply-indented construct readable regardless.</p>
+<p>Lowering <code>--width</code> wraps more expressions and releases the padding of more scopes.
+Only a deeply-indented construct keeps working room: it gets <code>anchor + 60</code> columns
+(and 5 of grace) whatever the width.</p>
 <h3 id="space-out-a-migration-script">Space out a migration script<a class="anchor" href="#space-out-a-migration-script" aria-label="Link to this section">#</a></h3>
 <pre><code class="language-sh">sqlalign --stdout --blank-lines-between-statements 1 multi.sql
 </code></pre>
@@ -746,7 +1171,7 @@ would reformat models/users.sql
 <p>Exit <code>1</code>. Swap <code>--check</code> for <code>--diff</code> when you want the log to show the change
 rather than only the filename.</p>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#all-flags">All flags</a><a class="lvl2" href="#positional-arguments">Positional arguments</a><a class="lvl2" href="#output-mode">Output mode</a><a class="lvl2" href="#file-selection">File selection</a><a class="lvl2" href="#configuration">Configuration</a><a class="lvl3" href="#valid-config-keys">Valid config keys</a><a class="lvl2" href="#formatting-a-selection">Formatting a selection</a><a class="lvl2" href="#style">Style</a><a class="lvl3" href="#presets">Presets</a><a class="lvl3" href="#alignment-targets">Alignment targets</a><a class="lvl2" href="#exit-codes">Exit codes</a><a class="lvl2" href="#worked-invocations">Worked invocations</a><a class="lvl3" href="#adopt-the-line-structure-without-the-padding">Adopt the line structure without the padding</a><a class="lvl3" href="#keep-the-alignment-move-the-separators-to-end-of-line">Keep the alignment, move the separators to end of line</a><a class="lvl3" href="#drop-on-to-its-own-line">Drop ON to its own line</a><a class="lvl3" href="#lowercase-everything">Lowercase everything</a><a class="lvl3" href="#format-a-dbt-model">Format a dbt model</a><a class="lvl3" href="#give-a-long-window-function-room">Give a long window function room</a><a class="lvl3" href="#space-out-a-migration-script">Space out a migration script</a><a class="lvl3" href="#gate-a-repository-in-ci">Gate a repository in CI</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#all-flags">All flags</a><a class="lvl2" href="#positional-arguments">Positional arguments</a><a class="lvl2" href="#output-mode">Output mode</a><a class="lvl2" href="#file-selection">File selection</a><a class="lvl2" href="#speed">Speed</a><a class="lvl2" href="#reports-and-gates">Reports and gates</a><a class="lvl2" href="#linting">Linting</a><a class="lvl2" href="#utilities">Utilities</a><a class="lvl2" href="#configuration">Configuration</a><a class="lvl3" href="#valid-config-keys">Valid config keys</a><a class="lvl2" href="#formatting-a-selection">Formatting a selection</a><a class="lvl2" href="#style">Style</a><a class="lvl3" href="#presets">Presets</a><a class="lvl3" href="#alignment-targets">Alignment targets</a><a class="lvl2" href="#exit-codes">Exit codes</a><a class="lvl2" href="#worked-invocations">Worked invocations</a><a class="lvl3" href="#adopt-the-line-structure-without-the-padding">Adopt the line structure without the padding</a><a class="lvl3" href="#keep-the-alignment-move-the-separators-to-end-of-line">Keep the alignment, move the separators to end of line</a><a class="lvl3" href="#drop-on-to-its-own-line">Drop ON to its own line</a><a class="lvl3" href="#lowercase-everything">Lowercase everything</a><a class="lvl3" href="#format-a-dbt-model">Format a dbt model</a><a class="lvl3" href="#give-a-long-window-function-room">Give a long window function room</a><a class="lvl3" href="#space-out-a-migration-script">Space out a migration script</a><a class="lvl3" href="#gate-a-repository-in-ci">Gate a repository in CI</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

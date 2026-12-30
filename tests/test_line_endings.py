@@ -73,3 +73,13 @@ def test_no_align_flag(tmp_path):
     out = _read(path)
     for line in out.split("\n"):
         assert "  " not in line.lstrip(" "), line
+
+
+def test_mixed_endings_under_auto_changed_lines_become_crlf_and_the_rest_keep_theirs(tmp_path):
+    """Documented in the README (#333): with any CRLF in the file, a line the formatter
+    changes is written CRLF; a line it leaves alone keeps its own ending."""
+    text = "select a from t;\r\n\r\nSELECT b\nFROM u;\nselect c from v;\n"
+    path = _write(tmp_path, "m.sql", text)
+    assert main([str(path)]) == 0
+    assert path.read_bytes() == (b"SELECT a\r\nFROM t;\r\n\r\nSELECT b\nFROM u;\n\r\n"
+                                 b"SELECT c\r\nFROM v;\r\n")

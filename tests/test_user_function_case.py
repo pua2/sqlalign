@@ -227,12 +227,19 @@ def test_the_tsql_list_holds_only_function_names():
 @pytest.mark.parametrize("sql", [
     "select approx_count_distinct(a) as x from t;",
     "select get_bit(a, b) as x from t;",
-    "select {fn CURRENT_TIMESTAMP()} as t1, {fn ucase(a)} as u from t;",
 ])
 def test_tsql_calls_that_formatted_still_format(sql):
     result = format_sql(sql, dialect="tsql")
     assert result.outcomes and not result.declines, result.warnings
     assert not result.warnings
+
+
+def test_an_odbc_escape_call_is_cased_and_named_as_an_abandoned_layout():
+    result = format_sql("select {fn CURRENT_TIMESTAMP()} as t1, {fn ucase(a)} as u from t;",
+                        dialect="tsql")
+    assert result.text == "SELECT {FN CURRENT_TIMESTAMP()} AS t1, {FN ucase(a)} AS u FROM t;"
+    assert [d.reason for d in result.declines] == [
+        "layout abandoned: a {fn} escape would be respelt"]
 
 
 def test_a_user_call_does_not_shield_a_keyword_that_is_not_a_call():

@@ -89,9 +89,6 @@ comma_position = "trailing"
 boolean_operator_position = "trailing"
 on_placement = "own_line"
 format_dollar_bodies = false
-neq_style = "<>"
-decimal_style = "DECIMAL"
-table_alias_style = "as"
 """)
     style = build_style(load_settings(path)[0])
     assert style.width.width == 80
@@ -101,9 +98,31 @@ table_alias_style = "as"
     assert style.boolean_operator_position == "trailing"
     assert style.on_placement == "own_line"
     assert style.format_dollar_bodies is False
-    assert style.neq_style == "<>"
-    assert style.decimal_style == "DECIMAL"
-    assert style.table_alias_style == "as"
+
+
+@pytest.mark.parametrize(("key", "value", "rule"), [
+    ("neq_style", '"<>"', "CV01"),
+    ("table_alias_style", '"as"', "AL01"),
+    ("decimal_style", '"DECIMAL"', "no rule"),
+])
+def test_a_setting_removed_in_1_8_is_an_error_naming_its_sqlfluff_rule(
+        tmp_path, key, value, rule):
+    """The key is not unknown, it is removed: sqlalign no longer changes which words
+    are written, and the message says where the choice lives now."""
+    path = _config(tmp_path, f"{key} = {value}\n")
+    with pytest.raises(ConfigError) as e:
+        load_settings(path)
+    assert f"setting {key} was removed in 1.8" in str(e.value)
+    assert rule in str(e.value)
+    assert "unknown setting" not in str(e.value)
+
+
+@pytest.mark.parametrize("key", ["neq_style", "table_alias_style", "decimal_style"])
+def test_a_removed_setting_warns_and_is_ignored_when_not_strict(tmp_path, key):
+    path = _config(tmp_path, f'{key} = "preserve"\ncomma_position = "trailing"\n')
+    settings, warns = load_settings(path, strict=False)
+    assert settings == {"comma_position": "trailing"}
+    assert len(warns) == 1 and f"setting {key} was removed in 1.8" in warns[0]
 
 
 def test_unknown_key_is_an_error(tmp_path):

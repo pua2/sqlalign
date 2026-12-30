@@ -2,8 +2,8 @@
 
 A CASE condition, a select item or an index predicate is printed by the
 generator, which brought its own spellings: `NOT x IS NULL`, `NOT x IN (...)`,
-`EXISTS(` with no space, `AS` on a table alias whatever `table_alias_style`
-said, and a whole subquery on one line.
+`EXISTS(` with no space, `AS` on a table alias whether or not the author wrote one,
+and a whole subquery on one line.
 """
 import pytest
 
@@ -48,11 +48,10 @@ def test_an_index_predicate():
         "CREATE INDEX i ON t (a) WHERE b IS NOT NULL;\n")
 
 
-@pytest.mark.parametrize(("alias_style", "written"), [("bare", "FROM u x"), ("as", "FROM u AS x")])
-def test_exists_spacing_and_alias_style_in_a_select_item(alias_style, written):
+@pytest.mark.parametrize(("source", "written"), [("u x", "FROM u x"), ("u as x", "FROM u AS x")])
+def test_exists_spacing_and_alias_as_written_in_a_select_item(source, written):
     """A select-item EXISTS is printed whole by the generator."""
-    out = fmt("select exists(select 1 from u as x where x.id = t.id) as has_u from t;\n",
-              style=Style(table_alias_style=alias_style))
+    out = fmt(f"select exists(select 1 from {source} where x.id = t.id) as has_u from t;\n")
     assert f"SELECT EXISTS (SELECT 1 {written} WHERE x.id = t.id) AS has_u" in out
 
 

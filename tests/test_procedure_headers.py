@@ -34,10 +34,10 @@ def test_several_declarations_are_a_block():
     assert "DECLARE\n  a INT;\n  -- the label\n  b TEXT := 'x'; -- trailing\n" in out
 
 
-def test_one_declaration_stays_on_the_declare_line():
+def test_one_declaration_takes_a_row_under_declare():
     out = fmt("create function f() returns int language plpgsql as $$\ndeclare n int;\n"
               "begin\n  return n;\nend;\n$$;\n")
-    assert "DECLARE n INT;" in out
+    assert "DECLARE\n  n INT;" in out
 
 
 def test_tsql_procedure_options_and_or_alter():
@@ -63,4 +63,4 @@ def test_tsql_proc_keeps_the_spelling_the_author_wrote():
 def test_a_comment_above_begin_stays_above_begin():
     out = fmt("create function f() returns int language plpgsql as $$\ndeclare\n  x int;\n"
               "  -- c\nbegin\n  return 1;\nend;\n$$;\n")
-    assert "DECLARE x INT;\n\n-- c\nBEGIN\n" in out
+    assert "DECLARE\n  x INT;\n-- c\nBEGIN\n" in out

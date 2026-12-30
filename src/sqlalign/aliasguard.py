@@ -13,12 +13,15 @@ Only T-SQL needs this: every other supported dialect requires `;` between
 statements, so there is no next statement to swallow, and a word such as `open`
 or `end` is a legal bare alias there.
 """
+import re
+
 from sqlglot import exp
 from sqlglot.errors import TokenError
 from sqlglot.tokens import TokenType
 
 from sqlalign import sqlcache
 from sqlalign.layout import Unsupported
+from sqlalign.scan import split_prefix
 
 # Reserved keywords of Transact-SQL, from Microsoft's "Reserved Keywords
 # (Transact-SQL)" page, first table, read 2026-12-04:
@@ -53,10 +56,26 @@ _RESERVED = frozenset([
     "VARYING", "VIEW", "WAITFOR", "WHEN", "WHERE", "WHILE", "WITH", "WRITETEXT",
 ])
 
-# Words that start a statement but are not on that page.
-_STATEMENT_STARTERS = frozenset(["GO", "THROW"])
+# Words that start a statement but are not on that page. `THROW` is not one: the splitter cuts it
+# off where it is the statement, so one read as an alias is the author's name.
+_STATEMENT_STARTERS = frozenset(["GO"])
 
 _SUSPECT = _RESERVED | _STATEMENT_STARTERS
+
+# A definition whose header sqlglot cannot read comes back as an alias of something;
+# saying "alias" there names nothing the author wrote.
+_DEFINITION = re.compile(
+    r"(CREATE|ALTER)\s+(?:OR\s+ALTER\s+)?(FUNCTION|TRIGGER|VIEW|PROCEDURE|PROC)\b",
+    re.IGNORECASE)
+
+
+def _reason(stmt: str, what: str) -> str:
+    """`what` the guard found, or for a definition the one thing the reader can act on."""
+    found = _DEFINITION.match(split_prefix(stmt)[1].lstrip())
+    if found is None:
+        return what
+    kind = "PROCEDURE" if found.group(2).upper().startswith("PROC") else found.group(2).upper()
+    return f"{found.group(1).upper()} {kind}: sqlglot cannot read its header"
 
 
 def check(parsed, stmt: str, dialect: str, tokenizer) -> None:
@@ -92,6 +111,7 @@ def check(parsed, stmt: str, dialect: str, tokenizer) -> None:
         if at + 1 < len(tokens) and tokens[at + 1].token_type is TokenType.EQ:
             continue                       # `Total = expr`: the alias comes first
         if not ident.quoted and token.text.upper() in _SUSPECT:
-            raise Unsupported("bare alias looks like the start of the next statement")
+            raise Unsupported(_reason(
+                stmt, "bare alias looks like the start of the next statement"))
         if "\n" in stmt[prev.end + 1:token.start]:
-            raise Unsupported("bare alias on a later line than its expression")
+            raise Unsupported(_reason(stmt, "bare alias on a later line than its expression"))

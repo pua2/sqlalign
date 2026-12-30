@@ -25,8 +25,8 @@ from sqlalign.style import HOUSE, Style, preset_style
 
 pytest.importorskip("sqlfluff")
 
-SQL = ("select cust.customer_id, cust.email, ord.total from customers cust "
-       "inner join orders ord on cust.customer_id = ord.customer_id "
+SQL = ("select cust.customer_id, cust.email, ord.total from customers as cust "
+       "inner join orders as ord on cust.customer_id = ord.customer_id "
        "where ord.total > 0 and cust.segment = 'ent';")
 
 
@@ -99,23 +99,35 @@ def test_no_golden_produces_a_layout_finding(tmp_path, sid):
 
 def test_keyword_case_reaches_the_capitalisation_rules():
     lower = sqlfluff_config(Style(keyword_case="lower"), "postgres")
-    assert "capitalisation_policy = lower" in lower
-    assert "extended_capitalisation_policy = lower" in lower
+    assert lower.count("capitalisation_policy = lower") == 2      # keywords and literals
     assert "upper" not in lower
 
 
-def test_table_alias_style_reaches_aliasing_table():
-    """The default (bare) fails a stock sqlfluff install on every joined query,
-    because AL01 defaults to `explicit`. This is the mapping that fixes it."""
-    assert "aliasing = implicit" in sqlfluff_config(Style(table_alias_style="bare"), "postgres")
-    assert "aliasing = explicit" in sqlfluff_config(Style(table_alias_style="as"), "postgres")
+@pytest.mark.parametrize("preset", ["house", "compact", "trailing", "dbt", "gitlab", "river"])
+def test_no_rule_about_a_word_is_set_or_excluded(preset):
+    """AL01 (`AS` on a table alias) and CV01 (`<>` or `!=`) are about words, which
+    sqlalign never changes (#333): the config leaves them to sqlfluff's defaults and to
+    the team's own `.sqlfluff`, under every preset."""
+    config = sqlfluff_config(preset_style(preset), "postgres")
+    for word_rule in ("aliasing", "not_equal", "AL01", "CV01", "implicit", "explicit",
+                      "c_style", "ansi"):
+        assert word_rule not in config
+    assert config.count("\nexclude_rules = layout, ") == 1
 
 
-def test_neq_style_reaches_convention_not_equal():
-    c_style = sqlfluff_config(Style(neq_style="!="), "postgres")
-    ansi = sqlfluff_config(Style(neq_style="<>"), "postgres")
-    assert "preferred_not_equal_style = c_style" in c_style
-    assert "preferred_not_equal_style = ansi" in ansi
+def test_the_only_rules_it_sets_are_the_capitalisation_rules():
+    config = sqlfluff_config(HOUSE, "postgres")
+    rules = [line for line in config.splitlines() if line.startswith("[sqlfluff:rules:")]
+    assert rules == [f"[sqlfluff:rules:capitalisation.{name}]"
+                     for name in ("keywords", "literals")]
+
+
+def test_the_names_sqlalign_keeps_as_written_are_not_judged():
+    """CP03 and CP05 want every function and type name cased; sqlalign cases the
+    built-in ones and keeps a user's. `sqlfluff fix` would otherwise upper-case them."""
+    config = sqlfluff_config(HOUSE, "postgres")
+    assert "capitalisation.functions" in config.split("exclude_rules = ")[1].split("\n")[0]
+    assert "capitalisation.types" in config.split("exclude_rules = ")[1].split("\n")[0]
 
 
 @pytest.mark.parametrize("dialect", ["postgres", "redshift", "tsql"])

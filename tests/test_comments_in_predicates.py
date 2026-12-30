@@ -29,15 +29,9 @@ a statement:
     grew by one blank line on every pass.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt_dialect as fmt
 
 from sqlalign.formatter import ast_equal, format_sql
-
-
-def fmt(sql, dialect="postgres"):
-    result = format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 def _fixed_point(sql, dialect="postgres"):
@@ -100,7 +94,7 @@ def test_a_boolean_inside_parens_is_not_a_slot_boundary():
     """The splitter counts depth, so `(c = 2 or d = 3)` stays one condition and
     a comment after it attaches to that condition rather than to a phantom."""
     from sqlalign.layout.comments import _where_slots
-    from sqlalign.splitter import scan_rules
+    from sqlalign.scan import scan_rules
 
     src = "select a from t where b = 1 and (c = 2 or d = 3) and e = 4"
     assert len(_where_slots(src, "where", scan_rules("postgres"))) == 3
@@ -117,7 +111,7 @@ def test_the_terminator_goes_before_a_trailing_line_comment():
 def test_the_unterminated_statement_really_would_swallow_the_next_one():
     """The premise, checked rather than trusted: with the `;` inside the comment
     the file has two statements and the splitter sees one."""
-    from sqlalign.formatter import split_statements
+    from sqlalign.splitter import split_statements
 
     def count(text):
         return len([s for s in split_statements(text, "postgres") if s.strip()])
@@ -156,8 +150,7 @@ def test_an_empty_semicolon_is_not_a_statement():
 # ---- what still declines, and why ----------------------------------------
 
 @pytest.mark.parametrize("sql", [
-    "select a from t group by 1, 2 -- positional\n;",
-    "select coalesce(a /* mid */, 0) from t;",
+    "select a from t group by 1, 2 -- positional\nhaving a > 1;",
 ])
 def test_unmodelled_positions_still_decline(sql):
     """Explicitly, and byte-identical.
@@ -253,9 +246,3 @@ def test_the_comment_survives(sql):
     for marker in ("-- why", "-- last", "/* blk */", "-- s", "-- w", "-- grp"):
         if marker in sql:
             assert marker in out, f"{marker} lost from {out!r}"
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected

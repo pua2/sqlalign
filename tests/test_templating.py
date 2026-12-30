@@ -416,16 +416,26 @@ def test_those_files_are_idempotent_under_every_preset(sql, preset):
     assert format_sql(once, "postgres", style).text == once
 
 
-def test_a_block_inside_a_statement_is_unchanged():
-    """A tag between two clauses is part of the statement: masked as before."""
+def test_a_block_inside_a_statement_is_formatted_around():
+    """A tag between two clauses is part of the statement: masked as a comment
+    (`tests/test_jinja_blocks.py`)."""
     sql = "select a, b from t\n{% if is_incremental() %}\nwhere a > 1\n{% endif %}\n;\n"
+    out = format_sql(sql, "postgres")
+    assert out.text == ("SELECT a\n     , b\nFROM t\n{% if is_incremental() %}\nWHERE a > 1\n"
+                        "{% endif %}\n;\n")
+    assert out.declines == ()
+
+
+def test_a_block_whose_branches_are_not_one_statement_is_unchanged():
+    sql = "select a, {% if x %} b {% else %} c, d {% endif %} from t;\n"
     out = format_sql(sql, "postgres")
     assert out.text == sql and len(out.declines) == 1
 
 
 def test_a_tag_sharing_its_line_with_code_is_not_a_standing_block():
     assert "--" not in mask("{% set x = 1 %} select a from t;")[0]
-    assert mask("select a from t; {% set x = 1 %} select b from u;")[1].popitem()[0].startswith("_")
+    shared = mask("select a from t; {% set x = 1 %} select b from u;")[1]
+    assert shared.popitem()[0].startswith("/*")
     assert mask("select a from t; {% set x = 1 %}\n")[1].popitem()[0].startswith("--")
 
 

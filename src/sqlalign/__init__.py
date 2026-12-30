@@ -36,7 +36,8 @@ def format(sql: str, *, dialect: str = "postgres",
     `dialect` is one of `databricks`, `postgres`, `redshift`, `snowflake` or `tsql`;
     anything else raises
     `ValueError` rather than being formatted with keywords the target engine may
-    not accept. `style` defaults to the house style; build one with
+    not accept. Compiled sqlglot (`sqlglot[c]`) is not supported and raises
+    `RuntimeError`. `style` defaults to the house style; build one with
     `sqlalign.style.Style` or `sqlalign.style.preset_style("compact")`.
 
     Named `format` because that is what it does. It shadows the builtin inside
@@ -53,25 +54,14 @@ def format_result(sql: str, *, dialect: str = "postgres",
     decline names the construct that was passed through and why, which is what
     `--report` counts; reading it is how an embedding tells "formatted" apart
     from "left alone", since both come back as valid SQL.
+
+    Raises `ValueError` for a dialect or a setting it cannot use, and `RuntimeError`
+    on compiled sqlglot (`sqlglot[c]`), which is not supported.
     """
     from sqlalign.formatter import format_sql
     from sqlalign.style import HOUSE
 
-    # The same line-ending handling the CLI does, so the API is not a second,
-    # subtly different tool: the engine is LF-only, CRLF is normalized in and
-    # restored on the way out, and a lone CR -- which the engine does not
-    # model -- passes through with a warning rather than surfacing as a
-    # baffling per-statement decline.
-    ending = "\r\n" if "\r\n" in sql else "\n"
-    normalized = sql.replace("\r\n", "\n")
-    if "\r" in normalized:
-        from sqlalign.formatter import FormatResult
-        return FormatResult(sql, ["lone CR line endings — passed through untouched"])
-
-    result = format_sql(normalized, dialect, HOUSE if style is None else style)
-    if ending == "\r\n":
-        result = result._replace(text=result.text.replace("\n", "\r\n"))
-    return result
+    return format_sql(sql, dialect, HOUSE if style is None else style)
 
 
 def __getattr__(name: str) -> str:

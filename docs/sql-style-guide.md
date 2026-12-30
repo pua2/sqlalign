@@ -89,6 +89,8 @@ The configuration file that the Data Team uses can be found in the [GitLab Data 
 
 - Use the `AS` operator when aliasing a column or table.
 
+  - sqlalign does not add or remove an `AS`: its `gitlab` preset lays the SQL out and leaves each alias as written. The rule that requires `AS` on a table alias is sqlfluff's AL01 (`aliasing.table`), which `sqlalign --lint` runs.
+
 - Prefer `DATEDIFF` to inline additions `date_column + interval_column`. The function is more explicit and will work for a wider variety of date parts.
 
 - Prefer `!=` to `<>`. This is because `!=` is more common in other programming languages and reads like "not equal" which is how we're more likely to speak.

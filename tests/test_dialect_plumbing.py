@@ -7,9 +7,10 @@ Redshift or T-SQL.
 """
 import sqlglot
 
-from sqlalign import plpgsql
+from sqlalign import plpgsqltext
 from sqlalign.casing import render_expr
-from sqlalign.splitter import ScanRules, scan_rules, split_statements
+from sqlalign.scan import ScanRules, scan_rules
+from sqlalign.splitter import split_statements
 
 
 def test_existing_dialects_keep_exactly_their_rules():
@@ -18,12 +19,13 @@ def test_existing_dialects_keep_exactly_their_rules():
     off = {"backtick": False, "dq_string": False, "slash_comment": False,
            "nested_comments": True, "raw_strings": False}
     assert scan_rules("postgres") == ScanRules(backslash=False, brackets=False,
-                                               dollar="tagged", **off)
+                                               dollar="tagged", top=False, **off)
     assert scan_rules("redshift") == ScanRules(backslash=True, brackets=False,
-                                               dollar="tagged", **off)
+                                               dollar="tagged", top=True, **off)
     # T-SQL has no dollar quotes, so `$x$` no longer opens one: `a$x$b` is a
     # legal T-SQL name, and it swallowed the rest of the file before.
-    assert scan_rules("tsql") == ScanRules(backslash=False, brackets=True, dollar="", **off)
+    assert scan_rules("tsql") == ScanRules(backslash=False, brackets=True, dollar="",
+                                           top=True, **off)
 
 
 def test_databricks_backticks_and_double_quoted_strings_are_opaque():
@@ -47,7 +49,7 @@ def test_a_snowflake_dollar_body_is_opaque_and_not_plpgsql():
            "select 1;\n")
     assert len([p for p in split_statements(sql, "snowflake") if p.strip()]) == 2
     node = sqlglot.parse_one(sql.split("\n")[0], read="snowflake")
-    assert not plpgsql.is_dollar_create(node, "snowflake")
+    assert not plpgsqltext.is_dollar_create(node, "snowflake")
 
 
 def test_the_house_generators_are_registered():

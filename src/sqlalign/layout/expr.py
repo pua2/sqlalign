@@ -35,8 +35,6 @@ from sqlalign.layout import select_item_col, trailing_alias
 from sqlalign.layout.case import long_form_case_lines
 from sqlalign.layout.conditions import in_list_parts, stacked_value_rows
 
-_WHEN_OFFSET = len("CASE ")     # 5: WHEN sits one space after CASE (long form)
-
 # Where `END` sits, relative to the CASE column. Not an arbitrary indent: `END`
 # is three characters and `CASE` is four, so this puts the wrapper's closers --
 # glued straight onto END: in the column immediately after the CASE keyword,

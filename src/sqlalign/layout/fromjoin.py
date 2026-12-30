@@ -40,14 +40,19 @@ the same as any other non-Table/non-Subquery `join.this`.
 Single-table FROM (no joins) never reaches this module: select.py keeps
 handling that case directly so samples 01/02/04 are untouched.
 """
+from copy import deepcopy
+
 from sqlglot import exp
 
+from sqlalign.align import placed_columns
 from sqlalign.casing import active_style, render_expr
 from sqlalign.commas import COMMA_KIND
+from sqlalign.indent import step
 from sqlalign.ir import Line, Seg
 from sqlalign.layout import (
     COMMA_ROW,
     Unsupported,
+    arg_phrase,
     attach_comments,
     clause_head,
     guard_args,
@@ -58,17 +63,60 @@ from sqlalign.layout import (
 )
 from sqlalign.layout.conditions import on_condition, split_conjunction
 from sqlalign.layout.subquery import derived_from_lines, derived_table_lines
+from sqlalign.layout.wrap import wrap_overlong
 
 # Join args (verified empirically against pinned sqlglot v30.14, exp.Join.arg_types)
-# this task's block geometry does not model: NATURAL/hash-join methods, join
-# hints, ASOF match conditions, CROSS-JOIN-LATERAL directionality, multiple
+# this task's block geometry does not model: NATURAL/hash-join methods, ASOF match conditions,
+# CROSS-JOIN-LATERAL directionality, multiple
 # comma-joined tables in one clause (`expressions`), and table PIVOT/UNPIVOT.
 # Any of these forces a passthrough rather than a guessed/wrong layout.
-_EXOTIC_JOIN_ARGS = ("global_", "hint", "match_condition", "directed",
-                     "expressions", "pivots")
+_EXOTIC_JOIN_ARGS = ("global_", "match_condition", "directed", "expressions", "pivots")
 
 
 def from_join_lines(select, anchor, dialect, width):
+    """`_from_join_lines`, laid out again for what its conditions are printed with.
+
+    A subquery or a long list in an ON condition is laid out for the column the
+    condition starts in, and the ON column is only settled when the rows are
+    aligned. The comments that follow its last row are known once they are attached.
+    So the rows are laid out once to see where each of those conditions lands and
+    what follows it, and again for that, until the two agree (the rows around it do
+    not depend on it, so this settles at once; four rounds cap it).
+    """
+    measured: dict[tuple[int, int], tuple[int, int]] = {}
+    for _ in range(4):
+        probes: list = []
+        lines = _from_join_lines(select, anchor, dialect, width, measured, probes)
+        style = active_style()
+        if not probes:
+            return lines
+        # The rows are measured as they will be printed: a long join row drops its `ON`
+        # to a row of its own (`wrap_overlong`), which moves the condition left.
+        memo: dict[int, object] = {}
+        copy = deepcopy(lines, memo)
+        placed = placed_columns(wrap_overlong(copy, dialect, width), style.align_max_gap,
+                                style.align)
+        if placed is None:
+            return lines
+        settled = {key: (placed[id(memo[id(head)])], _comments_after(last))
+                   for key, head, _col, last in probes}
+        if all(measured.get(key, (col, 0)) == settled[key] for key, _head, col, _last in probes):
+            return lines
+        measured = settled
+    return lines
+
+
+def _comments_after(last) -> int:
+    """The columns the comments attached after a condition's last segment take on its row,
+    `last` being `(row, segment)`, or 0 for a condition with no rows of its own."""
+    if last is None:
+        return 0
+    row, seg = last
+    after = row.segs[next(i for i, s in enumerate(row.segs) if s is seg) + 1:]
+    return sum(len(s.text) + 1 for s in after)
+
+
+def _from_join_lines(select, anchor, dialect, width, measured, probes):
     """All FROM+JOIN rows for `select`: one line per table ref, plus one line
     per continuation AND/OR condition. `select.args["from_"]` and `["joins"]`
     are both guaranteed present and well-formed by the caller (select.py only
@@ -89,7 +137,7 @@ def from_join_lines(select, anchor, dialect, width):
     scope = f"fj@{id(select)}"
     frm = select.args["from_"]
     joins = select.args.get("joins") or []
-    _guard_joins(joins)
+    _guard_joins(joins, dialect)
 
     # A derived table in the FROM position is excluded from `regular` for the
     # same reason a derived-table JOIN is: it is laid out on its own
@@ -105,11 +153,12 @@ def from_join_lines(select, anchor, dialect, width):
 
     # (join_keyword_or_"FROM", table_node, join_node_or_None) per REGULAR row.
     regular = [] if from_derived else [("FROM", frm.this, None)]
-    regular += [(row_keyword(j), j.this, j)
+    regular += [(row_keyword(j, dialect), j.this, j)
                 for j in joins if not _is_derived(j)]
 
     prefixes = [(kw, _ref_text(table, dialect)) for kw, table, _ in regular]
-    aliases = [table_alias(table, dialect) for _, table, _ in regular]
+    aliases = [None if _alias_in_reference(table) else table_alias(table, dialect)
+               for _, table, _ in regular]
     hints = [table_hints(table, dialect) for _, table, _ in regular]
 
     # Regular rows' lines, keyed by their join's id() (None for the FROM row).
@@ -155,7 +204,7 @@ def from_join_lines(select, anchor, dialect, width):
             cols = ", ".join(render_expr(c, dialect) for c in using)
             if active_style().on_placement == "own_line":
                 by_id[id(join)] = [Line(row_anchor, list(lead)),
-                                   Line(row_anchor + 2, [Seg(f"USING ({cols})")])]
+                                   Line(step(row_anchor), [Seg(f"USING ({cols})")])]
             else:
                 using_seg = Seg(f"USING ({cols})", scope=scope, kind="on")
                 by_id[id(join)] = [Line(row_anchor, [*lead, using_seg])]
@@ -171,13 +220,15 @@ def from_join_lines(select, anchor, dialect, width):
             # operator column still align across the block.
             by_id[id(join)] = _on_own_line_rows(
                 lead, conditions, joiner, scope, row_anchor, dialect, bools_trail,
-                _block_keyword_width(regular), width)
+                _block_keyword_width(regular), width, join, measured, probes)
             continue
         first_col = row_anchor + len(" ".join(seg.text for seg in lead)) + len(" ON ")
-        segs, extra = on_condition(conditions[0], scope, first_col, row_anchor, dialect, width)
+        segs, extra = _condition(join, 0, conditions[0], scope, first_col, row_anchor, dialect,
+                                 width, measured, probes,
+                                 _operator_tail(bools_trail, joiner, 0, conditions))
         rows = [Line(row_anchor, [*lead, Seg("ON", scope=scope, kind="on"), *segs]), *extra]
-        # A continuation AND/OR row carries a base indent of anchor + 2 (the same
-        # 2-space continuation WHERE/HAVING use) rather than bare `anchor`. Its
+        # A continuation AND/OR row carries a base indent of one step (the same
+        # continuation WHERE/HAVING use) rather than bare `anchor`. Its
         # ON-column position still comes from the kind="on" tag, which the
         # resolver right-aligns far past column 2, so aligned output is
         # unchanged. The base indent matters when alignment is OFF
@@ -192,15 +243,17 @@ def from_join_lines(select, anchor, dialect, width):
         # keeps the FROM-block condition column intact under either setting --
         # this row is why boolean position had to be settled before that column
         # could be configured at all.
-        for cond in conditions[1:]:
+        for n, cond in enumerate(conditions[1:], 1):
             if bools_trail:
                 rows[-1].segs[-1].text += " " + joiner
                 head = Seg("", scope=scope, kind="on")
             else:
                 head = Seg(joiner, scope=scope, kind="on")
-            segs, extra = on_condition(cond, scope, row_anchor + 2 + len(joiner) + 1,
-                                       row_anchor + 2, dialect, width)
-            rows.append(Line(row_anchor + 2, [head, *segs]))
+            cont = step(row_anchor)
+            segs, extra = _condition(join, n, cond, scope, cont + len(joiner) + 1, cont, dialect,
+                                     width, measured, probes,
+                                     _operator_tail(bools_trail, joiner, n, conditions))
+            rows.append(Line(cont, [head, *segs]))
             rows.extend(extra)
         by_id[id(join)] = rows
 
@@ -223,6 +276,8 @@ def _ref_text(table, dialect):
     piece with the `LATERAL` keyword attached, so the row reads the way every
     other FROM row does and the alias still lands in the block's alias column.
     """
+    if _alias_in_reference(table):
+        return render_expr(table, dialect)
     if isinstance(table, exp.Lateral):
         bare = table.copy()
         bare.set("alias", None)
@@ -230,6 +285,16 @@ def _ref_text(table, dialect):
         return render_expr(bare.this if bare.args.get("cross_apply") is not None else bare,
                            dialect)
     return table_name(table, dialect)
+
+
+def _alias_in_reference(table):
+    """Whether `table`'s alias is part of how it is written, and so not a table
+    alias to align: `s.items AS x` (Redshift's SUPER navigation), `UNNEST(a) AS
+    x(v)`, and `UNNEST(a) WITH ORDINALITY AS x(v, i)`, whose alias also names the
+    ordinality column."""
+    inner = table.this if isinstance(table, exp.Lateral) else table
+    return isinstance(inner, exp.Unnest) and (
+        inner is table or isinstance(inner.args.get("offset"), exp.Identifier))
 
 
 def _is_derived(join):
@@ -263,8 +328,28 @@ def _block_keyword_width(regular):
     return max(widths)
 
 
+def _condition(join, n, cond, scope, col, indent, dialect, width, measured, probes, operator):
+    """`on_condition` for condition `n` of `join`, for the column and the comments after it
+    that were measured (`measured`) when they have been, noting what depends on them in
+    `probes`. `operator` is the width of the trailing `AND`/`OR` its last row takes."""
+    key = (id(join), n)
+    at, comments = measured.get(key, (col, 0))
+    seen: list = []
+    result = on_condition(cond, scope, at, indent, dialect, width, seen, operator + comments)
+    rows = result[1]
+    last = (rows[-1], rows[-1].segs[-1]) if rows else None
+    probes.extend((key, head, where, last) for head, where in seen)
+    return result
+
+
+def _operator_tail(bools_trail, joiner, n, conditions) -> int:
+    """The columns a trailing `AND`/`OR` takes at the end of condition `n`'s last row: none
+    for the last condition, or with the operator at the head of the next row."""
+    return len(joiner) + 1 if bools_trail and n < len(conditions) - 1 else 0
+
+
 def _on_own_line_rows(lead, conditions, joiner, scope, anchor, dialect, bools_trail, max_kw,
-                      width):
+                      width, join, measured, probes):
     """`Style.on_placement == "own_line"`: the table reference keeps its own row
     and every ON/AND condition follows indented 2, keywords right-justified
     against each other (`ON` ending where `AND` ends), which is exactly the
@@ -281,25 +366,29 @@ def _on_own_line_rows(lead, conditions, joiner, scope, anchor, dialect, bools_tr
             head = Seg(" " * max_kw)
         else:
             head = Seg(kw if river else kw.rjust(max_kw))
-        row_indent = anchor + (len("ON ") if river and i else 0) if river else anchor + 2
-        segs, extra = on_condition(cond, scope, row_indent + max_kw + 1, row_indent, dialect, width)
+        row_indent = anchor + (len("ON ") if river and i else 0) if river else step(anchor)
+        segs, extra = _condition(join, i, cond, scope, row_indent + max_kw + 1, row_indent,
+                                 dialect, width, measured, probes,
+                                 _operator_tail(bools_trail, joiner, i, conditions))
         rows.append(Line(row_indent, [head, *segs]))
         rows.extend(extra)
     return rows
 
 
-def _guard_joins(joins):
+def _guard_joins(joins, dialect):
     for j in joins:
         for name in _EXOTIC_JOIN_ARGS:
             if j.args.get(name):
-                raise Unsupported(f"join arg: {name}")
+                raise Unsupported(arg_phrase("join", name))
+        if j.args.get("hint") and dialect != "tsql":
+            raise Unsupported(arg_phrase("join", "hint"))   # `INNER HASH JOIN` is modelled
         if isinstance(j.this, exp.Lateral):
             # A LATERAL wrapping a set-returning function is a one-line table
             # reference. One wrapping a SUBQUERY needs the derived-table layout,
             # and its alias lives on the Lateral rather than on the subquery, so
             # it is a distinct shape: declined until it is modelled.
             guard_args(j.this, {"this", "alias", "cross_apply"}, "LATERAL")
-        elif not isinstance(j.this, (exp.Table, exp.Subquery, exp.Values)):
+        elif not isinstance(j.this, (exp.Table, exp.Subquery, exp.Values, exp.Unnest)):
             raise Unsupported("join: non-table")
         has_on = j.args.get("on") is not None
         has_using = bool(j.args.get("using"))

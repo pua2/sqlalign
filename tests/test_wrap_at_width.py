@@ -9,6 +9,7 @@ declined) across the presets.
 import dataclasses
 
 import pytest
+import sqlglot
 from sqlglot import exp
 
 from sqlalign.config import Width
@@ -179,9 +180,10 @@ def test_a_chain_whose_operands_are_not_what_the_generator_prints_stays_on_its_r
     """The chain is only broken if its pieces rejoin to the generator's own text,
     so a spelling this module does not predict leaves the item as it was."""
     monkeypatch.setitem(chain._OPERATORS, exp.Add, "plus")
-    sql = ("select revenue_total_amount + discount_total_amount + refund_total_amount "
-           "+ adjustment_total_amount + tax_total_amount as net from t;")
-    assert fmt(sql).splitlines()[0].endswith("AS net")
+    item = sqlglot.parse_one(
+        "select revenue_total_amount + discount_total_amount + refund_total_amount "
+        "+ adjustment_total_amount + tax_total_amount as net from t;").expressions[0]
+    assert chain.chain_body(item, 0, "postgres", Width()) is None
 
 
 # ---- IN lists --------------------------------------------------------------
@@ -243,7 +245,7 @@ def test_a_subquery_the_layout_declines_keeps_its_one_line():
            "from c where c.k = a.k and c.another_long_column_name = a.another_long_column_name);")
     out = fmt(sql)
     assert "WHERE x = (SELECT b.y" in out
-    assert fmt(out) == out
+    assert fmt(out, style=dataclasses.replace(HOUSE, width=Width(75))) == out
 
 
 # ---- CREATE INDEX and ALTER TABLE ------------------------------------------
@@ -465,12 +467,12 @@ JOIN_SUBQUERY = ("select t.a from t join b on b.k = t.k and b.x = (select max(y)
                  "c.k = b.k and c.longcolumnname = b.longcolumnname and c.other = 1);")
 
 
-def test_an_in_list_in_a_join_on_hangs_from_the_row():
+def test_an_in_list_in_a_join_on_hangs_from_its_condition():
     out = fmt(JOIN_IN)
     assert out.startswith("SELECT t.a\nFROM t\nJOIN u ON u.k  = t.k\n"
                           "      AND u.c IN (\n")
-    assert "\n          'value_number_00'\n        , 'value_number_01'\n" in out
-    assert "\n      )\nWHERE" in out
+    assert "\n              'value_number_00'\n            , 'value_number_01'\n" in out
+    assert "\n          )\nWHERE" in out
 
 
 def test_a_subquery_in_a_join_on_is_laid_out_like_a_query():
@@ -478,13 +480,11 @@ def test_a_subquery_in_a_join_on_is_laid_out_like_a_query():
         "SELECT t.a\n"
         "FROM t\n"
         "JOIN b ON b.k = t.k\n"
-        "      AND b.x = (\n"
-        "          SELECT MAX(y)\n"
-        "          FROM c\n"
-        "          WHERE c.k              = b.k\n"
-        "            AND c.longcolumnname = b.longcolumnname\n"
-        "            AND c.other          = 1\n"
-        "      );\n")
+        "      AND b.x = (SELECT MAX(y)\n"
+        "                 FROM c\n"
+        "                 WHERE c.k              = b.k\n"
+        "                   AND c.longcolumnname = b.longcolumnname\n"
+        "                   AND c.other          = 1);\n")
 
 
 def test_an_in_list_in_a_select_item_stacks_from_the_item_column():
@@ -526,3 +526,129 @@ def test_the_follow_ups_mean_the_same_and_are_idempotent(sql, width, preset):
     assert not result.warnings, result.warnings
     assert ast_equal(sql, result.text, "postgres")
     assert format_sql(result.text, "postgres", style).text == result.text
+
+
+# --- The width is a limit: no grace on a shallow row, one operator per word run ---
+
+def _longest(text):
+    return max(len(line) for line in text.splitlines())
+
+
+def test_a_call_row_at_the_width_stays_whole_and_one_column_past_breaks():
+    def row(total):
+        args = total - len("SELECT COALESCE(") - len(")") - len(", ")
+        return fmt(f"select coalesce({'a' * (args // 2)}, {'b' * (args - args // 2)}) from t;")
+
+    at = row(100)
+    assert at.splitlines()[0].startswith("SELECT COALESCE(a") and len(at.splitlines()[0]) == 100
+    past = row(101)
+    assert _longest(past) <= 100
+    assert past.count("\n") > at.count("\n")
+
+
+def test_a_where_row_at_101_columns_breaks():
+    sql = ("select 1 from t where " + "a" * 30 + " = 1 and " + "b" * 36 + " = " + "c" * 14
+           + " and d = 2;")
+    out = fmt(sql)
+    assert _longest(out) <= 100
+
+
+def test_not_like_is_never_split():
+    left = "o." + "customer_name_value_" * 2
+    sql = (f"select 1 from orders o where {left} not like '%some_rather_long_pattern_value%' "
+           f"and {left} not ilike '%another_long_pattern_value_here%' and o.x not between 1 and 2;")
+    out = fmt(sql, style=dataclasses.replace(HOUSE, width=Width(60)))
+    for line in out.splitlines():
+        assert not line.rstrip().endswith(" NOT")
+        assert not line.lstrip().startswith(("LIKE", "ILIKE", "BETWEEN"))
+    assert ast_equal(sql, out, "postgres")
+
+
+def test_is_distinct_from_and_at_time_zone_break_before_the_operator():
+    sql = ("select 1 from t where a_long_column_name_for_the_test_one is not distinct from "
+           "another_long_column_name_for_the_test_two and "
+           "o.created_at at time zone 'UTC' > o.updated_at at time zone 'America/New_York' "
+           "and ok;")
+    out = fmt(sql, style=dataclasses.replace(HOUSE, width=Width(70)))
+    assert any(line.lstrip().startswith("IS NOT DISTINCT FROM") for line in out.splitlines())
+    assert not any(line.rstrip().endswith((" IS", " NOT", " AT", " TIME"))
+                   for line in out.splitlines())
+    assert ast_equal(sql, out, "postgres")
+    assert fmt(out, style=dataclasses.replace(HOUSE, width=Width(70))) == out
+
+
+def test_a_row_that_fits_unpadded_keeps_its_constraints_when_the_cap_releases_the_scope():
+    sql = (f"create table t ({'x' * 60} int not null, "
+           f"b varchar(10) not null default '{'y' * 45}', c int);")
+    out = fmt(sql)
+    assert f"  , b VARCHAR(10) NOT NULL DEFAULT '{'y' * 45}'" in out
+    assert _longest(out) <= 100
+    assert fmt(out) == out
+
+
+def test_a_constraint_that_is_itself_too_wide_hangs_under_its_type():
+    sql = (f"create table t ({'x' * 60} int not null, "
+           f"b varchar(10) not null default '{'y' * 80}', c int);")
+    out = fmt(sql).splitlines()
+    row = next(i for i, line in enumerate(out) if line.startswith("  , b VARCHAR(10)"))
+    assert out[row + 1].startswith(" " * 6 + "NOT NULL DEFAULT")
+    assert out[row + 1].index("NOT") == out[row].index("VARCHAR")
+
+
+@pytest.mark.parametrize("position", ["leading", "trailing"])
+def test_a_dropped_on_takes_its_continuation_rows_with_it(position):
+    sql = ("select 1 from warehouse_reporting.inventory_management.product_catalog_entries pce "
+           "join warehouse_reporting.inventory_management.catalog_entry_status_history st "
+           "on st.id = pce.status_id and st.kind_code = pce.kind_code and st.active = true;")
+    style = dataclasses.replace(HOUSE, boolean_operator_position=position)
+    out = fmt(sql, style=style).splitlines()
+    on = next(i for i, line in enumerate(out) if line.startswith("  ON "))
+    first = out[on].index("st.id")
+    rest = out[on + 1:on + 3]
+    if position == "trailing":
+        assert [r.index("st.") for r in rest] == [first, first]
+    else:
+        assert [r.index("AND") for r in rest] == [out[on].index("ON")] * 2
+    assert _longest("\n".join(out)) <= 100
+
+
+def test_the_terminator_counts_toward_the_width():
+    # 100 columns without the `;`, 101 with it.
+    sql = f"select 1 from t where o.{'a' * 57} = o.{'b' * 30};"
+    assert _longest(fmt(sql)) <= 100
+    assert _longest(fmt(sql.removesuffix(";"))) <= 100
+
+
+def test_lowering_the_width_does_not_leave_a_longer_row():
+    sql = "select coalesce(a.some_value_long_name_one, b.other_valuexx) as v from t a;"
+    at = {w: _longest(fmt(sql, style=dataclasses.replace(HOUSE, width=Width(w))))
+          for w in (30, 40, 50, 60, 80, 100)}
+    assert list(at.values()) == sorted(at.values())
+
+
+def test_between_is_a_break_point_and_keeps_its_bounds_together():
+    sql = ("select 1 from t where a_long_column_name_for_the_test_one "
+           "not between another_long_column_name_one and another_long_column_name_two "
+           "and b between 1 and 2 and c > 3;")
+    out = fmt(sql, style=dataclasses.replace(HOUSE, width=Width(70)))
+    lines = out.splitlines()
+    assert any(line.lstrip().startswith("NOT BETWEEN") for line in lines)
+    for i, line in enumerate(lines):      # a bound's AND is indented under its BETWEEN
+        if line.lstrip().startswith("AND another_long_column_name_two"):
+            assert len(line) - len(line.lstrip()) > lines[i - 1].index("NOT BETWEEN")
+    assert _longest(out) <= 70
+    assert ast_equal(sql, out, "postgres")
+    wide = fmt("select 1 from t where " + " and ".join(
+        f"{c}_column_name_that_is_long not between {c}_low_bound_value and {c}_high_bound_value"
+        for c in "abc") + ";")
+    assert _longest(wide) <= 100
+
+
+def test_a_constraint_hangs_shallower_when_the_type_column_has_no_room():
+    sql = (f"create table t ({'x' * 60} int not null, {'b' * 24} varchar(10) not null "
+           f"default '{'y' * 60}', c int);")
+    for position in ("leading", "trailing"):
+        style = dataclasses.replace(HOUSE, comma_position=position)
+        out = fmt(sql, style=style)
+        assert _longest(out) <= 100, out
+        assert fmt(out, style=style) == out
