@@ -1,10 +1,10 @@
-"""Output-spelling and scope knobs on `Style`.
+"""Scope knobs on `Style`, and the spellings that are no knob at all.
 
-`neq_style` and `decimal_style` exist because sqlglot's parser DESTROYS those two
-distinctions (`<>`/`!=` and DECIMAL/NUMERIC both collapse to a single AST node), so
-sqlalign must choose a spelling when printing. Everything sqlglot preserves — cast
-form, GROUP BY references, alias presence — is passed through untouched and is
-deliberately NOT configurable; unifying those is lint, not formatting.
+sqlglot's parser DESTROYS `<>`/`!=` and DECIMAL/NUMERIC (both collapse to one AST node),
+so sqlalign stamps what was written and prints it back. Until 1.8 `neq_style` and
+`decimal_style` chose a spelling for the whole codebase; both were removed (#333)
+because sqlalign never changes which words are written. Cast form, GROUP BY references
+and alias presence were never configurable.
 
 `format_dollar_bodies` is a SCOPE switch (whether to touch a region), not a style
 choice.
@@ -15,63 +15,46 @@ from conftest import DIALECTS, SAMPLES, load_pair
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import HOUSE, Style
 
-# ---- neq_style -------------------------------------------------------------
+# ---- not-equal and DECIMAL print as written ----------------------------------
 
-def test_neq_defaults_to_bang_equals():
-    out = format_sql("select a from t where x <> 1;", "postgres").text
-    assert "!=" in out and "<>" not in out
-
-
-def test_neq_style_angle_brackets():
-    style = Style(neq_style="<>")
-    out = format_sql("select a from t where x != 1;", "postgres", style).text
-    assert "<>" in out and "!=" not in out
+@pytest.mark.parametrize("written", ["<>", "!="])
+def test_neq_prints_as_written(written):
+    out = format_sql(f"select a from t where x {written} 1;", "postgres").text
+    assert out == f"SELECT a\nFROM t\nWHERE x {written} 1;"
 
 
-def test_neq_style_applies_outside_laid_out_clauses():
-    """render_expr's path (a select-list expression) reads the same knob as
-    conditions.py's laid-out WHERE path — otherwise one file would say `!=` and
-    the other `<>`."""
-    sql = "select (a <> b) as differs from t where c <> 1;"
-    out = format_sql(sql, "postgres", Style(neq_style="<>")).text
-    assert out.count("<>") == 2
-    assert "!=" not in out
+def test_neq_outside_laid_out_clauses_prints_as_written():
+    """render_expr's path (a select-list expression) and conditions.py's laid-out WHERE
+    path both print what was written."""
+    out = format_sql("select (a <> b) as differs from t where c != 1;", "postgres").text
+    assert "(a <> b)" in out and "c != 1" in out
 
 
-def test_neq_style_is_semantics_preserving():
+def test_neq_is_semantics_preserving():
     sql = "select a from t where x <> 1;"
-    for style in (HOUSE, Style(neq_style="<>")):
-        assert ast_equal(sql, format_sql(sql, "postgres", style).text, "postgres")
+    assert ast_equal(sql, format_sql(sql, "postgres", HOUSE).text, "postgres")
 
-
-# ---- decimal_style ---------------------------------------------------------
 
 @pytest.mark.parametrize("spelling", ["decimal", "numeric"])
-def test_decimal_keeps_the_authors_spelling_by_default(spelling):
+def test_decimal_keeps_the_authors_spelling(spelling):
     out = format_sql(f"select cast(x as {spelling}) from t;", "postgres").text
     assert f"CAST(x AS {spelling.upper()})" in out
 
 
-def test_decimal_style_decimal():
-    out = format_sql("select cast(x as numeric) from t;", "postgres",
-                     Style(decimal_style="DECIMAL")).text
-    assert "DECIMAL" in out and "NUMERIC" not in out
-
-
-def test_decimal_style_keeps_precision_args():
-    out = format_sql("select cast(x as numeric(10, 2)) from t;", "postgres",
-                     Style(decimal_style="DECIMAL")).text
-    assert "DECIMAL(10, 2)" in out
+@pytest.mark.parametrize("spelling", ["decimal", "numeric"])
+def test_decimal_keeps_precision_args(spelling):
+    out = format_sql(f"select cast(x as {spelling}(10, 2)) from t;", "postgres").text
+    assert f"{spelling.upper()}(10, 2)" in out
 
 
 # ---- validation ------------------------------------------------------------
 
 @pytest.mark.parametrize("kwargs", [
-    {"neq_style": "!=="}, {"neq_style": "ne"}, {"decimal_style": "numeric"},
-    {"decimal_style": "FLOAT"},
+    {"neq_style": "!="}, {"decimal_style": "NUMERIC"}, {"table_alias_style": "as"},
+    {"keyword_case": "title"}, {"comma_position": "middle"},
 ])
-def test_invalid_knob_values_are_rejected(kwargs):
-    with pytest.raises(ValueError):
+def test_invalid_knobs_are_rejected(kwargs):
+    with pytest.raises((ValueError, TypeError)):
         Style(**kwargs)
 
 

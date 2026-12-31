@@ -7,9 +7,8 @@ text` and `ALTER COLUMN x SET DATA TYPE text` are one node, so printing the
 second for the first is invisible to `ast_equal`.
 
 Comparing the TOKENS either side of formatting closes that. The difficulty is
-that some token differences are intended — sqlalign is a formatter, and three of
-its settings exist precisely to choose between spellings. Those have to be
-normalized away or every formatted file would be reported as rewritten.
+that letter case may differ: `keyword_case` chooses it, so case is folded and nothing
+else is. Every word and punctuation mark is counted as written.
 
 Everything here is asked of sqlglot rather than written down. A hand-kept list of
 "allowed differences" is the shape of thing this project has now watched rot
@@ -20,6 +19,7 @@ sqlglot release that renames a type, is followed rather than disagreed with.
 from __future__ import annotations
 
 import collections
+import difflib
 import functools
 
 import sqlglot
@@ -39,35 +39,6 @@ _VERBATIM = frozenset({TokenType.STRING, TokenType.IDENTIFIER,
                        TokenType.NATIONAL_STRING, TokenType.BYTE_STRING,
                        TokenType.HEX_STRING, TokenType.UNICODE_STRING})
 
-# `AS` before a table alias is `Style.table_alias_style`, which exists to add or
-# remove exactly this token. It carries no meaning of its own -- `FROM t a` and
-# `FROM t AS a` are the same tree -- so it is dropped from both sides rather
-# than compared.
-# `;` joins it for the same reason: the formatter terminates a statement that
-# arrived without one in a `LANGUAGE sql` body, so counting terminators reports
-# every such statement as rewritten.
-# Losing one cannot hide here: it changes where statements begin and end, and
-# both the splitter and the per-statement tree comparison see that.
-_OPTIONAL = frozenset({"AS", ";"})
-
-# Spellings a setting chooses between: `!=` / `<>` is `Style.neq_style`, and
-# `NUMERIC` / `DECIMAL` is `Style.decimal_style` -- but only when that setting
-# asks for one of the two; under "preserve" a swap is a respelling like any
-# other. Every other type spelling is compared as written: the renderer prints
-# the author's (`casing.written_type`), so a respelling here is one to catch.
-_NEQ_CANON = {"!=": "!=", "<>": "!="}
-_DECIMAL_CANON = {"NUMERIC": "DECIMAL", "DECIMAL": "DECIMAL"}
-
-
-def _canon() -> dict[str, str]:
-    from sqlalign.casing import active_style
-    style = active_style()
-    canon = {} if style.neq_style == "preserve" else dict(_NEQ_CANON)
-    if style.decimal_style != "preserve":
-        canon.update(_DECIMAL_CANON)
-    return canon
-
-
 # The words SQL uses inside a multi-word type name the parser assembles
 # (`timestamp without time zone`, `time with local time zone`); `double
 # precision` and `character varying` are single tokens already. Only these may
@@ -78,6 +49,14 @@ _TYPE_CONTINUATION = frozenset({"WITH", "WITHOUT", "TIME", "ZONE", "LOCAL",
 _TYPE_WORDS_MAX = 4          # `timestamp without time zone`
 
 
+# The types sqlglot's Postgres reads that PostgreSQL itself does not ship: an extension's
+# (hstore, PostGIS, pgvector), as `citext` and `ltree`, which sqlglot does not read, are. They
+# are names the author installed, so no case setting reaches them in any path.
+POSTGRES_EXTENSION_TYPES = frozenset({
+    exp.DataType.Type.HSTORE, exp.DataType.Type.GEOMETRY, exp.DataType.Type.GEOGRAPHY,
+    exp.DataType.Type.VECTOR})
+
+
 @functools.cache
 def _cast_type(text: str, dialect: str) -> exp.DataType.Type | None:
     """The type `text` names, when all of it is one type and nothing else.
@@ -86,10 +65,14 @@ def _cast_type(text: str, dialect: str) -> exp.DataType.Type | None:
     type off the front and ignores the rest: `integer from t` built as INT.
     """
     try:
-        node = sqlglot.parse_one(f"CAST(x AS {text})", read=dialect)
+        node = sqlcache.parse_one(f"CAST(x AS {text})", read=dialect)
     except sqlglot.errors.SqlglotError:
         return None
-    return node.to.this if isinstance(node, exp.Cast) else None
+    if not isinstance(node, exp.Cast):
+        return None
+    if dialect == "postgres" and node.to.this in POSTGRES_EXTENSION_TYPES:
+        return exp.DataType.Type.USERDEFINED       # an extension's type is a name (below)
+    return node.to.this
 
 
 # The tokens a T-SQL bracketed type name follows: its column's name, or `AS`
@@ -189,7 +172,8 @@ def quoted_spellings(sql: str, dialect: str) -> dict[str, str]:
 
     Snowflake and Databricks: a literal written in a quote other than `'`.
     Redshift: a `'...'` literal holding a doubled quote (`'it''s'`), which its
-    generator prints with a backslash (`'it\\'s'`). A value the statement writes
+    generator prints with a backslash (`'it\\'s'`), or a backslash (`'\\d+'`), which
+    newer sqlglot reads as an escape and prints without. A value the statement writes
     two ways (`"a"` and `'a'`, or `N'a'`) is left out: either spelling would
     respell the other. Only those three read this (`casing._HouseQuotesMixin`);
     other dialects get an empty map without a tokenizing pass.
@@ -200,11 +184,16 @@ def quoted_spellings(sql: str, dialect: str) -> dict[str, str]:
     for token in sqlcache.tokens(sql, dialect):
         if token.token_type in LITERAL_TOKENS:
             raws.setdefault(token.text, set()).add(sql[token.start:token.end + 1])
-    if dialect == "redshift":
-        return {text: raw for text, (raw, *more) in raws.items()
-                if not more and raw.startswith("'") and "''" in raw}
     return {text: raw for text, (raw, *more) in raws.items()
-            if not more and raw.startswith(_OTHER_QUOTES)}
+            if not more and respells_string(dialect, raw)}
+
+
+def respells_string(dialect: str, raw: str) -> bool:
+    """Whether sqlglot's generator would print the string literal written `raw` otherwise:
+    what `quoted_spellings` puts back."""
+    if dialect == "redshift":
+        return raw.startswith("'") and ("''" in raw or "\\" in raw)
+    return dialect in ("snowflake", "databricks") and raw.startswith(_OTHER_QUOTES)
 
 
 def literal_spellings(sql: str, dialect: str) -> dict[str, str]:
@@ -237,7 +226,13 @@ def literal_spellings(sql: str, dialect: str) -> dict[str, str]:
             # same spelling to lose. Descend rather than tokenize the body
             # separately: the body is part of the statement, and its literals
             # are the statement's.
-            for key, text in literal_spellings(token.text, dialect).items():
+            # A body sqlglot cannot tokenise (a positional `$1,$2` on 30.14)
+            # offers no spellings; its statements are laid out only when they parse.
+            try:
+                inner = literal_spellings(token.text, dialect)
+            except sqlglot.errors.TokenError:
+                continue
+            for key, text in inner.items():
                 if spellings.setdefault(key, text) != text:
                     ambiguous.add(key)
     for key in ambiguous:
@@ -265,21 +260,26 @@ def token_census(sql: str, dialect: str) -> collections.Counter:
     return collections.Counter(significant_tokens(sql, dialect))
 
 
+# The keywords after which sqlglot hands back the rest of the statement as one STRING
+# (`LOCK` does since sqlglot 30.3x: `lock table a, b` is `LOCK` and one STRING; `FETCH` is
+# one in a plpgsql body: `fetch c into x`).
+_COMMANDS = frozenset((TokenType.COMMAND, TokenType.EXECUTE, TokenType.LOCK, TokenType.FETCH))
+
+
 def significant_tokens(sql: str, dialect: str) -> list[str]:
     """`sql` as the tokens that carry the author's intent.
 
-    Case is normalized for syntax because `Style.keyword_case` chooses it,
-    optional `AS` is dropped, and the two pairs a setting chooses between are
-    folded together. Content -- string literals, quoted identifiers, `$$` bodies
-    -- is compared as written, since nothing sqlalign does may change a byte
-    inside one. What survives is what sqlalign has no licence to change.
+    Case is normalized for syntax because `Style.keyword_case` chooses it; every
+    word and punctuation mark, `AS` and `;` included, is counted. Content -- string
+    literals, quoted identifiers, `$$` bodies -- is compared as written, since
+    nothing sqlalign does may change a byte inside one. What survives is what
+    sqlalign has no licence to change.
     """
-    canon = _canon()
     tokens = []
     previous = None
     for token in sqlcache.class_tokens(sql, sqlglot.Dialect.get_or_raise(dialect).tokenizer_class):
         if (token.token_type is TokenType.STRING
-                and previous is TokenType.COMMAND
+                and previous in _COMMANDS
                 and len(token.text) < len(sql)):
             # Not a literal. After a keyword it cannot parse -- `DECLARE`, `SET`
             # -- the tokenizer stops and hands back the rest of the statement as
@@ -295,7 +295,129 @@ def significant_tokens(sql: str, dialect: str) -> list[str]:
             tokens.append(f"{token.token_type.name}:{token.text}")
             continue
         word = token.text.strip().upper()
-        if not word or word in _OPTIONAL:
+        if not word:
             continue
-        tokens.append(canon.get(word, word))
+        tokens.append(word)
     return tokens
+
+
+def _spelled(token: str) -> str:
+    """A token as a message names it: the word itself, and for a literal or a
+    quoted name its kind, since what it holds is the author's and varies."""
+    kind, _, _rest = token.partition(":")
+    if kind == "STRING":
+        return "a string literal"
+    if kind == "IDENTIFIER":
+        return "a quoted name"
+    if token == "{":
+        return "a {fn} escape"
+    return token
+
+
+# The keywords that words are added after to complete them.
+_COMPLETED = frozenset({"ADD", "COPY", "IN", "INSERT", "OFFSET", "ON", "SET"})
+# The words a name follows when the parentheses after it are not a call's.
+_NAMES_FOLLOW = frozenset({"EXISTS", "INTO", "ON", "TABLE", "WITH"})
+
+
+def _is_call(x: list[str], at: int) -> bool:
+    """Whether `x[at]`, the word before a `(`, is called: not `CREATE TABLE s.t (` or
+    `INSERT INTO t (`."""
+    start = at
+    while start >= 2 and x[start - 1] == ".":
+        start -= 2
+    return x[at][0].isalpha() and not (start and x[start - 1] in _NAMES_FOLLOW)
+
+
+def _join_before(x: list[str], at: int) -> str | None:
+    """The `JOIN` or `APPLY` a condition added before `x[at]` belongs to: the nearest one
+    in the same parentheses."""
+    depth = 0
+    for token in reversed(x[:at]):
+        if token == ")":
+            depth += 1
+        elif token == "(":
+            if not depth:
+                break
+            depth -= 1
+        elif not depth and token in ("JOIN", "APPLY"):
+            return token
+    return None
+
+
+# The tokens `first_respelling` compares of a longer statement.
+_COMPARED = 400
+
+
+def first_respelling(a: str, b: str, dialect: str) -> str:
+    """What `b` spells differently from `a`, as a short name for a message: the symbol or
+    word that would change (`MOD`, `^`, `TOP`, `,`), the word whose parentheses would, or
+    for an addition the word it is made to (`_added_to`). "the statement" when that word
+    cannot be told: a message never names a word that is not at risk. The census says THAT
+    they differ; this says where."""
+    x, y = significant_tokens(a, dialect), significant_tokens(b, dialect)
+    # The time the matcher takes grows with the cube of the length, so a long statement is
+    # compared from just before its first difference, and no further than a message needs.
+    base = 0
+    if max(len(x), len(y)) > _COMPARED:
+        differs = next((k for k, (p, q) in enumerate(zip(x, y, strict=False)) if p != q),
+                       min(len(x), len(y)))
+        base = max(0, differs - _COMPARED // 10)
+    near = slice(base, base + _COMPARED)
+    changes = [(base + i1, x[base + i1:base + i2], y[base + j1:base + j2])
+               for tag, i1, i2, j1, j2
+               in difflib.SequenceMatcher(None, x[near], y[near], autojunk=False).get_opcodes()
+               if tag != "equal"]
+    if len(changes) > 1 and changes[-1][0] + len(changes[-1][1]) == near.stop:
+        changes.pop()                  # where the comparison stops, not where they differ
+    for _at, lost, _new in changes:
+        symbols = [t for t in lost if not any(c.isalnum() or c == "_" for c in t)
+                   and t not in {"(", ")", ",", "."}]
+        if symbols:
+            return _spelled(symbols[0])
+        words = [t for t in lost if t[0].isalpha() or t.startswith(("STRING:", "IDENTIFIER:"))]
+        if words:
+            return _spelled(words[0])
+    for at, lost, _new in changes:
+        if lost and lost[0] not in ("(", ")"):      # a comma, a number
+            return _spelled(next((t for t in lost if t[0].isalnum()), lost[0]))
+        if lost and at and x[at - 1][0].isalpha():  # `varchar(10)`, `current_timestamp()`
+            return _spelled(x[at - 1])
+    if changes:
+        at, lost, added = changes[0]
+        if not lost and (word := _added_to(x, at, added)) is not None:
+            return _spelled(word)
+    return "the statement"
+
+
+def _added_to(x: list[str], at: int, added: list[str]) -> str | None:
+    """The word of `x` that the tokens `added` before `x[at]` would respell, or None
+    when that cannot be told. Being the word before is not enough: in `from a join b`
+    given an `ON TRUE` it is an alias, and the join is what would change."""
+    following = x[at] if at < len(x) else ""
+    if (added, following) in ((["CROSS"], "JOIN"), (["SET", "DATA"], "TYPE")):
+        return following
+    if added == ["ON", "TRUE"]:
+        return _join_before(x, at)
+    # `current_user()`: an empty pair after a word, which the diff may give as one token.
+    empty = added[:2] == ["(", ")"] or (added == ["("] and following == ")")
+    if empty and at and x[at - 1][0].isalpha():
+        return x[at - 1]
+    depth = 0
+    for k in range(at - 1, 0, -1):             # an argument added to a call
+        if x[k] == ")":
+            depth += 1
+        elif x[k] == "(" and depth:
+            depth -= 1
+        elif x[k] == "(":
+            if x[k + 1:k + 2] not in (["SELECT"], ["WITH"]) and _is_call(x, k - 1):
+                return x[k - 1]
+            break
+    k = at - 1
+    while k >= 0 and x[k].isdigit():            # `OFFSET 10` given `ROWS`
+        k -= 1
+    # `INSERT INTO`, `ADD COLUMN`: a keyword completed by words. Not `SELECT [a]` given
+    # `ARRAY`, where the bracket is what changes.
+    if k >= 0 and added[0].isalpha() and following not in ("[", "{") and x[k] in _COMPLETED:
+        return x[k]
+    return None

@@ -18,16 +18,10 @@ comma join and invalid SQL, and it is tested here as carefully as the features.
 """
 import pytest
 import sqlglot
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import Style, preset_style
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 def declines(sql, dialect="postgres"):
@@ -153,9 +147,3 @@ def test_semantics_and_idempotence(sql):
 def test_composes_with_the_river():
     out = fmt("select 1 from a cross join b where a.id > 0;", preset_style("river"))
     assert "\n       CROSS JOIN b" in out, out
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected

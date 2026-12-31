@@ -30,9 +30,21 @@ from sqlalign.ir import Line, split_trailing_comments
 COMMA_KIND = "comma"
 
 
-def apply_comma_position(lines: list[Line], position: str) -> list[Line]:
-    """Relocate separator commas per `position`. Mutates and returns `lines`."""
+def apply_comma_position(lines: list[Line], position: str, space: bool = True) -> list[Line]:
+    """Relocate separator commas per `position`. Mutates and returns `lines`.
+
+    A leading comma is written followed by a space unless `space` is false: then the comma
+    moves one column right and stands against its item, which keeps its column (at the margin,
+    where it cannot, the comma stays and the item moves left)."""
     if position == "leading":
+        if not space:
+            for line in lines:
+                head = line.segs[0] if len(line.segs) > 1 else None
+                if head is not None and head.kind == COMMA_KIND and head.text.endswith(","):
+                    # A comma at the margin (a CTE's) has no column to move right into:
+                    # it stays there and its item moves left.
+                    head.text = head.text[:-1] + (" ," if line.indent or head.text != "," else ",")
+                    head.glue = True
         return lines                      # handlers already emit the house form
     for i, line in enumerate(lines):
         if not line.segs or line.segs[0].kind != COMMA_KIND:

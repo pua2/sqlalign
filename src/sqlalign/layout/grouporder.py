@@ -13,14 +13,18 @@ function) so select.py can splice a HAVING block — via conditions.py's
 """
 import functools
 
-import sqlglot
 from sqlglot import exp
 
+from sqlalign import sqlcache
 from sqlalign.casing import render_expr
 from sqlalign.ir import Line, Seg
 from sqlalign.layout import (
+    InvalidInput,
     Unsupported,
+    _tokens_of,
+    arg_phrase,
     clause_head,
+    clause_notes,
     comma_clause,
     guard_args,
     limit_as_top,
@@ -56,10 +60,43 @@ def _offset_rows(dialect: str) -> str:
 
 @functools.cache
 def _offset_requires_rows(dialect: str) -> bool:
-    rendered = sqlglot.parse_one(
+    rendered = sqlcache.parse_one(
         "SELECT a FROM t ORDER BY a OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY",
         dialect=dialect).sql(dialect).upper()
     return "OFFSET 1 ROWS" in rendered
+
+
+def _offset_written_first(limit, offset, dialect: str) -> bool:
+    """Whether the statement writes `OFFSET n LIMIT m` for this `limit` and
+    `offset`, which the tree cannot say: Postgres reads either order. Where the
+    two values carry their offsets in the text, the earlier one was written
+    first, in this query and not in a subquery's. Otherwise (`LIMIT ALL`) the
+    pair is looked for by its values in the source. A pair not found reads as
+    LIMIT first, and a wrong guess is a reordered token, which the token guard
+    declines."""
+    at_offset, at_limit = _first_offset(offset), _first_offset(limit)
+    if at_offset is not None and at_limit is not None:
+        return at_offset < at_limit
+
+    def words(node):
+        return [text for _, text in _tokens_of(render_expr(node.expression, dialect), dialect)]
+
+    source = [text for _, text in source_tokens(dialect)]
+    cut_off, cut_limit = words(offset), words(limit)
+    for i, word in enumerate(source):
+        if word == "OFFSET" and source[i + 1:i + 1 + len(cut_off)] == cut_off:
+            j = i + 1 + len(cut_off)
+            if source[j:j + 1] in (["ROWS"], ["ROW"]):
+                j += 1
+            if source[j:j + 1] == ["LIMIT"] and source[j + 1:j + 1 + len(cut_limit)] == cut_limit:
+                return True
+    return False
+
+
+def _first_offset(clause) -> int | None:
+    """Where in the text the first token under `clause` is, when the parse says."""
+    starts = [n.meta["start"] for n in clause.walk() if "start" in n.meta]
+    return min(starts) if starts else None
 
 
 def _fetch_tail(fetch, dialect):
@@ -114,6 +151,8 @@ def group_lines(select, anchor, dialect):
     terms = list(exprs)
     for key in ("grouping_sets", "cube", "rollup"):
         terms += list(group.args.get(key) or [])
+    if not terms:
+        raise InvalidInput("GROUP BY without terms")
     texts = [render_expr(t, dialect) for t in terms]
     pairs = _comment_pairs(terms)
     positional = bool(exprs) and all(isinstance(e, exp.Literal) and e.is_int for e in exprs)
@@ -157,6 +196,8 @@ def order_limit_lines(select, anchor, dialect, width):
             offset = None
         lines.append(Line(*_clause_line("FETCH", _fetch_tail(limit, dialect), anchor)))
         limit = None
+    offset_first = (limit is not None and offset is not None
+                    and _offset_written_first(limit, offset, dialect))
     if limit is not None and not limit_as_top(dialect):
         # T-SQL has no LIMIT, and a Snowflake statement that writes TOP keeps
         # it (`limit_as_top`): the row count is `SELECT TOP n`, emitted by
@@ -164,17 +205,34 @@ def order_limit_lines(select, anchor, dialect, width):
         # SQL that SQL Server rejects, and the AST safety net could not see it
         # (sqlglot parses both spellings to the same Limit node): see
         # docs/.../2026-08-11-tsql-findings.md.
-        segs += [Seg("LIMIT"), Seg(render_expr(limit.expression, dialect))]
+        count = render_expr(limit.expression, dialect)
+        # `LIMIT ALL`: the keyword is cased with the clause, not as written.
+        segs += [Seg("LIMIT"), Seg(count.upper() if count.upper() == "ALL" else count)]
     if offset is not None:
         # Same requirement as the FETCH branch above: T-SQL's OFFSET needs ROWS
         # whether or not a FETCH follows it.
-        segs += [Seg("OFFSET"),
-                 Seg(render_expr(offset.expression, dialect) + _offset_rows(dialect))]
+        offset_segs = [Seg("OFFSET"),
+                       Seg(render_expr(offset.expression, dialect) + _offset_rows(dialect))]
+        segs = offset_segs + segs if offset_first else segs + offset_segs
     if segs:
         kw_anchor, kw_text = clause_head(segs[0].text, anchor)
         segs[0] = Seg(kw_text)
-        lines.append(Line(kw_anchor, segs))
+        lines += clause_notes(select, "limit", [Line(kw_anchor, segs)])
     return lines
+
+
+def for_lines(select, anchor, dialect):
+    """T-SQL's `FOR XML ...` / `FOR JSON ...` / `FOR BROWSE`: one line after the ORDER BY,
+    spelled by sqlglot. Its option words (`PATH`, `TYPE`, `ELEMENTS XSINIL`) are
+    keywords, so each is cased like one; a string argument keeps its text."""
+    clause = select.args.get("for_")
+    if not clause:
+        return []
+    kw_anchor, kw_text = clause_head("FOR", anchor)
+    rendered = render_expr(clause, dialect)
+    if not rendered.upper().startswith("FOR "):
+        raise Unsupported(arg_phrase("SELECT", "for_"))
+    return [Line(kw_anchor, [Seg(kw_text + rendered[3:])])]
 
 
 def option_lines(select, anchor, dialect):

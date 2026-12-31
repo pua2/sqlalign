@@ -81,13 +81,13 @@ def test_a_comment_beside_an_if_keeps_its_neighbours_and_its_row(slot, form):
 def test_an_own_row_comment_before_then_stays_between_the_condition_and_then():
     src = wrap("if p > 1\n  -- only when big\n  then\n    v := 1;\n  end if;")
     out = format_result(src, dialect="postgres").text
-    assert "IF p > 1\n-- only when big\n  THEN" in out
+    assert "IF p > 1\n  -- only when big\n  THEN\n    v := 1;" in out
 
 
 def test_an_own_row_comment_before_the_condition_stays_above_it_and_is_not_a_decline():
     src = wrap("if\n  -- why\n  p > 1 then\n    v := 1;\n  end if;")
     result = format_result(src, dialect="postgres")
-    assert "IF\n  -- why\n  p > 1\n  THEN" in result.text
+    assert "IF\n  -- why\n  p > 1 THEN\n    v := 1;" in result.text
     assert not result.declines
 
 

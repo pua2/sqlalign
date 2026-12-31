@@ -37,10 +37,11 @@ def test_house_enables_every_target_except_the_opt_in_ones():
     """`table_names` pads the FROM/JOIN keyword so the table names share a
     column. That is a different published style, not a refinement of this one,
     so it is a legal target that the house style does not ship with — and the
-    goldens above prove the distinction is load-bearing."""
+    goldens above prove the distinction is load-bearing. `trailing_comments` and
+    `values` are alignments the house style never had: opt-in for the same reason."""
     assert HOUSE.align_targets == HOUSE_ALIGN_TARGETS
     assert HOUSE_ALIGN_TARGETS < ALL_ALIGN_TARGETS
-    assert {"table_names"} == ALL_ALIGN_TARGETS - HOUSE_ALIGN_TARGETS
+    assert {"table_names", "trailing_comments", "values"} == ALL_ALIGN_TARGETS - HOUSE_ALIGN_TARGETS
 
 
 # ---- turning targets off ---------------------------------------------------

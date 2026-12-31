@@ -63,12 +63,10 @@ def test_a_quoted_identifier_is_never_touched():
         'ALTER TABLE "Type" ADD COLUMN "Order" TEXT')
 
 
-def test_a_word_used_as_both_keeps_the_spelling_it_was_given():
-    """`type` is grammar in `ALTER COLUMN ... TYPE` and a name as the table.
-    There is one answer per word, and leaving it as written is the safe one."""
-    cased = _cased('alter table type alter column x type text')
-    assert " type " in cased, cased
-    assert "TYPE" not in cased
+def test_a_word_used_as_both_is_judged_by_its_place():
+    """`type` is grammar in `ALTER COLUMN ... TYPE` and a name as the table (#482)."""
+    assert _cased("alter table type alter column x type text") == (
+        "ALTER TABLE type ALTER COLUMN x TYPE TEXT")
 
 
 def test_string_literals_and_spacing_come_through_byte_identical():
@@ -102,7 +100,7 @@ def test_a_command_is_not_eligible():
 
 def test_content_words_are_casefolded_names_and_values():
     words = content_words(sqlglot.parse_one("alter table Orders add column Year int",
-                                            dialect="postgres"))
+                                            dialect="postgres"), "postgres")
     assert {"orders", "year"} <= words
     assert "add" not in words and "column" not in words
 

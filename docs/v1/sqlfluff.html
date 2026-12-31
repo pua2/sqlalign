@@ -1,0 +1,470 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sqlalign with sqlfluff and dbt — sqlalign docs</title>
+<meta name="description" content="sqlalign with sqlfluff and dbt — sqlalign, a SQL
+formatter that cannot change what your SQL means.">
+<style>/* Shared chrome for every generated docs page. The palette is lifted from
+   docs/index.html so the site reads as one product rather than two. */
+:root {
+  --paper:#F6F7F9; --paper-sunk:#ECEFF3; --paper-raise:#FFFFFF;
+  --rule:#D3DAE2; --ink:#12171C; --ink-soft:#4A555F; --ink-faint:#78838D;
+  --accent:#2B5C8A; --accent-soft:#E3ECF4; --guide:#B8802A; --ok:#2F6B4F;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --side: 15rem; --toc: 14rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper:#0E1216; --paper-sunk:#161C22; --paper-raise:#141A20;
+    --rule:#28323B; --ink:#E7ECF1; --ink-soft:#A5B1BC; --ink-faint:#74818C;
+    --accent:#7FB2E0; --accent-soft:#17242F; --guide:#D6A24A; --ok:#6FBF95;
+  }
+}
+:root[data-theme="dark"] {
+  --paper:#0E1216; --paper-sunk:#161C22; --paper-raise:#141A20;
+  --rule:#28323B; --ink:#E7ECF1; --ink-soft:#A5B1BC; --ink-faint:#74818C;
+  --accent:#7FB2E0; --accent-soft:#17242F; --guide:#D6A24A; --ok:#6FBF95;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:var(--sans); font-size:1rem; line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+a { color:var(--accent); text-decoration:none; }
+a:hover { text-decoration:underline; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:3px; }
+.skip { position:absolute; left:-9999px; }
+.skip:focus { left:.5rem; top:.5rem; background:var(--paper-raise); padding:.5rem .75rem;
+  border:1px solid var(--rule); border-radius:6px; z-index:20; }
+
+/* ---- header ---- */
+.top {
+  position:sticky; top:0; z-index:10; display:flex; align-items:center; gap:.75rem;
+  padding:.6rem 1rem; background:var(--paper); border-bottom:1px solid var(--rule);
+}
+.brand { font-weight:650; letter-spacing:-.01em; color:var(--ink); }
+.top .version {
+  font:inherit; font-size:.82rem; color:var(--ink-soft); background:var(--paper-sunk);
+  border:1px solid var(--rule); border-radius:6px; padding:.2rem .4rem;
+}
+.top .ext, .top #theme {
+  font:inherit; font-size:.86rem; color:var(--ink-soft); background:none;
+  border:1px solid var(--rule); border-radius:6px; padding:.25rem .55rem; cursor:pointer;
+}
+.search { position:relative; flex:1; max-width:26rem; margin-left:auto; }
+#q {
+  width:100%; font:inherit; font-size:.9rem; padding:.35rem .6rem; color:var(--ink);
+  background:var(--paper-sunk); border:1px solid var(--rule); border-radius:6px;
+}
+#results {
+  position:absolute; top:calc(100% + .3rem); left:0; right:0; max-height:60vh; overflow:auto;
+  background:var(--paper-raise); border:1px solid var(--rule); border-radius:8px;
+  box-shadow:0 8px 28px rgba(0,0,0,.14); padding:.25rem;
+}
+#results a { display:block; padding:.4rem .55rem; border-radius:5px; color:var(--ink); }
+#results a:hover, #results a.on { background:var(--accent-soft); text-decoration:none; }
+#results .r-page { font-size:.72rem; text-transform:uppercase; letter-spacing:.06em;
+  color:var(--ink-faint); }
+#results .r-hit { font-size:.85rem; color:var(--ink-soft); }
+#results .empty { padding:.6rem; color:var(--ink-faint); font-size:.88rem; }
+mark { background:var(--accent-soft); color:inherit; border-radius:2px; }
+
+/* ---- three-column shell ---- */
+.shell { display:grid; grid-template-columns:var(--side) minmax(0,1fr) var(--toc); gap:2rem;
+  max-width:84rem; margin:0 auto; padding:0 1rem; }
+.side, .toc { position:sticky; top:3.4rem; align-self:start; max-height:calc(100vh - 4rem);
+  overflow:auto; padding:1.4rem 0 2rem; font-size:.9rem; }
+.side-h { margin:0 0 .5rem; font-size:.72rem; text-transform:uppercase; letter-spacing:.07em;
+  color:var(--ink-faint); }
+.side a { display:block; padding:.28rem .55rem; margin-left:-.55rem; border-radius:5px;
+  color:var(--ink-soft); }
+.side a:hover { background:var(--paper-sunk); text-decoration:none; }
+.side a.here { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+.toc a { display:block; padding:.14rem 0 .14rem .6rem; color:var(--ink-faint);
+  font-size:.85rem; border-left:2px solid transparent;
+  overflow-wrap:anywhere; }
+.toc a.lvl3 { padding-left:1.4rem; }
+.toc a:hover, .toc a.here { color:var(--accent); border-left-color:var(--accent);
+  text-decoration:none; }
+
+main { min-width:0; padding:1.6rem 0 5rem; }
+main > :first-child { margin-top:0; }
+h1,h2,h3,h4 { line-height:1.25; letter-spacing:-.012em; text-wrap:balance; }
+h2 { margin:2.6rem 0 .8rem; font-size:1.5rem; padding-bottom:.3rem;
+  border-bottom:1px solid var(--rule); }
+h3 { margin:2rem 0 .5rem; font-size:1.15rem; }
+p, ul, ol { max-width:70ch; }
+.lede { font-size:1.1rem; color:var(--ink-soft); max-width:66ch; }
+.anchor { margin-left:.4rem; color:var(--ink-faint); opacity:0; font-weight:400; }
+h2:hover .anchor, h3:hover .anchor, .anchor:focus { opacity:1; }
+
+code { font-family:var(--mono); font-size:.88em; background:var(--paper-sunk);
+  padding:.1em .32em; border-radius:4px; }
+pre { background:var(--paper-sunk); border:1px solid var(--rule); border-radius:8px;
+  padding:.85rem 1rem; overflow-x:auto; font-size:.86rem; line-height:1.5; }
+pre code { background:none; padding:0; font-size:inherit; }
+blockquote { margin:1.2rem 0; padding:.1rem 0 .1rem 1rem; border-left:3px solid var(--guide);
+  color:var(--ink-soft); }
+table { border-collapse:collapse; width:100%; font-size:.9rem; display:block;
+  overflow-x:auto; }
+th, td { text-align:left; padding:.45rem .7rem; border-bottom:1px solid var(--rule);
+  vertical-align:top; }
+th { font-size:.78rem; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-faint); }
+
+/* ---- settings reference ---- */
+.settings-index ul { list-style:none; padding:0; max-width:none;
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(19rem,1fr)); gap:.15rem .9rem; }
+.settings-index li { display:flex; gap:.5rem; align-items:baseline; padding:.2rem 0;
+  border-bottom:1px solid var(--rule); }
+.settings-index li span { color:var(--ink-faint); font-size:.82rem; flex:1; min-width:0;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.setting { padding-top:.4rem; scroll-margin-top:4rem; }
+.setting .summary { color:var(--ink-soft); margin:.2rem 0 .6rem; }
+dl.meta { display:flex; flex-wrap:wrap; gap:.4rem 1.6rem; margin:.6rem 0 1rem; }
+dl.meta > div { display:flex; gap:.45rem; align-items:baseline; }
+dl.meta dt { font-size:.74rem; text-transform:uppercase; letter-spacing:.06em;
+  color:var(--ink-faint); }
+dl.meta dd { margin:0; }
+.note { border-left:3px solid var(--guide); padding:.1rem 0 .1rem .9rem; margin:1rem 0;
+  color:var(--ink-soft); font-size:.92rem; }
+.note p { margin:.25rem 0; }
+.sample-label { font-size:.74rem; text-transform:uppercase; letter-spacing:.06em;
+  color:var(--ink-faint); margin:1.1rem 0 .35rem; }
+.panels { display:grid; grid-template-columns:repeat(auto-fit,minmax(21rem,1fr)); gap:.9rem;
+  margin:.5rem 0 1rem; }
+.panels figure { margin:0; border:1px solid var(--rule); border-radius:8px; overflow:hidden;
+  background:var(--paper-raise); }
+.panels figcaption { padding:.4rem .75rem; background:var(--paper-sunk);
+  border-bottom:1px solid var(--rule); font-size:.8rem; color:var(--ink-soft); }
+.panels figcaption code { background:none; padding:0; color:var(--ink); font-weight:600; }
+.panels pre { border:0; border-radius:0; background:none; margin:0; }
+.declined { margin:.6rem .75rem 0; font-size:.85rem; color:var(--guide); }
+.declined span { color:var(--ink-faint); font-family:var(--mono); font-size:.8rem; }
+
+.cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(16rem,1fr)); gap:.8rem;
+  margin:1rem 0; }
+.card { display:block; padding:.9rem 1rem; border:1px solid var(--rule); border-radius:8px;
+  background:var(--paper-raise); color:var(--ink); }
+.card:hover { border-color:var(--accent); text-decoration:none; }
+.card h3 { margin:0 0 .3rem; font-size:1rem; color:var(--accent); }
+.card p { margin:0; font-size:.88rem; color:var(--ink-soft); max-width:none; }
+
+@media (max-width:1100px) { .toc { display:none; } .shell { grid-template-columns:var(--side) minmax(0,1fr); } }
+@media (max-width:760px) {
+  .shell { grid-template-columns:minmax(0,1fr); gap:0; }
+  .side { position:static; max-height:none; padding-bottom:1rem;
+    border-bottom:1px solid var(--rule); display:flex; flex-wrap:wrap; gap:.2rem; }
+  .side-h { width:100%; }
+  .top { flex-wrap:wrap; }
+  .search { order:9; max-width:none; flex-basis:100%; margin-left:0; }
+}
+
+.settings-index li span code { background:none; padding:0; font-size:.95em; }
+.setting .summary code { background:var(--paper-sunk); }
+</style>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="../index.html">sqlalign</a>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.8 (current)</option></select>
+  <div class="search">
+    <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
+           aria-label="Search documentation">
+    <div id="results" role="listbox" hidden></div>
+  </div>
+  <a class="ext" href="https://github.com/pua2/sqlalign">GitHub</a>
+  <button id="theme" aria-label="Toggle colour scheme">◐</button>
+</header>
+<div class="shell">
+  <nav class="side" aria-label="Documentation sections">
+    <p class="side-h">Documentation</p><a href="index.html">Overview</a>
+<a href="getting-started.html">Getting started</a>
+<a href="configuration.html">Configuration</a>
+<a href="settings.html">Settings reference</a>
+<a href="style.html">The house style</a>
+<a href="cli.html">CLI reference</a>
+<a href="dialects.html">Dialects</a>
+<a href="architecture.html">Architecture</a>
+<a href="sqlfluff.html" class='here'>sqlalign with sqlfluff and dbt</a>
+<a href="faq.html">FAQ</a></nav>
+  <main id="main"><p>sqlalign formats: layout, spacing and letter case. sqlfluff owns word conventions: whether a table alias takes <code>AS</code>, <code>&lt;&gt;</code> or <code>!=</code>, whether a join is qualified, which column is first in an <code>ON</code>. Neither tool is asked to do the other's job, and this page is how to run them on one project so they never fight. It assumes a dbt project that already has a <code>.sqlfluff</code>.</p>
+<p>Under <code>layout_style = &quot;block&quot;</code> the generated file is different: it excludes the other layout
+rules by name and leaves <code>LT02</code> and <code>LT14</code> on, set to the block layout's indentation. See
+<a href="style.html#layout-style-block-indentation">layout_style</a>.</p>
+<h2 id="what-to-install">What to install<a class="anchor" href="#what-to-install" aria-label="Link to this section">#</a></h2>
+<pre><code class="language-console">pip install sqlalign 'sqlfluff&gt;=4.3,&lt;5'
+pip install dbt-&lt;your-adapter&gt; sqlfluff-templater-dbt   # only if you use templater = dbt
+</code></pre>
+<p><code>pip install 'sqlalign[lint]'</code> installs the same sqlfluff for <code>--lint</code>. sqlfluff stays optional for sqlalign itself.</p>
+<h2 id="the-lines-to-add-to-your-sqlfluff">The lines to add to your <code>.sqlfluff</code><a class="anchor" href="#the-lines-to-add-to-your-sqlfluff" aria-label="Link to this section">#</a></h2>
+<p>Do not overwrite your file. Print your file with sqlalign's lines added, read it, then replace it:</p>
+<pre><code class="language-console">sqlalign --print-sqlfluff-config --merge .sqlfluff &gt; .sqlfluff.new
+diff .sqlfluff .sqlfluff.new
+mv .sqlfluff.new .sqlfluff
+</code></pre>
+<p>Nothing of yours is changed except <code>exclude_rules</code>, which gains the rules below in front of yours. A key you already set keeps your value, and a note on stderr says where sqlalign would have set another. Under <code>layout_style = &quot;block&quot;</code>, a <code>layout</code> you already exclude stays, so <code>LT02</code> and <code>LT14</code> stay off until you remove it; a note says so. For a new file, <code>sqlalign --print-sqlfluff-config &gt; .sqlfluff</code> prints the whole thing. For <code>pyproject.toml</code>, add the same keys under <code>[tool.sqlfluff.*]</code> by hand.</p>
+<p>What it sets, and why:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exclude_rules = layout, capitalisation.functions, capitalisation.types</code></td>
+<td>sqlalign owns layout, so the whole <code>layout</code> group is off, by group so a new sqlfluff rule cannot start failing formatted SQL. CP03 and CP05 judge function and type names. sqlalign cases the built-in ones (<code>keyword_case</code>, <code>function_case</code>, <code>type_case</code>) and keeps a user function or type as written; sqlfluff cannot tell the two apart except through a list of every built-in name (<code>ignore_words</code>), so with either rule on, <code>--lint</code> flags every call of a user function and <code>sqlfluff fix</code> would respell it. They stay excluded under every value of the three settings. To check the case of a built-in anyway, switch the rule on in your own <code>.sqlfluff</code> and list your own functions and types in its <code>ignore_words</code>.</td>
+</tr>
+<tr>
+<td><code>max_line_length = -1</code></td>
+<td>Line length is a layout rule and is already off; this keeps it off if someone narrows <code>exclude_rules</code>.</td>
+</tr>
+<tr>
+<td><code>large_file_skip_byte_limit = 0</code></td>
+<td>sqlfluff skips a file over 20000 bytes with a warning and exits 0, which reads as &quot;no findings&quot;.</td>
+</tr>
+<tr>
+<td><code>[sqlfluff:rules:capitalisation.keywords]</code> and <code>.literals</code></td>
+<td>Set from sqlalign's <code>keyword_case</code>, so both tools want the same case. A team on <code>keyword_case = &quot;lower&quot;</code> gets <code>lower</code>. <code>literal_case</code>, when not <code>follow</code>, sets <code>.literals</code> (<code>preserve</code> excludes the rule).</td>
+</tr>
+<tr>
+<td><code>[sqlfluff:rules:capitalisation.identifiers]</code></td>
+<td>Set from <code>identifier_case</code> when it is <code>lower</code> or <code>upper</code> (<code>extended_capitalisation_policy</code>, CP02), and left to your own policy under <code>preserve</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>| <code>[sqlfluff:rules:layout.newlines]</code> | Written only when <code>max_blank_lines</code>, <code>blank_lines_between_statements</code>, <code>keep_blank_lines_in_statement</code> or <code>tsql_body_blank_lines</code> is in use: LT15's <code>maximum_empty_lines_between_statements</code>, <code>maximum_empty_lines_between_batches</code>, <code>minimum_empty_lines_between_statements</code> and <code>maximum_empty_lines_inside_statements</code> take sqlalign's own limits (inside a statement: a T-SQL body's blank lines, and the ones <code>keep_blank_lines_in_statement</code> keeps; where nothing caps a count, 999). A <code>layout</code> rule, so it only speaks for a team that turns the group back on. |</p>
+<p><code>strip_trailing_whitespace</code> (LT01), <code>final_newline</code> (LT12) and the start-of-file blank lines
+<code>max_blank_lines</code> removes (LT13) match rules that take no options, so there is nothing to set;
+sqlalign's output satisfies them (LT12 under <code>final_newline = &quot;ensure&quot;</code>).
+<code>semicolon_placement = &quot;own_line&quot;</code> sets CV06 (<code>convention.terminator</code>, <code>multiline_newline = True</code>), and
+<code>blank_lines_between_clauses</code> raises LT15's <code>maximum_empty_lines_inside_statements</code>.
+<code>align_max_gap</code>, <code>align_within_width</code>, <code>leading_comma_space</code>, <code>body_tabs</code>, <code>if_layout</code>, <code>explain_placement</code>, <code>body_query_placement</code> and <code>blank_after_with</code> set nothing here:
+the rules that speak to them (LT01 for padding, LT08 for the blank line after a CTE) are
+<code>layout</code> rules, already off, and sqlfluff does not parse a <code>$$</code> body or <code>EXPLAIN</code>.</p>
+<p><code>ignore_words</code> of the keyword rule: while <code>function_case</code> or <code>type_case</code> is not <code>keyword</code>, the words sqlfluff's dialect lexes as keywords but sqlalign cases as a function or type (T-SQL <code>CAST</code>, <code>COALESCE</code>, <code>ROW_NUMBER</code>, <code>max</code>, ...; Redshift <code>interval</code>) are listed there, so the two tools agree under every value of the two settings.</p>
+<p>Every other rule stays on: those lint your SQL, not sqlalign's whitespace.</p>
+<p>CP01 agrees with sqlalign's output on every keyword both tools know, including the words that stand where a value goes: Redshift <code>ENCODE az64</code>, <code>STORED AS parquet</code>, Databricks <code>USING delta</code>, T-SQL <code>OUTPUT inserted.id</code> (on <code>DELETE</code> too), <code>FOR XML path(...)</code> and <code>GO</code>, and Postgres <code>row(...)</code>. sqlalign cases those from the closed word lists in each dialect's own documentation and keeps any other word as written (a word sqlfluff reads as an object reference, such as Databricks <code>USING hive</code>, stays as written so CP02 does not fire).</p>
+<p>What is tested: sqlalign's output has no <code>LT*</code>, CP01 or CP04 finding, and no other rule finds more in it than in the input as written (per file, by rule code and count). That is checked on the goldens, a kit of constructs and the field inputs under every preset, both keyword cases, tabs, indent width 4 and several <code>function_case</code> and <code>type_case</code> values (<code>tests/test_lint_clean_349.py</code>). It is not a promise for all SQL: option words after <code>EXPLAIN</code> and <code>COPY</code>, T-SQL <code>WITH (...)</code> table and index options, the query of an inline table function and date part units are left as written, so CP01 can flag them under a case the author did not use. <code>tools/lint_corpus.py</code> lists these classes with counts over the real-world corpus.</p>
+<p>Why CP03 and CP05 are off rather than narrowed: sqlfluff 4.x gives those rules only <code>ignore_words</code> and <code>ignore_words_regex</code>, which would have to list every built-in function and type of the dialect (the list moves with the dialect and the sqlglot release), or match your own names, which the config cannot know. There is no setting that says &quot;judge built-ins only&quot;. Turn them on in your own <code>.sqlfluff</code> with your functions and types in <code>ignore_words</code> if you want the check.</p>
+<p>If your own config turns layout rules on, <code>--lint</code> says so on stderr, once per config, naming the rules (LT01, LT02, LT05, LT09, and LT04 when the comma position differs) that sqlalign's output cannot satisfy.</p>
+<h2 id="the-templater">The templater<a class="anchor" href="#the-templater" aria-label="Link to this section">#</a></h2>
+<p>sqlfluff's default <code>jinja</code> templater resolves <code>ref()</code>, <code>var()</code> and <code>config()</code>, but not <code>dbt_utils.*</code> or your own macros, which then report as templating (<code>TMP</code>) findings. For a dbt project use the dbt templater:</p>
+<pre><code class="language-ini">[sqlfluff]
+templater = dbt
+encoding = utf-8
+
+[sqlfluff:templater:dbt]
+project_dir = .
+</code></pre>
+<p><code>templater = dbt</code> is read from the <code>.sqlfluff</code> in the directory sqlfluff runs from, so run <code>sqlalign --lint</code> from the project root. Put <code>target/</code>, <code>dbt_packages/</code> and <code>macros/</code> in a <code>.sqlfluffignore</code>; a SQL file that is not a model makes the dbt templater fail.</p>
+<p><code>--lint</code> hands sqlfluff a scratch copy of the formatted text beside the file. Under <code>templater = dbt</code> that copy is named <code>&lt;model&gt;_sqlalign_&lt;random&gt;.sql</code>, with no leading dot, because dbt skips dotfiles and sqlfluff would report &quot;not found in dbt project&quot; and exit 0. If sqlfluff still skips the file, <code>--lint</code> exits <code>4</code> rather than reporting it clean.</p>
+<h2 id="hook-order">Hook order<a class="anchor" href="#hook-order" aria-label="Link to this section">#</a></h2>
+<pre><code>sqlfluff fix   -&gt;   sqlalign   -&gt;   sqlfluff lint
+</code></pre>
+<p><code>sqlfluff fix</code> is not a no-op on formatted SQL. It adds <code>AS</code>, qualifies joins, swaps the operands of an <code>ON</code> (ST09), and each of those changes a word and moves an alignment column. sqlalign has to run after it, so the final layout is sqlalign's. The lint goes last so it reports on the SQL that will be committed. With the generated config, <code>sqlfluff fix</code> then <code>sqlalign</code> leaves a repository that <code>sqlalign --check</code> accepts and that sqlfluff finds nothing about layout or case in; a test runs that over every golden input.</p>
+<h3 id="pre-commit">pre-commit<a class="anchor" href="#pre-commit" aria-label="Link to this section">#</a></h3>
+<p>pre-commit runs hooks in the order they are listed. Every sqlalign hook sets <code>require_serial: true</code> and passes <code>--force-exclude</code>.</p>
+<pre><code class="language-yaml">repos:
+  - repo: https://github.com/sqlfluff/sqlfluff
+    rev: 4.6.0
+    hooks:
+      - id: sqlfluff-fix
+        additional_dependencies: [dbt-&lt;your-adapter&gt;, sqlfluff-templater-dbt]
+  - repo: https://github.com/pua2/sqlalign
+    rev: v1.8.0
+    hooks:
+      - id: sqlalign
+        args: [--dialect, postgres]
+  - repo: https://github.com/sqlfluff/sqlfluff
+    rev: 4.6.0
+    hooks:
+      - id: sqlfluff-lint
+        additional_dependencies: [dbt-&lt;your-adapter&gt;, sqlfluff-templater-dbt]
+</code></pre>
+<p>Or lint through sqlalign, which formats first and lints what would be written, in one run for all the files:</p>
+<pre><code class="language-yaml">  - repo: https://github.com/pua2/sqlalign
+    rev: v1.8.0
+    hooks:
+      - id: sqlalign-lint
+        args: [--dialect, postgres]
+        additional_dependencies: ['sqlfluff&gt;=4.3,&lt;5', dbt-&lt;your-adapter&gt;, sqlfluff-templater-dbt]
+</code></pre>
+<h3 id="ci">CI<a class="anchor" href="#ci" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-sh">sqlfluff lint .
+sqlalign --check .
+</code></pre>
+<p>Or <code>sqlalign --check --lint .</code>. In CI the two are independent, so their order does not matter.</p>
+<h2 id="what-lint-does-and-returns">What <code>--lint</code> does and returns<a class="anchor" href="#what-lint-does-and-returns" aria-label="Link to this section">#</a></h2>
+<ul>
+<li>It formats, then lints the formatted text. With <code>--check</code> or <code>--stdout</code> it lints what would be written.</li>
+<li>Findings go to stdout, and to stderr when stdout carries the SQL (<code>--stdout</code>, or <code>-</code>), so a pipe or an editor filter reads the SQL alone.</li>
+<li>One sqlfluff run covers all the files that share a config, not one process per file.</li>
+<li>Exit <code>1</code> is findings (or a <code>--check</code> change). Exit <code>4</code> is sqlfluff itself failing: a crash, an unknown dialect, a config it refused.</li>
+<li>It never fixes. <code>sqlfluff fix</code> is the first step in the order above.</li>
+</ul>
+<h2 id="what-still-fires-and-why">What still fires, and why<a class="anchor" href="#what-still-fires-and-why" aria-label="Link to this section">#</a></h2>
+<p>Findings about your words are yours: AM05 (qualify joins), AL01 (<code>AS</code> on a table alias), CV01 (<code>&lt;&gt;</code> or <code>!=</code>), RF02 and RF04, ST05, ST06, ST09. sqlalign never changes a word, so it cannot cause or fix them; settle them in sqlfluff. CP03 and CP05 are the exception that stays: they are off in the generated config (see above), so your own functions and types are not reported.</p>
+<h2 id="the-dbt-preset-against-dbt-s-style-guide">The <code>dbt</code> preset against dbt's style guide<a class="anchor" href="#the-dbt-preset-against-dbt-s-style-guide" aria-label="Link to this section">#</a></h2>
+<p>The <code>dbt</code> preset is lowercase with trailing commas, no alignment and the select list on its own indented rows. It is not dbt's style guide in every layout choice: the line width is sqlalign's default where the guide uses 80, and <code>on</code> stays on the join row where the guide puts it on its own row. That is why the layout rules stay excluded rather than set to match.</p>
+</main>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#what-to-install">What to install</a><a class="lvl2" href="#the-lines-to-add-to-your-sqlfluff">The lines to add to your .sqlfluff</a><a class="lvl2" href="#the-templater">The templater</a><a class="lvl2" href="#hook-order">Hook order</a><a class="lvl3" href="#pre-commit">pre-commit</a><a class="lvl3" href="#ci">CI</a><a class="lvl2" href="#what-lint-does-and-returns">What --lint does and returns</a><a class="lvl2" href="#what-still-fires-and-why">What still fires, and why</a><a class="lvl2" href="#the-dbt-preset-against-dbt-s-style-guide">The dbt preset against dbt&#x27;s style guide</a></aside>
+</div>
+<script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
+// search over the generated index. No dependencies -- the site is static files
+// on GitHub Pages, so anything that needs a server or a CDN cannot be used.
+(function () {
+  var root = document.documentElement;
+
+  // ---- theme -------------------------------------------------------------
+  var stored = null;
+  try { stored = localStorage.getItem("sqlalign-theme"); } catch (e) { /* private mode */ }
+  if (stored) root.setAttribute("data-theme", stored);
+  var toggle = document.getElementById("theme");
+  if (toggle) toggle.addEventListener("click", function () {
+    var dark = root.getAttribute("data-theme") === "dark" ||
+      (!root.getAttribute("data-theme") &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches);
+    var next = dark ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("sqlalign-theme", next); } catch (e) { /* ignore */ }
+  });
+
+  // ---- version selector --------------------------------------------------
+  var version = document.querySelector(".version");
+  if (version) version.addEventListener("change", function () {
+    // Every version is a sibling directory holding the same page names, so the
+    // reader stays on the page they were reading.
+    var page = location.pathname.split("/").pop() || "index.html";
+    location.href = "../" + version.value + "/" + page;
+  });
+
+  // ---- on-this-page ------------------------------------------------------
+  var links = [].slice.call(document.querySelectorAll(".toc a"));
+  if (links.length && "IntersectionObserver" in window) {
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute("href").slice(1)] = a; });
+    var seen = {};
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { seen[e.target.id] = e.isIntersecting; });
+      var current = null;
+      Object.keys(byId).forEach(function (id) { if (seen[id] && !current) current = id; });
+      links.forEach(function (a) { a.classList.remove("here"); });
+      if (current && byId[current]) byId[current].classList.add("here");
+    }, { rootMargin: "-70px 0px -75% 0px" });
+    Object.keys(byId).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+  }
+
+  // ---- search ------------------------------------------------------------
+  var box = document.getElementById("q");
+  var panel = document.getElementById("results");
+  if (!box || !panel) return;
+  var docs = null, cursor = -1;
+
+  function load() {
+    if (docs) return Promise.resolve(docs);
+    return fetch("search-index.json")
+      .then(function (r) { return r.json(); })
+      .then(function (d) { docs = d; return d; });
+  }
+
+  function escape(s) {
+    return s.replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  function snippet(text, query) {
+    var i = text.toLowerCase().indexOf(query);
+    if (i < 0) return "";
+    var from = Math.max(0, i - 45), to = Math.min(text.length, i + query.length + 75);
+    return (from ? "…" : "") + escape(text.slice(from, i)) +
+      "<mark>" + escape(text.slice(i, i + query.length)) + "</mark>" +
+      escape(text.slice(i + query.length, to)) + (to < text.length ? "…" : "");
+  }
+
+  function search(query) {
+    var hits = [];
+    docs.forEach(function (d) {
+      // A heading match beats a body match: someone typing `river_gutter` wants
+      // the setting, not the paragraph that mentions it.
+      d.headings.forEach(function (h) {
+        if (h.text.toLowerCase().indexOf(query) >= 0) {
+          hits.push({ rank: 0, page: d.title, href: d.slug + ".html#" + h.id,
+                      label: h.text, hint: "" });
+        }
+      });
+      if (d.title.toLowerCase().indexOf(query) >= 0) {
+        hits.push({ rank: 1, page: d.title, href: d.slug + ".html",
+                    label: d.title, hint: "" });
+      }
+      var s = snippet(d.text, query);
+      if (s) hits.push({ rank: 2, page: d.title, href: d.slug + ".html",
+                         label: d.title, hint: s });
+    });
+    hits.sort(function (a, b) { return a.rank - b.rank; });
+    return hits.slice(0, 12);
+  }
+
+  function render(hits) {
+    cursor = -1;
+    if (!hits.length) {
+      panel.innerHTML = '<p class="empty">No matches.</p>';
+    } else {
+      // Everything interpolated here is escaped. The page/label/href come from
+      // the build-time index (slugs are [a-z0-9-] by construction), and the
+      // hint is built by `snippet`, which escapes each slice before inserting
+      // its own <mark>. The query itself is never interpolated raw -- only the
+      // matching span of already-escaped document text is.
+      panel.innerHTML = hits.map(function (h) {
+        return '<a href="' + escape(h.href) + '"><span class="r-page">' + escape(h.page) +
+          "</span><br>" + escape(h.label) +
+          (h.hint ? '<br><span class="r-hit">' + h.hint + "</span>" : "") + "</a>";
+      }).join("");
+    }
+    panel.hidden = false;
+  }
+
+  box.addEventListener("input", function () {
+    var query = box.value.trim().toLowerCase();
+    if (query.length < 2) { panel.hidden = true; return; }
+    load().then(function () { render(search(query)); });
+  });
+
+  box.addEventListener("keydown", function (e) {
+    var items = [].slice.call(panel.querySelectorAll("a"));
+    if (e.key === "Escape") { panel.hidden = true; box.blur(); return; }
+    if (!items.length || panel.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      cursor += e.key === "ArrowDown" ? 1 : -1;
+      if (cursor < 0) cursor = items.length - 1;
+      if (cursor >= items.length) cursor = 0;
+      items.forEach(function (a) { a.classList.remove("on"); });
+      items[cursor].classList.add("on");
+      items[cursor].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && cursor >= 0) {
+      e.preventDefault();
+      location.href = items[cursor].getAttribute("href");
+    }
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!panel.contains(e.target) && e.target !== box) panel.hidden = true;
+  });
+
+  // `/` focuses search, the convention every docs site with a search box uses.
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "/" && document.activeElement !== box &&
+        !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
+      e.preventDefault();
+      box.focus();
+    }
+  });
+})();
+</script>

@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.8 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -186,13 +186,14 @@ dl.meta dd { margin:0; }
 <a href="cli.html">CLI reference</a>
 <a href="dialects.html">Dialects</a>
 <a href="architecture.html">Architecture</a>
+<a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>
 <a href="faq.html" class='here'>FAQ</a></nav>
   <main id="main"><h2 id="why-did-my-statement-not-get-formatted">Why did my statement not get formatted?<a class="anchor" href="#why-did-my-statement-not-get-formatted" aria-label="Link to this section">#</a></h2>
 <p>Because sqlalign declined it, and it told you so on stderr. A statement it cannot
 reproduce exactly is emitted <strong>byte-identical</strong> rather than approximated:</p>
 <pre><code class="language-console">$ sqlalign --stdout mixed.sql
-sqlalign: mixed.sql: line 1: unsupported construct (CTE column list), passed through: with c(a, b) as (select 1, 2) select a f
-with c(a, b) as (select 1, 2) select a from c;
+sqlalign: mixed.sql: line 1: unsupported construct (table property: PARTITIONED BY), passed through: create table t (a int) partition by range (a)
+create table t (a int) partition by range (a);
 SELECT x
      , y
 FROM z
@@ -214,12 +215,17 @@ expected decline from a bug:</p>
 <tbody>
 <tr>
 <td><code>line N: parse error near 'token', passed through: …</code></td>
-<td>sqlglot could not parse it, and failed at that line and token. Usually a genuine syntax error, sometimes vendor syntax the parser does not know. Under the default dialect it may say <code>which looks like T-SQL: try --dialect tsql</code></td>
+<td>sqlglot could not parse it, and failed at that line and token. Usually a genuine syntax error, sometimes vendor syntax the parser does not know. Under the default dialect it may say <code>which looks like T-SQL: try --dialect tsql</code>. Under <code>--dialect tsql</code> it may say <code>(valid T-SQL: sqlglot cannot parse &lt;name&gt;)</code>: your SQL is fine and sqlglot has no grammar for it (<code>+=</code>, <code>WITH XMLNAMESPACES</code>, <code>OPENXML ... WITH</code>, <code>!&lt;</code>, <code>SPARSE</code>, ...; the list is in <a href="dialects.html">Dialects</a>)</td>
 <td>Fix the SQL, pass the right <code>--dialect</code>, or leave it: it is safe either way</td>
 </tr>
 <tr>
+<td><code>line N: unsupported construct (sqlglot's parser failed on this statement: …), passed through: …</code></td>
+<td>sqlglot's parser crashed on the statement instead of saying it cannot read it, so whether the SQL is valid is not known. A wrong number of arguments to a built-in function is one cause; <code>sqlglot cannot read this call's arguments</code> is the same thing named closer</td>
+<td>Check the statement's function calls, or leave it: it is safe either way</td>
+</tr>
+<tr>
 <td><code>line N: unsupported construct (…), passed through: …</code></td>
-<td>It parsed, but no layout handler models it. <code>unparsed procedure</code>, <code>unparsed function</code> and <code>unparsed statement</code> mean sqlglot could not parse a <code>CREATE</code> at all</td>
+<td>It parsed, but no layout handler models it. <code>unparsed procedure</code>, <code>unparsed function</code> and <code>unparsed statement</code> mean sqlglot could not parse a <code>CREATE</code> at all. <code>--report</code> lists it as <code>invalid</code> instead of <code>unsupported</code> where the input is not valid SQL (<code>LEFT JOIN without ON or USING</code> in Postgres)</td>
 <td>Nothing to do. <a href="https://github.com/pua2/sqlalign/issues/new/choose">File an issue</a> if it is common in your codebase</td>
 </tr>
 <tr>
@@ -264,20 +270,16 @@ passes through until the quote is fixed.</p>
 </thead>
 <tbody>
 <tr>
-<td>Cursors, <code>FOR</code> loops, <code>EXCEPTION</code> blocks in a <code>$$</code> body</td>
-<td>declines per statement inside the body, so the rest of the procedure still formats</td>
-</tr>
-<tr>
-<td>T-SQL <code>IF</code>/<code>WHILE</code> inside a procedure body</td>
-<td>sqlglot leaves part of the body unparsed, so there is no tree to lay out. See <a href="dialects.html">Dialects</a></td>
-</tr>
-<tr>
-<td>A comment buried inside an expression (a <code>CASE</code> condition or a nested <code>CASE</code> included), in a positional <code>GROUP BY 1, 2</code>, or between two CTEs; a comment before <code>LIMIT</code>, at the end of a CTE body, or before the terminating <code>;</code>; in an <code>INSERT</code> column list or before <code>SET</code>'s keyword on the <code>UPDATE</code> line</td>
-<td>the whole statement passes through rather than the comment being moved or restyled. A comment on its own line elsewhere stays on its own line, directly above the row it preceded, and one on the line after a clause keyword goes above that clause's first row. Every clause that gets one row per term (the select list, <code>FROM</code>, <code>WHERE</code>/<code>HAVING</code>/<code>QUALIFY</code>, <code>GROUP BY</code>, <code>ORDER BY</code>, an <code>UPDATE</code>'s <code>SET</code>) and each <code>WHEN</code> / <code>ELSE</code> branch of a <code>CASE</code> is modelled, in the main query, in each CTE body, in the query under an <code>INSERT</code> or a <code>CREATE TABLE ... AS</code>, and in an <code>UPDATE</code> or <code>DELETE</code></td>
+<td>A comment in an <code>INSERT</code> column list, or in a positional <code>GROUP BY 1, 2</code></td>
+<td>the whole statement passes through rather than the comment being moved. Most other comment positions are laid out: between clauses, between CTEs, before <code>LIMIT</code> or the <code>;</code>, inside <code>CASE</code> and other expressions</td>
 </tr>
 <tr>
 <td>Single-line DDL with a spelling sqlglot does not keep: <code>ALTER COLUMN x TYPE t</code>, <code>DROP FUNCTION f()</code>, <code>COPY … WITH CSV HEADER</code></td>
-<td>reported as <code>would respell this statement</code>; see below</td>
+<td>reported as <code>layout abandoned</code>, keywords cased only; see below</td>
+</tr>
+<tr>
+<td>A statement in a <code>$$</code> body that sqlalign cannot read, such as <code>UPDATE … WHERE CURRENT OF c</code></td>
+<td>that statement is kept as written and named (<code>… in a body not read</code>); the rest of the body is laid out</td>
 </tr>
 </tbody>
 </table>
@@ -285,19 +287,34 @@ passes through until the quote is fixed.</p>
 <p>A comment written after <code>as $$</code> (<code>as $$ -- setup</code>) is printed on its own line above <code>begin</code> or <code>declare</code>: the text after <code>$$</code> is the body, so there is no row for it to trail. Nothing is lost.</p>
 <h3 id="why-quot-would-respell-this-statement-quot">Why &quot;would respell this statement&quot;?<a class="anchor" href="#why-quot-would-respell-this-statement-quot" aria-label="Link to this section">#</a></h3>
 <p>Because formatting it would hand back SQL you did not write.</p>
+<p>sqlalign changes layout, spacing and letter case only. Before it accepts its own
+output it compares the words and punctuation with yours, one for one. If anything
+but letter case differs, the statement is passed through byte-identical, exactly as
+any other decline.</p>
 <p>sqlglot's parser collapses some spellings before sqlalign ever sees them.
 <code>ALTER COLUMN x TYPE text</code> and <code>ALTER COLUMN x SET DATA TYPE text</code> are one node,
 so the information about which you wrote is gone, and printing either one back
 compares equal to the tree check. The same happens to <code>DROP FUNCTION f()</code>, whose
-empty argument list names the overload, and to <code>COPY … WITH CSV HEADER FORCE QUOTE a, b</code>, where one option comes back as three.</p>
-<p>sqlalign cannot preserve what it was never given, so it declines: your statement
-is passed through byte-identical, exactly as any other decline. Before 1.2 these
-were rewritten silently, which was the worse of the two.</p>
-<p>The check counts the tokens either side of formatting and fires when one is
-gained or lost. Order is not compared (the tree check already covers anything
-that moved), and the spellings sqlalign's own settings choose between
-(<code>!=</code>/<code>&lt;&gt;</code>, <code>DECIMAL</code>/<code>NUMERIC</code>, an optional <code>AS</code>, type synonyms like
-<code>INT</code>/<code>INTEGER</code>) are normalised away, so an ordinary reformat never trips it.</p>
+empty argument list names the overload, and to <code>COPY … WITH CSV HEADER FORCE QUOTE a, b</code>, where one option comes back as three. Where the layout sees this
+coming, the warning is <code>layout abandoned</code> instead, below.</p>
+<h3 id="why-quot-layout-abandoned-quot">Why &quot;layout abandoned&quot;?<a class="anchor" href="#why-quot-layout-abandoned-quot" aria-label="Link to this section">#</a></h3>
+<p>Because the layout could not print the statement without changing a spelling, so it
+gave up on laying it out and cased the keywords from your own text instead.</p>
+<p><code>a ^ 2</code> prints as <code>POWER(a, 2)</code>, <code>a NOT RLIKE 'x'</code> with its <code>NOT</code> moved, <code>TOP 10</code> as <code>LIMIT 10</code>:
+sqlglot reads each pair as one thing, so sqlalign cannot print the first without
+handing back the second. Nothing is rewritten. The statement comes back with its
+keywords cased and everything else as you wrote it, and the warning names the word
+that would have changed:</p>
+<pre><code class="language-text">sqlalign: q.sql: line 1: layout abandoned (^ would be respelt), keywords cased only: select a ^ 2 ...
+</code></pre>
+<p>A function sqlglot would print under another name (<code>MOD(a, 7)</code> as <code>a % 7</code>), a value
+written as one word (<code>current_user</code>, <code>current_time</code>), a short date unit
+(<code>dateadd(dd, 1, d)</code>), a string as an alias, <code>ADD</code> with or without <code>COLUMN</code> and a T-SQL
+type in brackets are kept as written and laid out like any other statement (1.8).</p>
+<p>It counts as a decline, so <code>--report</code> lists it under <code>layout</code> with that reason and
+<code>--max-declines</code> counts it. A statement that needs nothing (<code>SET search_path TO public;</code>,
+or one already in the house layout) is not a decline: it is <code>cased only</code> or
+<code>unchanged</code>, and counts as handled.</p>
 <h2 id="why-won-t-it-fix-my-sql">Why won't it fix my SQL?<a class="anchor" href="#why-won-t-it-fix-my-sql" aria-label="Link to this section">#</a></h2>
 <p>Because it is not a linter, and it is built so that it structurally cannot be
 one. sqlalign will not:</p>
@@ -310,93 +327,21 @@ one. sqlalign will not:</p>
 <li>rename or requote your identifiers</li>
 </ul>
 <p>Every one of those changes the AST, and a changed AST means the statement is
-passed through untouched. The two knobs where sqlalign does pick a spelling for
-you (<code>--neq-style</code> and <code>--decimal-style</code>) exist only because sqlglot's parser
-collapses each of those pairs to a single node, so a form has to be chosen when
-printing. Both are configurable, and both can keep what you wrote (<code>preserve</code>).</p>
+passed through untouched. sqlglot's parser collapses <code>&lt;&gt;</code> and <code>!=</code>, <code>AS</code> before a
+table alias, and <code>decimal</code> and <code>numeric</code> to a single node, so sqlalign stamps what you
+wrote and prints it back. There is no setting to choose one: in 1.8 <code>neq_style</code>,
+<code>table_alias_style</code> and <code>decimal_style</code> were removed, because sqlalign changes layout,
+spacing and letter case and never which words are written. sqlfluff has the rules that
+do choose (CV01 for <code>&lt;&gt;</code> against <code>!=</code>, AL01 for <code>AS</code> on a table alias).</p>
 <p>Linting is sqlfluff's job. The two are designed to run together.</p>
 <h2 id="how-do-i-run-it-alongside-sqlfluff">How do I run it alongside sqlfluff?<a class="anchor" href="#how-do-i-run-it-alongside-sqlfluff" aria-label="Link to this section">#</a></h2>
-<p>Run <strong><code>sqlfluff fix</code> first, then sqlalign.</strong> sqlfluff rewrites your SQL, which is
-the point of a linter:</p>
-<pre><code class="language-sql">-- q.sql, before
-SELECT c.id, o.total
-FROM customers c
-JOIN orders o ON c.id = o.customer_id
-WHERE o.status = 'complete';
-</code></pre>
-<pre><code class="language-console">$ sqlfluff fix --dialect postgres --rules ambiguous.join,aliasing.table q.sql
-== [q.sql] FIXED
-3 fixable linting violations found
-</code></pre>
-<pre><code class="language-sql">-- q.sql, after
-SELECT c.id, o.total
-FROM customers AS c
-INNER JOIN orders AS o ON c.id = o.customer_id
-WHERE o.status = 'complete';
-</code></pre>
-<p>sqlalign then lays out whatever sqlfluff decided, and the final layout is
-sqlalign's. Doing it the other way round means sqlfluff's fixes land last and
-your alignment columns are gone.</p>
-<p>Then teach sqlfluff to stop fighting over layout. Out of the box it will flag
-every line of sqlalign's output:</p>
-<pre><code class="language-console">$ sqlfluff lint --dialect postgres formatted.sql
-L:   2 | P:   1 | LT09 | Select targets should be on a new line unless there is
-                       | only one select target. [layout.select_targets]
-L:   3 | P:   6 | LT04 | Found leading comma ','. Expected only trailing near
-                       | line breaks. [layout.commas]
-L:   9 | P:  15 | LT01 | Expected only single space before naked identifier.
-                       | Found '               '. [layout.spacing]
-</code></pre>
-<p>This is the sqlalign-related part of a <code>.sqlfluff</code>. It hands layout to sqlalign
-and stands down the three rules the house style deliberately conflicts with:</p>
-<pre><code class="language-ini">[sqlfluff]
-dialect = postgres
-exclude_rules =
-    # Layout is sqlalign's job. sqlfluff cannot express this style,
-    # so these rules have nothing useful to say about its output.
-    layout.indent,
-    layout.keyword_newline,
-    layout.operators,
-    layout.select_targets,
-    layout.spacing,
-    convention.not_equal,
-    convention.terminator,
-    # House-style conflicts: sqlalign preserves your valid choices rather
-    # than normalising them, so these three would always fire.
-    ambiguous.column_references,
-    aliasing.expression,
-    convention.casting_style
-max_line_length = -1
-
-# Leading commas are the house default. Drop this block if you run
-# --comma-position trailing.
-[sqlfluff:layout:type:comma]
-spacing_before = touch
-line_position = leading
-
-# sqlalign writes implicit table aliases (no AS).
-[sqlfluff:rules:aliasing.table]
-aliasing = implicit
-</code></pre>
-<p>Linting the 22 Postgres golden fixtures under exactly that config produces <strong>zero
-<code>LT*</code> layout violations</strong>. What remains are ordinary lint opinions with nothing to
-do with formatting: <code>AM05</code> (fully qualify joins), <code>RF02</code>/<code>RF04</code> (references and
-keyword-shaped identifiers), <code>ST05</code>/<code>ST06</code>/<code>ST09</code> (subquery placement, column
-order, <code>ON</code> operand order), <code>PG01</code> (excessive locks). Those are for you and your
-team to settle; sqlalign neither causes nor fixes them, because it preserves
-whatever you wrote.</p>
-<p>The repo's own <code>.sqlfluff</code> goes further and excludes that second set too, which is
-why the project's lint gate passes on every one of those 22 fixtures:</p>
-<pre><code class="language-console">$ sqlfluff lint tests/fixtures/expected/13.sql
-All Finished!
-</code></pre>
-<p>Read it as a worked example, not as a config to copy wholesale, since most of what is
-in there is one team's taste in linting.</p>
-<p>Wire both into CI in whichever order you like, because they do not interact at that
-point:</p>
-<pre><code class="language-sh">sqlfluff lint .
-sqlalign --check .
-</code></pre>
+<p>In this order: <strong><code>sqlfluff fix</code>, then sqlalign, then <code>sqlfluff lint</code>.</strong> <code>sqlfluff fix</code>
+changes words (it adds <code>AS</code>, qualifies joins, swaps the operands of an <code>ON</code>), each of
+which moves an alignment column, so sqlalign runs after it and the final layout is
+sqlalign's. The config that keeps sqlfluff from judging layout and case comes from
+<code>sqlalign --print-sqlfluff-config</code> (add <code>--merge .sqlfluff</code> to extend a file you already
+have). The config lines, the hooks, CI and the dbt templater are on one page:
+<a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>.</p>
 <h2 id="how-do-i-make-sqlalign-leave-one-statement-alone">How do I make sqlalign leave one statement alone?<a class="anchor" href="#how-do-i-make-sqlalign-leave-one-statement-alone" aria-label="Link to this section">#</a></h2>
 <p>Put <code>-- sqlalign: skip</code> on the line above it. That statement is passed through
 with no parse, no layout and deliberately no warning:</p>
@@ -428,7 +373,15 @@ WHERE c = 2;
 <tbody>
 <tr>
 <td>One statement</td>
-<td><code>-- sqlalign: skip</code> above it, or after its <code>;</code></td>
+<td><code>-- sqlalign: skip</code> above it, after its <code>;</code>, or as the note just before its <code>;</code></td>
+</tr>
+<tr>
+<td>A stretch of a file</td>
+<td><code>-- sqlalign: off</code> ... <code>-- sqlalign: on</code>, or sqlfmt's <code>-- fmt: off</code> ... <code>-- fmt: on</code>; only the same tool's <code>on</code> closes a region, and with none it runs to the end of the file</td>
+</tr>
+<tr>
+<td>One file</td>
+<td><code>-- sqlalign: skip-file</code> in the comment block at the top</td>
 </tr>
 <tr>
 <td>Every <code>$$</code> procedure body in the run</td>
@@ -454,14 +407,23 @@ crlf.sql: ASCII text, with CRLF line terminators
 reports clean rather than showing a spurious diff on every line.</p>
 <p>Override the choice with <code>--line-ending {auto,lf,crlf}</code>. <code>auto</code> is the default and
 preserves each file's own.</p>
+<p>A line break inside a string literal, a quoted name, a dollar quote or a block
+comment is part of its text, so it keeps the ending it was written with, whatever
+the file's own is. A file with mixed endings keeps each line's own ending where the
+formatter left the line alone, so <code>--lines</code> leaves the lines outside the range
+byte-identical; <code>--line-ending lf</code> or <code>crlf</code> converts every line break outside a
+literal or comment.</p>
 <p>Encoding does not follow the Windows code page: files and stdout are UTF-8, and a
 file saved by SSMS with a byte-order mark keeps it.</p>
+<p>A file saved as UTF-16 with a byte-order mark (SSMS &quot;Unicode&quot;, Notepad's &quot;UTF-16&quot;)
+is formatted and saved back as UTF-16 with its mark. UTF-16 without a mark is not
+UTF-8 text and is reported and left as it is: resave it with the mark, or as UTF-8.</p>
 <p>Lone <code>CR</code> endings (classic Mac) are not a line ending sqlalign models. Those files
 pass through untouched with a warning rather than being silently rewritten:</p>
 <pre><code class="language-console">sqlalign: old.sql: lone CR line endings — passed through untouched
 </code></pre>
 <h2 id="does-it-handle-dbt-and-jinja">Does it handle dbt and Jinja?<a class="anchor" href="#does-it-handle-dbt-and-jinja" aria-label="Link to this section">#</a></h2>
-<p>Inline template expressions, yes. Block tags that wrap SQL structure, no.</p>
+<p>Yes: inline expressions, and the block tags (<code>{% if %}</code>, <code>{% for %}</code>, <code>{% set %}</code>, <code>{# #}</code>) inside a statement.</p>
 <p>Templated SQL is not valid SQL, so most formatters decline it outright. sqlalign
 masks each template expression with a <strong>same-width</strong> placeholder, formats the
 result as ordinary SQL, then puts the original text back. Same width is the whole
@@ -488,31 +450,67 @@ counted as verbatim) and the query after it is formatted.</li>
 <p>A template inside a string literal or a comment is left alone: nothing in a
 literal is laid out, so it needs no mask. <code>--no-protect-templating</code> turns the
 masking off.</p>
-<p>One limit degrades to a passthrough rather than a wrong render:</p>
-<p><strong>Block tags that wrap SQL clauses make the statement unparseable.</strong> Take the
-standard incremental pattern:</p>
-<pre><code class="language-sql">select a, b from t
+<p><strong>Block tags inside a statement</strong> are masked as comments, so the layout places
+them the way it places a comment: a tag written on a row of its own stays on a row
+of its own, at the indent of the clause it guards, and a tag written after code
+stays after it. The template text is never touched. The standard incremental
+pattern:</p>
+<pre><code class="language-sql">select a, b from {{ ref('orders') }}
 {% if is_incremental() %}
 where a &gt; (select max(a) from {{ this }})
 {% endif %}
-;
 </code></pre>
-<p>The tags are masked, and the statement still does not format: a masked
-placeholder standing where a <code>WHERE</code> clause should be is not valid SQL:</p>
-<pre><code class="language-console">$ sqlalign --stdout incremental.sql
-sqlalign: incremental.sql: line 4: parse error near '{% endif %}', passed through: select a, b from t _sqla_tpl_0_xxxxxxxxx
+<p>comes back as</p>
+<pre><code class="language-sql">SELECT a
+     , b
+FROM {{ ref('orders') }}
+{% if is_incremental() %}
+WHERE a &gt; (SELECT MAX(a) FROM {{ this }})
+{% endif %}
 </code></pre>
-<p>The masking trick substitutes for <em>expressions</em>, not for control flow. Jinja that
-decides which clauses exist is beyond it.</p>
-<p>Not a limit: a block that stands on its own lines between statements is carried as written.
+<p>What is covered:</p>
+<ul>
+<li><code>{% if %}</code> / <code>{% elif %}</code> / <code>{% else %}</code> around a predicate, a join, a list item or a
+whole clause. When the branches cannot stand together as one statement (<code>where a</code>
+in one, <code>where b</code> in the other), each branch is laid out as the statement it would
+render to and the results are put back between the tags (a statement whose chains
+would need more than 24 such variants is passed through).</li>
+<li><code>{% for %}</code> around list items. A loop whose body is not SQL of its own
+(<code>{{ col }}{% if not loop.last %},{% endif %}</code> in a select list) is carried as one
+item, exactly as written.</li>
+<li><code>{% set x = ... %}</code>, <code>{% do %}</code> and <code>{# comments #}</code> anywhere, on a row of their own
+or inline.</li>
+</ul>
+<p>After the layout, the tokens between each pair of tags are compared with the input's:
+nothing, a comma included, may cross a tag. A statement whose tags the layout would have
+moved is passed through unformatted with a warning, as is one where a tag is glued to the
+text around it (<code>a{% if x %}b{% endif %}</code>), where a branch cannot be laid out as part of
+one statement, and a <code>{% call %}</code>, <code>{% macro %}</code>, <code>{% include %}</code> or block <code>{% set x %}</code>.
+<strong>Known limit:</strong> under leading commas (the house style) a select list whose tag stands
+between an item and the next item's comma is kept as written, because the layout would move
+the comma across the tag:</p>
+<pre><code class="language-sql">select a,
+{% if x %}
+ b,
+{% endif %}
+ c from t
+</code></pre>
+<p><code>comma_position = &quot;trailing&quot;</code> (the <code>dbt</code> preset) formats it, and so does a comma written
+inside the tag (<code>{% if x %}</code> then <code>, b</code>). A closing tag is
+written at the indent of its opening tag, a loop carried whole moves with its clause, and a
+tag takes no width in an alignment column.</p>
+<p>Two more limits keep a statement as written: a tag that strips whitespace (<code>{%-</code>, <code>{{-</code>,
+<code>{#-</code>) right after a line comment (rendered, the strip joins the next line to the comment, and how
+much code it swallows would depend on where the layout broke the lines), and a statement
+with more than 200 block tags (the comment engine is not linear in them).</p>
+<p>Also carried as written: a block that stands on its own lines between statements.
 <code>{{ config(...) }}</code>, <code>{% set ... %}</code> (also over several lines), and an <code>{% if %}</code> ...
 <code>{% endif %}</code> that wraps whole statements are kept exactly, and the statement after
-each is formatted. This holds only where nothing but a <code>;</code>, a comment or another such
-block comes before it. A tag inside a statement (between two clauses) is masked as an
-expression, and a statement that needs a clause chosen by Jinja is still passed through.</p>
+each is formatted.</p>
 <p>In practice: sqlalign formats dbt models whose Jinja is <code>ref</code>/<code>source</code>/<code>var</code>
-substitution inside an otherwise ordinary query. Models built out of Jinja control
-flow are passed through untouched. Nothing is corrupted either way.</p>
+substitution and block tags inside an otherwise ordinary query. Jinja that builds
+the SQL out of pieces that are not clauses, predicates or list items is passed
+through untouched. Nothing is corrupted either way.</p>
 <p>There is a <code>dbt</code> preset (lowercase keywords, trailing commas, no alignment
 padding) if you want output that reads like the rest of a dbt project.</p>
 <h2 id="is-it-safe-to-run-on-my-whole-repo">Is it safe to run on my whole repo?<a class="anchor" href="#is-it-safe-to-run-on-my-whole-repo" aria-label="Link to this section">#</a></h2>
@@ -562,7 +560,7 @@ source has to answer: type names are printed as written, see
 <a href="dialects.html#type-names-keep-your-spelling">Dialects</a>.</li>
 </ol>
 <p>Formatting is idempotent: running sqlalign on its own output is a no-op, and the
-test suite asserts that byte-for-byte for all 33 golden fixtures.</p>
+test suite asserts that byte-for-byte for all 44 golden fixtures.</p>
 <h2 id="how-fast-is-it">How fast is it?<a class="anchor" href="#how-fast-is-it" aria-label="Link to this section">#</a></h2>
 <p>Fast enough for a pre-commit hook on a whole repository. Reproduce these with
 <code>uv run python tools/benchmark.py</code>, which builds a tree from the vendored corpus
@@ -597,13 +595,16 @@ is what you actually wait for.</p>
 </table>
 <p>Which projects to about <strong>5.5 s for a thousand files</strong> and <strong>54 s for ten
 thousand</strong>.</p>
-<p><strong>There is no <code>--jobs</code> flag, deliberately.</strong> These numbers are why: a thousand-file
-project checks in the time a test suite spends collecting, and the case that
-actually runs often (a pre-commit hook over the handful of files you changed)
-is dominated by startup rather than by formatting. Parallelism would buy a few
-seconds on the largest repositories and cost ordered output, aggregated
-<code>--report</code> counts, and a second way for the tool to fail. If your repository is
-large enough that this is wrong, that is worth an issue.</p>
+<p><strong><code>--jobs N</code> formats files in <code>N</code> processes</strong> (<code>--jobs auto</code> is one per CPU), and
+unchanged files are answered from a <a href="cli.html#speed">cache</a> without being formatted
+at all. Neither changes what a run says: output, messages and exit codes are those of
+a serial run, in the same order, so a log is the same either way. The cache is
+on by default and keyed on the file's text, every setting and the versions, so it
+cannot answer with a stale result; <code>--no-cache</code> turns it off. <code>tools/benchmark.py</code>
+reports both, on the shapes the 1.7 field reports timed (many small procedure files,
+one file of thousands of one-line statements, one procedure of thousands of
+statements). A single huge file is not split across workers; the cache is what helps
+it on its second run.</p>
 <p>About 0.10 s of every run is Python startup plus importing sqlglot, so a
 one-file-per-invocation hook pays that each time. If you are wiring up a
 pre-commit hook, pass all the changed files in one invocation rather than looping,
@@ -645,10 +646,25 @@ sqlalign itself emits is prefixed <code>sqlalign: &lt;file&gt;:</code>.</p>
 </tbody>
 </table>
 <p>Declines do not affect the exit code unless you set <code>--max-declines</code>. A file
-consisting entirely of statements sqlalign cannot format is reported clean by
-<code>--check</code>, because it is: nothing would change. If CI should fail on a decline,
+consisting entirely of statements sqlalign cannot format and whose keywords are
+already in the style is reported clean by <code>--check</code>, because nothing would change.
+A declined statement that still needs its keywords recased (a layout it gave up on)
+is a change, and exits <code>1</code>. If CI should fail on a decline,
 <code>--check --max-declines 0</code> exits <code>3</code> for it, which tells a &quot;cannot format&quot; apart
-from the <code>1</code> of &quot;needs formatting&quot;.</p>
+from the <code>1</code> of &quot;needs formatting&quot;. <code>--check</code> says so on stderr when it passed over
+a declined statement, and <code>--quiet</code> silences that line.</p>
+<h2 id="why-is-a-file-i-name-not-excluded-and-why-is-the-pre-commit-hook-not-skipping-vendor">Why is a file I name not excluded, and why is the pre-commit hook not skipping <code>vendor/</code>?<a class="anchor" href="#why-is-a-file-i-name-not-excluded-and-why-is-the-pre-commit-hook-not-skipping-vendor" aria-label="Link to this section">#</a></h2>
+<p>A file named on the command line is never excluded by <code>exclude</code> or <code>--exclude</code>: naming
+it is a clearer signal of intent than a pattern, and <code>exclude</code> stays relative to the
+directory you named. pre-commit passes every changed file by name, so for a hook add
+<code>--force-exclude</code> (<code>args: [--force-exclude]</code>), which applies the patterns to those files
+too.</p>
+<h2 id="why-does-writing-a-file-replace-it-instead-of-editing-it-in-place">Why does writing a file replace it instead of editing it in place?<a class="anchor" href="#why-does-writing-a-file-replace-it-instead-of-editing-it-in-place" aria-label="Link to this section">#</a></h2>
+<p>Each file is written to a temporary neighbour and renamed over the original, so a run
+that is interrupted leaves either the whole old file or the whole new one, never a short
+one. The cost is that a hard link to the file is no longer a link afterwards, and on
+Windows an alternate data stream or an explicit ACL entry on the file is not carried
+over. That trade is kept.</p>
 <h2 id="see-also">See also<a class="anchor" href="#see-also" aria-label="Link to this section">#</a></h2>
 <ul>
 <li><a href="getting-started.html">Getting started</a>: install and first run</li>
@@ -658,7 +674,7 @@ from the <code>1</code> of &quot;needs formatting&quot;.</p>
 <li><a href="architecture.html">Architecture</a>: the safety model and decline contract in full</li>
 </ul>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#why-did-my-statement-not-get-formatted">Why did my statement not get formatted?</a><a class="lvl3" href="#why-quot-would-respell-this-statement-quot">Why &amp;quot;would respell this statement&amp;quot;?</a><a class="lvl2" href="#why-won-t-it-fix-my-sql">Why won&#x27;t it fix my SQL?</a><a class="lvl2" href="#how-do-i-run-it-alongside-sqlfluff">How do I run it alongside sqlfluff?</a><a class="lvl2" href="#how-do-i-make-sqlalign-leave-one-statement-alone">How do I make sqlalign leave one statement alone?</a><a class="lvl2" href="#does-it-work-on-windows-with-crlf-files">Does it work on Windows / with CRLF files?</a><a class="lvl2" href="#does-it-handle-dbt-and-jinja">Does it handle dbt and Jinja?</a><a class="lvl2" href="#is-it-safe-to-run-on-my-whole-repo">Is it safe to run on my whole repo?</a><a class="lvl2" href="#how-fast-is-it">How fast is it?</a><a class="lvl2" href="#what-is-this-warning-that-doesn-t-say-sqlalign">What is this warning that doesn&#x27;t say sqlalign:?</a><a class="lvl2" href="#why-did-the-exit-code-come-back-non-zero">Why did the exit code come back non-zero?</a><a class="lvl2" href="#see-also">See also</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#why-did-my-statement-not-get-formatted">Why did my statement not get formatted?</a><a class="lvl3" href="#why-quot-would-respell-this-statement-quot">Why &amp;quot;would respell this statement&amp;quot;?</a><a class="lvl3" href="#why-quot-layout-abandoned-quot">Why &amp;quot;layout abandoned&amp;quot;?</a><a class="lvl2" href="#why-won-t-it-fix-my-sql">Why won&#x27;t it fix my SQL?</a><a class="lvl2" href="#how-do-i-run-it-alongside-sqlfluff">How do I run it alongside sqlfluff?</a><a class="lvl2" href="#how-do-i-make-sqlalign-leave-one-statement-alone">How do I make sqlalign leave one statement alone?</a><a class="lvl2" href="#does-it-work-on-windows-with-crlf-files">Does it work on Windows / with CRLF files?</a><a class="lvl2" href="#does-it-handle-dbt-and-jinja">Does it handle dbt and Jinja?</a><a class="lvl2" href="#is-it-safe-to-run-on-my-whole-repo">Is it safe to run on my whole repo?</a><a class="lvl2" href="#how-fast-is-it">How fast is it?</a><a class="lvl2" href="#what-is-this-warning-that-doesn-t-say-sqlalign">What is this warning that doesn&#x27;t say sqlalign:?</a><a class="lvl2" href="#why-did-the-exit-code-come-back-non-zero">Why did the exit code come back non-zero?</a><a class="lvl2" href="#why-is-a-file-i-name-not-excluded-and-why-is-the-pre-commit-hook-not-skipping-vendor">Why is a file I name not excluded, and why is the pre-commit hook not skipping vendor/?</a><a class="lvl2" href="#why-does-writing-a-file-replace-it-instead-of-editing-it-in-place">Why does writing a file replace it instead of editing it in place?</a><a class="lvl2" href="#see-also">See also</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

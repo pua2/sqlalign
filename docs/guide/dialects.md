@@ -66,8 +66,8 @@ subject of the last section on this page.
 
 ## Postgres
 
-The default, and the dialect the style was designed against. Twenty-four of the
-thirty-three golden fixtures are Postgres: selects, joins, `WHERE` with
+The default, and the dialect the style was designed against. Thirty of the
+forty-four golden fixtures are Postgres: selects, joins, `WHERE` with
 `AND`/`OR`/`IN`/`BETWEEN`/`LIKE`, aggregates, CTEs, subqueries, `CASE`, window
 functions, set operations, `INSERT`/`UPDATE`/`DELETE`/`MERGE`, nested expressions
 and comments, `CREATE TABLE`, CTAS, views and materialized views, `CREATE
@@ -115,31 +115,33 @@ CREATE OR REPLACE FUNCTION get_customer_ltv(p_customer_id INT)
 RETURNS NUMERIC
 LANGUAGE plpgsql
 AS $$
-
-DECLARE v_ltv NUMERIC;
-
+DECLARE
+  v_ltv NUMERIC;
 BEGIN
-
-SELECT SUM(total) INTO v_ltv
-FROM orders
-WHERE customer_id = p_customer_id
-  AND status      = 'complete';
-
-IF v_ltv IS NULL
-  THEN v_ltv := 0;
-END IF;
-
-RETURN v_ltv;
-
+  SELECT SUM(total) INTO v_ltv
+  FROM orders
+  WHERE customer_id = p_customer_id
+    AND status      = 'complete';
+  IF v_ltv IS NULL THEN v_ltv := 0; END IF;
+  RETURN v_ltv;
 END;
 $$;
 ```
+
+Three rules keep a body as it was written. `LANGUAGE`, `STABLE` and the other
+properties stay on the side of the body where you put them: after the closing
+`$$` (`$$` newline `LANGUAGE plpgsql;`) or before `AS $$`. An `IF` you wrote on
+one line (`IF x THEN y; END IF;`) with one arm, no `ELSE` and one single-line
+statement stays on one line when it fits the width; written over several lines,
+or with `ELSE`, it is laid out on three. And `body_indent` sets how far the
+statements between `BEGIN` and `END` sit in (unset: one `indent_width`; nested
+constructs step in by `indent_width`, 2 unless set, either way).
 
 `--no-format-bodies` leaves every `$$` body byte-identical if you would rather it
 did not.
 
 A body is laid out statement by statement, each one through the same checks as a
-statement at top level. One the engine cannot lay out (a comment inside it, a
+statement at top level. One the engine cannot lay out (a comment in a position with no row, a
 construct without a layout) stays exactly as written and is reported by name, and
 the rest of the procedure still formats. `IF` takes any number of statements per
 branch, `ELSIF` arms and nested `BEGIN ... END` blocks; a branch of one
@@ -159,14 +161,80 @@ ELSIF x > 0
 END IF;
 ```
 
-A structure the layout does not read (`FOR` and `WHILE` loops, a labelled block,
-a `CASE` statement) declines the procedure by name.
+A `CASE` statement is laid out like an `IF`: each `WHEN` a step in, its statements a step further, `ELSE` as
+a `WHEN`, `END CASE;` under the `CASE`, and `then_placement` says where `THEN` goes.
+
+```sql
+CASE x
+  WHEN 1 THEN
+    y := 1;
+  WHEN 2, 3 THEN
+    y := 2;
+  ELSE
+    y := 3;
+END CASE;
+```
+
+A long `IF`, `ELSIF` or `WHEN` condition breaks before its `OR`s, or its `AND`s when it has no
+`OR`, each part under the first one, and after them under `boolean_operator_position = "trailing"`.
+A bracketed operator, the `AND` of a `BETWEEN` and a `CASE ... END` do not break it, a part too
+long for its row stays one row (a known limit: it is not broken any deeper), and a condition with
+a comment in it is kept as written.
+
+```sql
+IF aaaaaaaaaaaaaaaaaaaa = 1
+   AND bbbbbbbbbbbbbbbbbbbbbbb = 2
+   AND cccccccccccccccccccccccc = 3 THEN
+```
+
+A structure the layout does not read (a label before something other than a block or a loop, a
+comment inside a `CASE`'s operand) declines the procedure by name.
 
 `LANGUAGE sql` bodies format too. They are a bare statement list rather than a
 DECLARE/BEGIN/END block, so they get their own branch, but each statement goes
 through the same renderer a plpgsql body's statements do, so the two cannot
 drift apart. A body in a language that is not SQL at all (`plpythonu`,
 `plperl`) is declined at the header.
+
+### Loops, `EXECUTE ... INTO` and `psql` commands
+
+`FOR`, `FOREACH`, `WHILE` and a bare `LOOP` in a plpgsql body are laid out with the
+header and `LOOP` on one row, the body a step in and `END LOOP;` under the header:
+
+```sql
+WHILE n > 1 LOOP
+  n := n - 1;
+END LOOP;
+```
+
+The query of a `FOR r IN SELECT ...` loop gets the layout a query has anywhere else, a step
+under the `FOR`, with `LOOP` on a row of its own under it. `RETURN QUERY SELECT ...` and
+`SELECT ... INTO a, b FROM ...` get it too, the query a step under `RETURN QUERY`, the `INTO`
+targets exactly as written:
+
+```sql
+FOR r IN
+  SELECT a
+  FROM t
+LOOP
+  RETURN QUERY
+    SELECT b
+    FROM u
+    WHERE u.a = r.a;
+END LOOP;
+```
+
+A `<<label>>` goes on a row of its own above its block or loop (above `DECLARE` for a block that has
+one), and the name after `END` or `END LOOP` stays as written. `EXECUTE '...' INTO n` is laid out like
+any other body statement. A body with `body_indent` set keeps 1.7's look: the layouts of this
+section are not applied to it. A `psql` command on
+its own line (`\set ON_ERROR_STOP on`, `\c db`) is a statement of its own, kept as written.
+
+### Kept as written
+
+`CREATE ROLE`, `CREATE USER`, `CREATE GROUP`, `CREATE SCHEMA ... AUTHORIZATION` and
+`ALTER TABLE ... APPEND FROM` have no layout. They are kept as written without a warning,
+and are not counted as declines.
 
 ### What Postgres declines
 
@@ -234,26 +302,26 @@ and table attributes get their own aligned columns and clause lines:
 $ sqlalign --stdout --dialect redshift fact_orders.sql
 CREATE TABLE fact_orders (
     order_id    BIGINT NOT NULL
-  , customer_id BIGINT NOT NULL ENCODE az64
-  , order_date  DATE   NOT NULL ENCODE az64
-  , total       NUMERIC(12, 2)  ENCODE az64
-  , channel     VARCHAR(32)     ENCODE lzo
+  , customer_id BIGINT NOT NULL ENCODE AZ64
+  , order_date  DATE   NOT NULL ENCODE AZ64
+  , total       NUMERIC(12, 2)  ENCODE AZ64
+  , channel     VARCHAR(32)     ENCODE LZO
 )
 DISTSTYLE KEY DISTKEY (customer_id)
 COMPOUND SORTKEY (order_date, customer_id);
 ```
 
-Two details worth noting in that output. The `ENCODE` keyword is uppercased but
-its *value* is passed through as written: `az64` stays `az64`, and `AZ64` would
-stay `AZ64`. And the constraint alignment is per kind: the `NOT NULL` column pads
+Two details worth noting in that output. The `ENCODE` keyword and its value are
+cased as keywords (`az64` becomes `AZ64` under upper, `AZ64` becomes `az64` under lower),
+as are `STORED AS`, `USING` and `OUTPUT inserted` values; a word that is not on the
+dialect's own list keeps its case. And the constraint alignment is per kind: the `NOT NULL` column pads
 over only the lines that carry `NOT NULL`, and the `ENCODE` column pads over only
 the lines that carry `ENCODE`, so a row with no nullability constraint does not
 drag the encoding column right.
 
 Type names print as you wrote them, as they do under every dialect: `int`
 stays `INT` although sqlglot's Redshift generator prints `INTEGER`, and
-`decimal` stays `DECIMAL`. `--decimal-style NUMERIC` or `DECIMAL` makes the
-`DECIMAL`/`NUMERIC` pair uniform if you want one spelling.
+`decimal` stays `DECIMAL`, and `numeric` stays `NUMERIC`.
 
 `LISTAGG(…) WITHIN GROUP (ORDER BY …)` formats, with a space before the keyword's
 paren, the same family as `OVER (`:
@@ -273,21 +341,17 @@ $ sqlalign --stdout --dialect redshift proc.sql
 CREATE OR REPLACE PROCEDURE refresh_totals()
 LANGUAGE plpgsql
 AS $$
-
-DECLARE v_rows INT;
-
+DECLARE
+  v_rows INT;
 BEGIN
-
-DELETE FROM daily_totals
-WHERE report_date = CURRENT_DATE;
-
-INSERT INTO daily_totals
-SELECT order_date
-     , SUM(total)
-FROM orders
-WHERE order_date = CURRENT_DATE
-GROUP BY order_date;
-
+  DELETE FROM daily_totals
+  WHERE report_date = CURRENT_DATE;
+  INSERT INTO daily_totals
+  SELECT order_date
+       , SUM(total)
+  FROM orders
+  WHERE order_date = CURRENT_DATE
+  GROUP BY order_date;
 END;
 $$;
 ```
@@ -310,13 +374,19 @@ Before 1.4 this statement passed through unformatted: the rewrite was caught,
 because `TEXT` and `VARCHAR(MAX)` parse to different nodes, but it could not be
 avoided.
 
+### Redshift DDL and procedures
+
+`EXTERNAL TABLE ... STORED AS ... LOCATION`, `IDENTITY(1, 1)` with `ENCODE`, and
+`BACKUP` / `AUTO REFRESH` on a materialized view are laid out, the `YES` and `NO` as written.
+A procedure with parameters written `name INOUT type` and `NONATOMIC` is laid out with the
+modes in front of the names and `NONATOMIC` on its own line.
+
 ### Other Redshift declines
 
 | Construct | What happens |
 |---|---|
 | `UNLOAD ('…') TO 's3://…'` | left as written and counted as verbatim: sqlglot cannot parse it |
 | Python/Perl UDFs (`LANGUAGE plpythonu`) | `unsupported construct, passed through`: the body is not SQL |
-| `TEXT` in a type position | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted` |
 
 ## Snowflake
 
@@ -360,15 +430,46 @@ WHERE created_at > DATEADD(HOUR, -1, CURRENT_TIMESTAMP)
 bare `NUMERIC` stays bare (sqlglot would add Snowflake's default `(38, 0)`),
 and `DATE_TRUNC('month', …)` keeps the unit's case.
 
+### Paths, stages and binds
+
+A semi-structured path, a stage reference and a bind are names, and they keep
+their spelling under every case setting, found by where they stand and not by
+how they are spelt (`v:Order` does not stop the `ORDER BY` beside it from
+following `keyword_case`): `v:Name` is case-sensitive in Snowflake,
+and `@Stage/Path` and `:Bind` are yours. The keywords and the built-in types
+around them follow `keyword_case` and `type_case`:
+
+```sql
+select v:Name::string as n, v:a.B[0], v:"Quoted" from @Stage/Path where x = :Bind
+```
+
+becomes, under `keyword_case = "lower"`:
+
+```sql
+select v:Name::string as n
+     , v:a.B[0]
+     , v:"Quoted"
+from @Stage/Path
+where x = :Bind
+```
+
+A path is written back as you wrote it (`v : a . b` comes out `v:a.b`; sqlglot
+would print `GET_PATH(v, 'a.b')`, which is a different spelling), and `?` and
+`:1` binds and `$1` columns pass through. A name spelled like a keyword
+(`v:Order`, `:Date`, `@stage/select`) is still a name, and a column index
+(`v:a[i]`, `v:a[1 + 2]`) is laid out as the expression it is.
+
 ### What Snowflake declines
 
 Each of these is left as written, cased only or untouched, never rewritten:
 
-- **A statement that writes both `TOP` and `LIMIT`:** cased only. Each alone
+- **A statement that writes both `TOP` and `LIMIT`:** passed through. Each alone
   is laid out as written, as are `MINUS`, `OFFSET … ROWS FETCH NEXT …` and
   `x NOT IN (subquery)` (which sqlglot reads as `x <> ALL (…)`).
-- **Semi-structured paths (`payload:user.name::string`) with `LATERAL FLATTEN`:**
-  passed through. sqlglot cannot round-trip them yet.
+- **`JOIN LATERAL FLATTEN(...)` and `TABLE(FLATTEN(...))`:** the first is cased only,
+  the second passed through. `LATERAL FLATTEN(...)` after a comma is laid out.
+- **A cast to an array type in a path (`v:a::array[0]`):** passed through.
+  sqlglot cannot round-trip it.
 - **`CREATE … CLONE` and `CREATE TRANSIENT TABLE`:** passed through.
 
 ## Databricks
@@ -385,7 +486,7 @@ CREATE TABLE IF NOT EXISTS events (
   , note       STRING COMMENT "free text"
   , created_at TIMESTAMP
 )
-USING delta
+USING DELTA
 PARTITIONED BY (created_at)
 TBLPROPERTIES ('delta.appendOnly'='true');
 ```
@@ -430,7 +531,7 @@ reach inside it.
 
 Each of these is left as written, cased only or untouched, never rewritten:
 
-- **`NOT RLIKE` and `named_struct`/`array`/`map` literals:** cased only.
+- **`NOT RLIKE`:** cased only.
 - **`OPTIMIZE … ZORDER BY`, a comment on a `LATERAL VIEW` line:** passed
   through.
 - **`CREATE TABLE … OPTIONS (...)`, `STORED AS`, two `TBLPROPERTIES` clauses:**
@@ -439,10 +540,62 @@ Each of these is left as written, cased only or untouched, never rewritten:
   (`DETERMINISTIC`, …), or a Python body with an apostrophe in it (sqlglot
   cannot tokenize it): passed through.
 
+## Scripting bodies
+
+Snowflake Scripting, Databricks SQL scripting and Postgres `DO $$` blocks are passed
+through by default (a Databricks `BEGIN ... END` has each statement inside it laid out
+at column 0, with the block's own lines left behind). `--format-script-bodies`
+(`format_script_bodies = true`) lays them out the way a plpgsql `$$` body is laid out
+([Dollar-quoted bodies](#dollar-quoted-bodies)): the statements `body_indent` (unset: one
+`indent_width`) in from `BEGIN` and `END`, `body_blank_lines` between the elements, a
+nested block one `indent_width` further, every SQL statement through the engine and each
+word that is not SQL cased in your layout, under `keyword_case`. Letter case and layout
+only. It is a setting of its own, off by default, so a file formatted without it comes
+back as before; whether it should follow `format_dollar_bodies` is open.
+
+```sql
+-- Snowflake
+CREATE OR REPLACE PROCEDURE p(x INT)
+RETURNS INT
+LANGUAGE SQL
+AS $$
+DECLARE
+  total INT DEFAULT 0;
+BEGIN
+  IF (x > 1) THEN
+    INSERT INTO t
+    VALUES (1);
+  ELSEIF (x = 0) THEN
+    LET y := 2;
+  END IF;
+  FOR i IN 1 TO x DO
+    total := total + i;
+  END FOR;
+  RETURN total;
+END;
+$$;
+```
+
+| Construct | Dialect | Laid out | Stays as written |
+|---|---|---|---|
+| `CREATE PROCEDURE ... AS $$ ... $$` | Snowflake | the body, in `LANGUAGE SQL` (or none named) | the header (its keywords cased); a JavaScript, Python, Java or Scala body |
+| `EXECUTE IMMEDIATE $$ ... $$` | Snowflake | a body that opens with `DECLARE` or `BEGIN` | a single statement; a `USING` clause |
+| `BEGIN ... END` | Databricks | a compound statement at the top of a script | one with a label (`lbl: BEGIN`) |
+| `CREATE PROCEDURE ... BEGIN ... END` | Databricks | the body, in `LANGUAGE SQL` (or none named) | the header (its keywords cased) |
+| `DO [LANGUAGE plpgsql] $$ ... $$` | Postgres | the body | another language |
+
+`IF`, `ELSEIF`, `CASE`, `FOR ... DO`, `WHILE ... DO`, `LOOP`, nested `BEGIN ... END`, `EXCEPTION`
+handlers, `LET`, `SET` and `DECLARE` are read; `LET x CURSOR FOR ...`, `REPEAT ... UNTIL`,
+`DECLARE ... HANDLER`, a labelled block and a comment in a position with no row decline the
+statement, which stays exactly as written and is named in the warning. Redshift and T-SQL
+have no such construct (a T-SQL `BEGIN ... END` is [laid out already](#begin-end-procedures)),
+so the setting changes nothing there.
+
 ## SQL Server (T-SQL)
 
 `--dialect tsql` covers ordinary queries and DDL, plus three T-SQL specifics:
-`TOP` with bracketed identifiers, `AS BEGIN … END` procedures, and `GO` batches.
+`TOP` with bracketed identifiers, `AS BEGIN … END` routines (procedures, functions
+and triggers), and `GO` batches.
 It is the narrowest of the five, which is why the declines below are longer than
 the other dialects'.
 
@@ -532,24 +685,82 @@ The layout follows what you wrote:
   line at the same level. A condition is kept as written, with `AND`, `OR`,
   `NOT`, `IS`, `NULL`, `IN`, `EXISTS`, `LIKE` and `BETWEEN` cased (a condition
   holding a subquery is left exactly as written).
-- A comment after `AS`, between statements, before an `ELSE` or at the end of a
-  `BEGIN` / `END` line stays where it is.
-- A blank line separates a multi-line statement from its neighbour; two
-  one-line statements stay together, and a blank line you wrote stays.
+- A comment after `AS`, between statements, before an `ELSE`, before the
+  statement of an `IF`, `ELSE` or `WHILE`, or at the end of a `BEGIN` / `END`
+  line stays where it is.
+- A function written without `AS` gains none. An empty statement (`;`) keeps a
+  row of its own, and several in a row share one.
+- A routine is read to the next `GO`, also when the statement before it has no
+  `;`, and it ends before the head of a routine that follows it with no `GO`.
+- Blank lines in a body follow one rule. A blank line goes between two
+  statements when either is multi-line, and between a multi-line statement and
+  a following `IF` or `WHILE`; an `IF` or `WHILE` is multi-line, so a statement,
+  `IF` or `WHILE` after one has a blank line before it (unless it ends in a
+  `BEGIN ... END`); two one-line statements
+  stay together, a one-line statement stays against the `IF` after it, a label
+  stays with the statement after it, and a blank line you wrote stays (as one).
+  A block (`BEGIN ... END`, `TRY` / `CATCH`) gets no blank line it was not
+  written with.
+- Indentation uses spaces unless `indent_style` is `tabs`: `body_indent` columns per level (default `indent_width`, 2), and a
+  leading tab on a line of a statement kept as written, whether it moves with the body or stays where it was, becomes that many spaces (`indent_width` of them under `indent_style = "tabs"`),
+  so a body written with tabs does not end up mixing the two. A tab inside a
+  string or a comment is never touched.
 - `SET NOCOUNT ON` and the other `SET <option> ON|OFF` statements are cased
   whole.
 
-A body statement sqlalign cannot lay out (`PRINT`, a cursor, a statement
-sqlglot cannot parse) stays exactly as you wrote it, inside a body that is
-otherwise formatted, and `--report` counts it as a decline under its own name.
-`EXEC` and `WAITFOR` stay as written too, but by decision: they are counted as
-verbatim, not as declines. A
+A body statement sqlalign cannot lay out (a cursor, a statement sqlglot cannot
+parse) stays exactly as you wrote it, inside a body that is otherwise formatted,
+and `--report` counts it as a decline under its own name. `PRINT`, `RAISERROR`,
+`THROW`, `SAVE TRAN`, `DENY`, `EXEC` and `WAITFOR` stay as written too, but by
+decision: they are counted as verbatim, not as declines. A
 body whose structure cannot be read (an `END` with no `BEGIN`, an `IF` with no
-statement under it, a comment inside the header) declines the whole procedure,
-byte for byte, and says which.
+statement under it) declines the whole procedure, byte for byte, and says which. A
+comment in the header keeps the header as written and the body is still formatted;
+a block comment after a statement (`SELECT b FROM u /* tail */`,
+`CHECKPOINT /* flush */`) stays on that statement's row.
 
-Under a Postgres `$$` body the layout is unchanged: statements at column 1,
-separated by blank lines.
+### Functions and triggers
+
+`CREATE [OR ALTER] FUNCTION` and `ALTER FUNCTION` go through the same path as a
+procedure: scalar (`RETURNS int`), inline (`RETURNS TABLE AS RETURN (...)`) and
+multi-statement (`RETURNS @r TABLE (...)`). The header is laid out with
+`RETURNS ...` and each `WITH ...` clause (`SCHEMABINDING`, `EXECUTE AS`) on a line of
+its own, the parameters one to a row past the width, and the body is cut and formatted
+as a procedure's is. The query of an inline function is laid out inside `RETURN (` ... `)`
+like a derived table (one that holds a comment, or a bare `RETURN SELECT ...`, stays as written
+after its `RETURN`). A
+`CREATE [OR ALTER] TRIGGER` keeps its header (`ON t AFTER INSERT, UPDATE`) as you wrote
+it, cased only in the keywords that open it, and its body is laid out as a procedure's.
+
+### Script-level `IF`, `WHILE` and `BEGIN`
+
+Outside a routine, in a plain script, an `IF`, `ELSE`, `WHILE`, `BEGIN ... END` and
+`BEGIN TRY` / `BEGIN CATCH` block is laid out by the rules above: `BEGIN` and `END`
+on lines of their own, the body one level in, a one-statement body under its `IF`.
+`IF <test> DROP <object>` stays one line. A block does not run past a `GO` line.
+
+```console
+$ sqlalign --stdout --dialect tsql script.sql
+IF @a = 1
+BEGIN
+  SELECT a
+  FROM t
+
+  print 'one'
+END
+ELSE
+BEGIN
+  raiserror ('none', 16, 1)
+END
+```
+
+`SET IDENTITY_INSERT t ON|OFF` is a `SET` option and is cased whole. A word after
+`ROLLBACK TRAN` is the transaction's name, as SQL Server reads it (`ROLLBACK TRAN throw`
+is one statement); end the `ROLLBACK` with `;` before a `THROW`.
+
+A Postgres `$$` body (since 1.8) is laid out the same way: statements one
+`indent_width` in from `BEGIN` and `END`, nested blocks one step further, no
+blank lines between them.
 
 ### `GO` batches
 
@@ -572,7 +783,9 @@ GO
 
 The safety check is batch-aware too: it compares each batch's AST separately and
 compares the separators themselves, so a dropped or added `GO` is still caught.
-`GO 5` (with a repeat count) is recognised. A `GO` line inside a string literal
+`GO 5` (with a repeat count) is recognised, and so are `GO -- comment` and `go;`: the
+count, the `;` and the comment stay as written and only the word `GO` changes case.
+A column named `go` alone on a line and followed by a comment (`select a,` newline `go -- the go column` newline `from t`) is read as a separator, as sqlcmd reads it. A file with lone `CR` line endings is passed through untouched (see the FAQ). A `GO` line inside a string literal
 or a block comment (an SQL Agent job step, dynamic SQL) is part of that literal,
 not a separator.
 
@@ -613,16 +826,53 @@ match each spelling to its node, so the token census sees the respelling and the
 statement is cased from its source instead of laid out. It never comes out with
 one spelling swapped for the other.
 
+### Clauses that are laid out
+
+`FOR XML ...` and `FOR JSON ...` at the end of a query, `MERGE` without `INTO` and with
+`OUTPUT`, `TEXTIMAGE_ON` after `ON [filegroup]`, join hints (`INNER LOOP JOIN`,
+`INNER HASH JOIN`), a view's `WITH SCHEMABINDING`, `WITH (DATA_COMPRESSION =
+PAGE)` on a table or a constraint, a CTE column list (`WITH c (a, b) AS (...)`, in
+every dialect) and `CREATE INDEX ... ON partition_scheme (col)` format. The options of
+a `WITH (...)` list keep your spelling and are spelled the same way on a second run.
+A `MERGE` target keeps its table hint before its alias (`MERGE INTO t WITH
+(HOLDLOCK) AS x`); written without `AS`, sqlglot cannot parse it.
+
+### T-SQL that sqlglot cannot parse
+
+Valid T-SQL that sqlglot has no grammar for stays a decline, byte for byte, and the
+warning says so: `parse error near 'x' (valid T-SQL: sqlglot cannot parse <name>),
+passed through`. `--report` counts it as `sqlglot cannot parse <name>`. Nothing here is
+a mistake in your SQL. Each is a gap in sqlglot, declined by decision (#307) rather
+than worked around in sqlalign:
+
+| Name in the warning | Example |
+|---|---|
+| a temporary table name that starts with a digit | `select a from #100Match` |
+| a `db..table.*` select item | `select db1..t.* from db1..t` |
+| PARSE ... USING culture | `select parse('1' as int using 'en-US')` |
+| the !< and !> operators | `where a !< 1` |
+| SET TRANSACTION ISOLATION LEVEL SNAPSHOT | `set transaction isolation level snapshot` |
+| a SPARSE column | `create table t (a int sparse null)` |
+| a ROWGUIDCOL column | `a uniqueidentifier rowguidcol not null` |
+| a compound assignment (+=, -=, ...) | `set @i += 1` |
+| WITH XMLNAMESPACES | `with xmlnamespaces ('u' as ns) select ...` |
+| OPENXML ... WITH | `select a from openxml(@h, '/r', 1) with (a int)` |
+
+Four more are read by sqlglot but come back as an opaque command, so they decline with
+`sqlglot cannot round-trip this statement` or `unsupported construct (unparsed
+statement)`: `CREATE TYPE`, `CREATE SYNONYM`, `ALTER INDEX ...
+REBUILD` and `UPDATE STATISTICS`. A statement that sits after one of them is cut and
+formatted on its own.
+
 ### Other T-SQL declines
 
 | Construct | Example |
 |---|---|
-| `IF`/`WHILE` inside a procedure body | sqlglot does not parse it: part of the body comes back as raw text, and an `IF … ELSE` is indistinguishable from an `IF` without one, so laying out the tree would drop the ELSE |
-| `TRY`/`CATCH` blocks | `create procedure q as begin begin try … end try begin catch … end catch end` |
+| A `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` body whose structure cannot be read | an `END` with no `BEGIN`: the whole routine is declined, naming what is wrong |
 
-All of these pass through byte-identical with a warning and exit code `0`.
-Procedure bodies containing only DML and `SELECT` format; a body containing
-control flow declines as a whole.
+It passes through byte-identical with a warning and exit code `0`. In an inline function, a bare
+`RETURN SELECT ...`, or a query with a comment right after its `(`, keeps the rows it was
+written on, with its keywords cased and no warning.
 
 ## Adding a dialect is more than registering a parser
 

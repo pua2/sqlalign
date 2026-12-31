@@ -1,0 +1,21 @@
+local name	path in source repository
+plpgsql.sql	src/test/regress/sql/plpgsql.sql
+with.sql	src/test/regress/sql/with.sql
+window.sql	src/test/regress/sql/window.sql
+subselect.sql	src/test/regress/sql/subselect.sql
+triggers.sql	src/test/regress/sql/triggers.sql
+merge.sql	src/test/regress/sql/merge.sql
+rules.sql	src/test/regress/sql/rules.sql
+create_function_sql.sql	src/test/regress/sql/create_function_sql.sql
+create_procedure.sql	src/test/regress/sql/create_procedure.sql
+aggregates.sql	src/test/regress/sql/aggregates.sql
+join.sql	src/test/regress/sql/join.sql
+rowsecurity.sql	src/test/regress/sql/rowsecurity.sql
+updatable_views.sql	src/test/regress/sql/updatable_views.sql
+alter_table.sql	src/test/regress/sql/alter_table.sql
+inherit.sql	src/test/regress/sql/inherit.sql
+create_table.sql	src/test/regress/sql/create_table.sql
+copy.sql	src/test/regress/sql/copy.sql
+domain.sql	src/test/regress/sql/domain.sql
+returning.sql	src/test/regress/sql/returning.sql
+transactions.sql	src/test/regress/sql/transactions.sql

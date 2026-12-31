@@ -5,17 +5,9 @@ statement was laid out (`formatted`): a respelling would be caught by the
 census and fall back to `cased`, which still returns tidy-looking text.
 """
 import pytest
-
-from sqlalign import formatter
-from sqlalign.casing import render_style
-from sqlalign.style import HOUSE
+from conftest import format_all as _format
 
 NEW = ("snowflake", "databricks")
-
-
-def _format(sql, dialect):
-    with render_style(HOUSE):
-        return formatter._format_all(sql, dialect, HOUSE)
 
 
 @pytest.mark.parametrize("dialect", NEW)

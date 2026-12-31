@@ -19,6 +19,7 @@ uv run python tools/build_docs.py
 | `cli.md` | [CLI reference](../v1/cli.html) |
 | `dialects.md` | [Dialects](../v1/dialects.html) |
 | `architecture.md` | [Architecture](../v1/architecture.html) |
+| `sqlfluff.md` | [sqlalign with sqlfluff and dbt](../v1/sqlfluff.html) |
 | `faq.md` | [FAQ](../v1/faq.html) |
 
 Two pages have no markdown source because they are generated entirely:

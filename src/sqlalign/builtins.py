@@ -108,7 +108,12 @@ TSQL = frozenset({
     "VERIFYSIGNEDBYCERT", "WEEK", "XACT_STATE", "YEAR",
 })
 
+# `row` is not on a functions page: Postgres documents it as the row constructor
+# (https://www.postgresql.org/docs/current/sql-expressions.html#SQL-SYNTAX-ROW-CONSTRUCTORS),
+# a keyword written like a call, and sqlfluff's capitalisation.functions rule reads it as a
+# function name, so it is cased as one.
 POSTGRES_SUPPLEMENT = frozenset({
+    "row",
     "abbrev", "acldefault", "aclexplode", "acosd", "age", "area", "array_dims", "array_fill",
     "array_lower", "array_ndims", "array_positions", "array_replace", "array_sample",
     "array_shuffle", "array_to_json", "array_to_tsvector", "array_upper", "asind", "atan2d",
@@ -453,3 +458,19 @@ SUPPLEMENT = {
     "snowflake": SNOWFLAKE_SUPPLEMENT,
     "databricks": DATABRICKS_SUPPLEMENT,
 }
+
+# The built-ins that return rows, which is what a call in `FROM` or `JOIN` names. Any
+# other built-in's name there (`from Hash(1)`) is the author's own function.
+TABLE_FUNCTIONS = frozenset({
+    "CHANGETABLE", "CONTAINSTABLE", "EXPLODE", "EXPLODE_OUTER", "FLATTEN", "FREETEXTTABLE",
+    "GENERATE_SERIES", "GENERATE_SUBSCRIPTS", "GENERATOR", "INLINE", "INLINE_OUTER",
+    "JSON_ARRAY_ELEMENTS", "JSON_ARRAY_ELEMENTS_TEXT", "JSON_EACH", "JSON_EACH_TEXT",
+    "JSON_OBJECT_KEYS", "JSON_POPULATE_RECORD", "JSON_POPULATE_RECORDSET", "JSON_TO_RECORD",
+    "JSON_TO_RECORDSET", "JSONB_ARRAY_ELEMENTS", "JSONB_ARRAY_ELEMENTS_TEXT", "JSONB_EACH",
+    "JSONB_EACH_TEXT", "JSONB_OBJECT_KEYS", "JSONB_POPULATE_RECORD", "JSONB_POPULATE_RECORDSET",
+    "JSONB_TO_RECORD", "JSONB_TO_RECORDSET", "OPENDATASOURCE", "OPENJSON", "OPENQUERY",
+    "OPENROWSET", "OPENXML", "POSEXPLODE", "POSEXPLODE_OUTER", "RANGE", "REGEXP_SPLIT_TO_TABLE",
+    "RESULT_SCAN", "SEMANTICKEYPHRASETABLE", "SEMANTICSIMILARITYDETAILSTABLE",
+    "SEMANTICSIMILARITYTABLE", "SPLIT_TO_TABLE", "STACK", "STRING_SPLIT", "STRING_TO_TABLE",
+    "UNNEST",
+})

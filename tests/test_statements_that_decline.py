@@ -13,42 +13,49 @@ def fmt(sql, dialect, style=HOUSE):
 # ---- verbatim by decision: counted as verbatim, never as a decline ----
 
 VERBATIM = [
-    ("postgres", "LOCK TABLE a.b IN EXCLUSIVE MODE;"),
-    ("redshift", "LOCK a.b.c;"),
-    ("postgres", "DO $$ BEGIN RAISE NOTICE 'x'; END $$;"),
-    ("postgres", "alter table a.t replica identity using index i;"),
-    ("redshift", "create or replace external function a.f(varchar) returns varchar stable lambda 'fn' iam_role 'arn';"),
-    ("tsql", "EXEC dbo.p @a = 1\n"),
-    ("tsql", "exec dbo.p @a = 1,\n       @b = 2\n"),
-    ("tsql", "WAITFOR DELAY '00:00:05'\n"),
-    ("tsql", "IF OBJECT_ID('tempdb..#t') IS NOT NULL DROP TABLE #t\n"),
-    ("tsql", "-- note\nif object_id('dbo.v') is not null drop view dbo.v\n"),
+    ("postgres", "LOCK TABLE a.b IN EXCLUSIVE MODE;", "LOCK TABLE a.b IN EXCLUSIVE MODE;"),
+    ("redshift", "LOCK a.b.c;", "LOCK a.b.c;"),
+    ("postgres", "DO $$ BEGIN RAISE NOTICE 'x'; END $$;", "DO $$ BEGIN RAISE NOTICE 'x'; END $$;"),
+    ("postgres", "alter table a.t replica identity using index i;",
+     "ALTER TABLE a.t REPLICA IDENTITY USING INDEX i;"),
+    ("redshift", "create or replace external function a.f(varchar) returns varchar stable lambda "
+                 "'fn' iam_role 'arn';",
+     "create or replace external function a.f(varchar) returns varchar stable lambda "
+     "'fn' iam_role 'arn';"),
+    ("tsql", "EXEC dbo.p @a = 1\n", "EXEC dbo.p @a = 1\n"),
+    ("tsql", "exec dbo.p @a = 1,\n       @b = 2\n", "EXEC dbo.p @a = 1,\n       @b = 2\n"),
+    ("tsql", "WAITFOR DELAY '00:00:05'\n", "WAITFOR DELAY '00:00:05'\n"),
+    ("tsql", "IF OBJECT_ID('tempdb..#t') IS NOT NULL DROP TABLE #t\n",
+     "IF OBJECT_ID('tempdb..#t') IS NOT NULL DROP TABLE #t\n"),
+    ("tsql", "-- note\nif object_id('dbo.v') is not null drop view dbo.v\n",
+     "-- note\nif object_id('dbo.v') is not null drop view dbo.v\n"),
 ]
 
 
-@pytest.mark.parametrize("dialect,sql", VERBATIM)
-def test_verbatim_statement_is_byte_identical_and_not_a_decline(dialect, sql):
+@pytest.mark.parametrize("dialect,sql,expected", VERBATIM)
+def test_verbatim_statement_has_its_own_words_cased_and_is_not_a_decline(dialect, sql, expected):
     r = fmt(sql, dialect)
-    assert r.text == sql
+    assert r.text == expected
     assert r.outcomes == ("verbatim",)
     assert not r.declines and not r.warnings
 
 
-def test_verbatim_statement_is_not_recased_under_lower():
+def test_verbatim_statement_takes_keyword_case_under_lower():
     r = fmt("LOCK TABLE a.b IN EXCLUSIVE MODE;", "postgres", Style(keyword_case="lower"))
-    assert r.text == "LOCK TABLE a.b IN EXCLUSIVE MODE;"
+    assert r.text == "lock table a.b in exclusive mode;"
 
 
-def test_an_if_that_is_not_a_drop_guard_is_still_a_named_decline():
+def test_an_if_that_is_not_a_drop_guard_is_laid_out():
     r = fmt("if @x = 1 select 1\n", "tsql")
-    assert r.text == "if @x = 1 select 1\n"
-    assert [d.reason for d in r.declines] == ["IfBlock"]
+    assert r.text == "IF @x = 1\n  SELECT 1\n"
+    assert not r.declines
+    assert fmt(r.text, "tsql").text == r.text
 
 
 def test_exec_in_a_procedure_body_is_verbatim_beside_formatted_statements():
     r = fmt("CREATE PROCEDURE dbo.p AS\nBEGIN\n  exec dbo.q @a = 1\n"
             "  select a from t\nEND\n", "tsql")
-    assert "  exec dbo.q @a = 1\n" in r.text
+    assert "  EXEC dbo.q @a = 1\n" in r.text
     assert r.outcomes == ("formatted", "verbatim", "formatted")
     assert not r.declines
 
@@ -103,12 +110,12 @@ TSQL = [
     ("select a from t union all select b from u option (maxrecursion 5)",
      "SELECT a\nFROM t\n\nUNION ALL\n\nSELECT b\nFROM u\nOPTION (MAXRECURSION 5)"),
     ("delete t output deleted.id from dbo.t t join dbo.u u on u.id = t.id where u.x = 1",
-     "DELETE t\nOUTPUT deleted.id\nFROM dbo.t t\nJOIN dbo.u u ON u.id = t.id\nWHERE u.x = 1"),
+     "DELETE t\nOUTPUT DELETED.id\nFROM dbo.t t\nJOIN dbo.u u ON u.id = t.id\nWHERE u.x = 1"),
     ("delete top (10) from dbo.a where x = 1", "DELETE TOP (10) FROM dbo.a\nWHERE x = 1"),
     ("update top (5) percent t set a = 1 where b = 2", "UPDATE TOP (5) PERCENT t\nSET a = 1\nWHERE b = 2"),
     ("insert t (a, b)\nexec dbo.p @a = 1,\n   @b = 2;", "INSERT t (a, b)\nEXEC dbo.p @a = 1,\n   @b = 2;"),
     ("create nonclustered index ix on t(a,b) with (pad_index=off, fillfactor = 90) on [PRIMARY]",
-     "CREATE NONCLUSTERED INDEX ix ON t (a, b) WITH (pad_index=off, fillfactor = 90) ON [PRIMARY]"),
+     "CREATE NONCLUSTERED INDEX ix ON t (a, b) WITH (PAD_INDEX=OFF, FILLFACTOR = 90) ON [PRIMARY]"),
     ("create unique clustered index ix on t (a, b desc) include (c) where a > 1",
      "CREATE UNIQUE CLUSTERED INDEX ix ON t (a, b DESC) INCLUDE (c) WHERE a > 1"),
     ("ALTER TABLE [dbo].[T]  WITH CHECK ADD  CONSTRAINT [FK] FOREIGN KEY([a]) REFERENCES [dbo].[U] ([id])",
@@ -119,13 +126,13 @@ TSQL = [
     ("create table dbo.t (id int not null, a int, primary key nonclustered (id asc, a desc) "
      "with (pad_index = off), unique clustered (a))",
      "CREATE TABLE dbo.t (\n    id INT NOT NULL\n  , a  INT\n"
-     "  , PRIMARY KEY NONCLUSTERED (id ASC, a DESC) WITH (pad_index = off)\n  , UNIQUE CLUSTERED (a)\n)"),
+     "  , PRIMARY KEY NONCLUSTERED (id ASC, a DESC) WITH (PAD_INDEX = OFF)\n  , UNIQUE CLUSTERED (a)\n)"),
     ("select top (10) percent with ties a from t order by a",
      "SELECT TOP (10) PERCENT WITH TIES a\nFROM t\nORDER BY a"),
     ("select top (@n) a from t", "SELECT TOP (@n) a\nFROM t"),
     ("select top 5 a from t", "SELECT TOP 5 a\nFROM t"),
     ("select datediff_big(day, x, y) as a, space(2) as b from t",
-     "SELECT DATEDIFF_BIG(day, x, y) AS a\n     , SPACE(2)                AS b\nFROM t"),
+     "SELECT DATEDIFF_BIG(DAY, x, y) AS a\n     , SPACE(2)                AS b\nFROM t"),
     ("select 'a; b' as s from t; select 2", "SELECT 'a; b' AS s\nFROM t;\nSELECT 2"),
     ("select a from t; select b from u;", "SELECT a\nFROM t;\n\nSELECT b\nFROM u;"),
 ]
@@ -143,7 +150,7 @@ def test_a_top_without_parentheses_is_not_given_any_and_a_mix_is_left_alone():
     assert fmt("select top 5 a from t", "tsql").text == "SELECT TOP 5 a\nFROM t"
     mixed = fmt("select top (10) a from (select top 5 b from u) x", "tsql")
     assert mixed.text == "SELECT TOP (10) a FROM (SELECT TOP 5 b FROM u) x"
-    assert not mixed.declines
+    assert [d.reason for d in mixed.declines] == ["layout abandoned: TOP would be respelt"]
 
 
 def test_wide_characters_count_as_two_columns_in_a_column():
@@ -220,8 +227,8 @@ def test_unterminated_tsql_statements_each_start_their_own_line():
 def test_names_in_a_carried_clause_keep_their_spelling(case):
     out = fmt("delete from dbo.t output deleted.Data into Data where x = 1", "tsql",
               Style(keyword_case=case)).text
-    assert "deleted.Data INTO Data".casefold() in out.casefold()
-    assert "deleted.Data" in out and "INTO Data" in out.replace("into", "INTO")
+    assert "deleted.Data into Data".casefold() in out.casefold()
+    assert ".Data" in out and " Data" in out
     assert out.count("Data") == 2
 
 

@@ -1,0 +1,24 @@
+Third-party SQL under tests/corpus/
+
+None of this SQL was written for sqlalign. Each folder keeps its source's licence
+text beside the files, with the repository, commit and licence in its SOURCE.md.
+Every licence below allows redistribution with the notice kept.
+
+sql-server-samples/      Microsoft SQL Server samples, MIT.
+  https://github.com/microsoft/sql-server-samples @ 9e2be75bdfe696a4c91c09dc24bd4e1dfc125df3
+  Copyright (c) Microsoft Corporation
+
+amazon-redshift-utils/   Amazon Redshift utilities, Apache License 2.0.
+  https://github.com/awslabs/amazon-redshift-utils @ e91fc8dcb225d7adc00fdbb3a6895ceb15b1eb10
+  Copyright Amazon.com, Inc. or its affiliates
+
+postgres-regress/        PostgreSQL regression tests, PostgreSQL Licence.
+  https://github.com/postgres/postgres @ c3e81be3b00f5719ab4ab64a6520db160c7deeb4
+  Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
+  Portions Copyright (c) 1994, The Regents of the University of California
+
+dbt-expectations/, jaffle-shop/, sqlglot/   see README.md in this directory
+  (Apache-2.0, Apache-2.0 and MIT).
+
+The first three folders are not in the sdist (pyproject.toml); they are
+read by tools/differential.py, which runs them before a release.

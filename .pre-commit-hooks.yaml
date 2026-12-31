@@ -2,24 +2,58 @@
 # .pre-commit-config.yaml and picks one:
 #
 #   - repo: https://github.com/pua2/sqlalign
-#     rev: v1.1.0
+#     rev: v1.8.0
 #     hooks:
 #       - id: sqlalign
+#         # args: [--dialect, tsql]   # unless a .sqlalign.toml names the dialect
 #
-# `sqlalign` rewrites and restages; `sqlalign-check` only reports. Both are the
-# same binary -- the split exists because a team adopting the style wants the
-# first, and a team gating a repository it does not own wants the second.
+# Neither hook passes a dialect: sqlalign never guesses one, and a default here
+# would be wrong for most of the repositories that use these hooks. Name it in
+# the consumer's `.sqlalign.toml` (`dialect = "tsql"`), or in `args` as above.
+#
+# `sqlalign` rewrites and restages; `sqlalign-check` only reports; `sqlalign-lint`
+# reports and also runs sqlfluff over the formatted result. All three are the same
+# binary -- the split exists because a team adopting the style wants the first, a
+# team gating a repository it does not own wants the second, and a team that runs
+# sqlfluff wants the third.
+#
+# ORDER, when sqlfluff is in the same file. pre-commit runs hooks in the order they
+# are listed, and the order that works is
+#
+#     sqlfluff-fix  ->  sqlalign  ->  sqlfluff-lint (or sqlalign-lint)
+#
+# A fix that changes a word (qualifying a join, adding `AS`) moves the alignment
+# columns, so sqlalign must run after it; a lint before sqlalign reports on layout
+# that is about to change. See docs/guide/sqlfluff.md.
+#
+# Every hook is `require_serial`: sqlalign has its own `--jobs` and a shared cache,
+# so pre-commit's own parallel batches only fight them. Every hook passes
+# `--force-exclude`, because pre-commit hands over each changed file by name and a
+# name on the command line would otherwise skip the repository's `exclude`.
 
 - id: sqlalign
   name: sqlalign
   description: Format SQL into the columnar house style, in place.
-  entry: sqlalign
+  entry: sqlalign --force-exclude
   language: python
   types: [sql]
+  require_serial: true
 
 - id: sqlalign-check
   name: sqlalign (check only)
   description: Fail if any SQL file is not already formatted, and change nothing.
-  entry: sqlalign --check
+  entry: sqlalign --check --force-exclude
   language: python
   types: [sql]
+  require_serial: true
+
+- id: sqlalign-lint
+  name: sqlalign (check, then sqlfluff lint)
+  description: Fail if any SQL file is not formatted, or if sqlfluff finds something in the formatted result. Changes nothing.
+  entry: sqlalign --check --lint --force-exclude
+  language: python
+  types: [sql]
+  require_serial: true
+  # sqlfluff is optional for sqlalign itself. For a dbt project add the adapter and
+  # `sqlfluff-templater-dbt` here too, as in sqlfluff's own hooks.
+  additional_dependencies: ['sqlfluff>=4.3,<5']

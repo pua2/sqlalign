@@ -22,7 +22,7 @@ import pytest
 from conftest import FIXTURES
 
 from sqlalign.formatter import format_sql
-from sqlalign.style import preset_style
+from sqlalign.style import SUPPORTED_DIALECTS, preset_style
 
 HOMEPAGE = FIXTURES.parent.parent / "docs" / "index.html"
 DOC_FIXTURES = FIXTURES / "docs"
@@ -151,3 +151,19 @@ def test_no_other_served_html_is_missing_one():
         if not any(b > 0x7F for b in raw):
             continue                      # pure ASCII cannot be mojibaked
         assert b'<meta charset="utf-8">' in raw[:1024], f"{page.name} has no charset"
+
+
+def test_the_pages_count_and_name_what_the_package_has():
+    """Facts the pages state in words, which nothing else would notice going out of date."""
+    root = FIXTURES.parent.parent
+    home = html.unescape(HOMEPAGE.read_text())
+    floor = re.search(r'requires-python = ">=([\d.]+)"', (root / "pyproject.toml").read_text())[1]
+    assert f"Python {floor}+" in home
+    for name in ("Postgres", "Redshift", "Snowflake", "Databricks", "SQL Server"):
+        assert name in re.search(r'<p class="eyebrow">(SQL formatter.*?)</p>', home)[1]
+    assert len(SUPPORTED_DIALECTS) == 5
+    goldens = len(list((FIXTURES / "expected").glob("*.sql")))
+    assert f"all {goldens} golden fixtures" in (root / "docs/guide/faq.md").read_text()
+    assert f"{goldens} hand-formatted samples" in (root / "README.md").read_text()
+    assert goldens == 44
+    assert "forty-four golden fixtures" in (root / "docs/guide/dialects.md").read_text()

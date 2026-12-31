@@ -14,11 +14,11 @@ from sqlalign.casing import parse_dialect
 from sqlalign.formatter import format_sql
 from sqlalign.layout import Unsupported
 from sqlalign.layout import comments as C
-from sqlalign.splitter import scan_rules
+from sqlalign.scan import scan_comments, scan_rules
 
 
 def _scan(text, dialect="postgres"):
-    return C.scan_comments(text, scan_rules(dialect))
+    return scan_comments(text, scan_rules(dialect))
 
 
 def _parse(body):
@@ -105,18 +105,12 @@ def test_process_strips_comments_from_tree():
 
 # ---- unmodeled positions decline (passthrough) ----------------------------
 
-def test_comment_in_where_declines():
-    body = "select a from t where b /* buried */ = 1"
+def test_comment_beside_a_a_column_list_head_declines_naming_its_line():
+    body = "insert into a.t -- why\n(x)\nselect 1"
     node = _parse(body)
-    with pytest.raises(Unsupported):
+    with pytest.raises(Unsupported) as raised:
         C.process(node, body, "postgres")
-
-
-def test_comment_buried_in_expression_declines():
-    body = "select coalesce(a /* buried */, b) as x from t"
-    node = _parse(body)
-    with pytest.raises(Unsupported):
-        C.process(node, body, "postgres")
+    assert raised.value.at == body.index("-- why")
 
 
 def test_no_comments_is_noop():

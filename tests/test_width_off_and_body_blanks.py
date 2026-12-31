@@ -13,7 +13,7 @@ width to state.
 blank line was a literal that no setting could move.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import DIALECTS, SAMPLES, fmt, load_pair
 
 from sqlalign.config import Width
 from sqlalign.formatter import ast_equal, format_sql
@@ -23,12 +23,6 @@ OFF = Style(width=Width(width=0))
 
 BODY = ("create function f() returns int language plpgsql as $$\n"
         "declare v int;\nbegin\nselect 1 into v;\nreturn v;\nend;\n$$;")
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 # ---- width = 0 -----------------------------------------------------------
@@ -55,8 +49,9 @@ def test_the_limit_is_effectively_infinite():
 
 
 def test_a_normal_width_is_unaffected():
-    assert Width().limit(0) == 105                # 100 + grace
-    assert Width(width=80).limit(0) == 85
+    assert Width().limit(0) == 100                # no grace on a shallow anchor
+    assert Width(width=80).limit(0) == 80
+    assert Width().limit(50) == 115               # the floor reaches past the width: grace
 
 
 @pytest.mark.parametrize("sid", SAMPLES)
@@ -72,18 +67,19 @@ def test_width_off_never_changes_meaning(sid):
 
 # ---- body_blank_lines ----------------------------------------------------
 
-def test_default_is_one_blank_line():
-    assert HOUSE.body_blank_lines == 1
-    assert "DECLARE v INT;\n\nBEGIN\n\nSELECT 1 INTO v;" in fmt(BODY)
+def test_default_is_no_blank_line():
+    assert HOUSE.body_blank_lines == 0
+    packed = "AS $$\nDECLARE\n  v INT;\nBEGIN\n  SELECT 1 INTO v;\n  RETURN v;\nEND;\n$$;"
+    assert packed in fmt(BODY)
 
 
-def test_zero_packs_the_body():
-    assert "DECLARE v INT;\nBEGIN\nSELECT 1 INTO v;\nRETURN v;\nEND;" in fmt(
-        BODY, Style(body_blank_lines=0))
+def test_one_is_1_7s_gap_after_as_dollars_and_between_the_elements():
+    assert "AS $$\n\nDECLARE\n  v INT;\n\nBEGIN\n\n  SELECT 1 INTO v;" in fmt(
+        BODY, Style(body_blank_lines=1))
 
 
 def test_two_doubles_the_gaps():
-    assert "DECLARE v INT;\n\n\nBEGIN\n\n\nSELECT 1 INTO v;" in fmt(
+    assert "AS $$\n\n\nDECLARE\n  v INT;\n\n\nBEGIN\n\n\n  SELECT 1 INTO v;" in fmt(
         BODY, Style(body_blank_lines=2))
 
 
@@ -108,11 +104,6 @@ def test_body_stays_semantically_identical(n):
 
 # ---- defaults and validation --------------------------------------------
 
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged_by_the_defaults(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
-
 
 @pytest.mark.parametrize("bad", [-1, "1", 1.5, True, None])
 def test_body_blank_lines_rejects_bad_values(bad):
@@ -125,10 +116,10 @@ def test_config_and_cli(tmp_path):
 
     sql = tmp_path / "q.sql"
     sql.write_text(BODY + "\n")
-    assert main(["--body-blank-lines", "0", str(sql)]) == 0
-    assert "DECLARE v INT;\nBEGIN" in sql.read_text()
+    assert main(["--body-blank-lines", "1", str(sql)]) == 0
+    assert "DECLARE\n  v INT;\n\nBEGIN" in sql.read_text()
 
     (tmp_path / ".sqlalign.toml").write_text("width = 0\nbody_blank_lines = 2\n")
     sql.write_text(BODY + "\n")
     assert main([str(sql)]) == 0
-    assert "DECLARE v INT;\n\n\nBEGIN" in sql.read_text()
+    assert "DECLARE\n  v INT;\n\n\nBEGIN" in sql.read_text()

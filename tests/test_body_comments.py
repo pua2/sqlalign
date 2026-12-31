@@ -58,7 +58,7 @@ def test_an_own_line_comment_stays_on_its_own_line(body):
     result = format_sql(_fn(body), "postgres")
     assert not result.declines, [d.reason for d in result.declines]
     for comment in [ln.strip() for ln in body.splitlines() if ln.strip().startswith("--")]:
-        assert f"\n{comment}\n" in result.text, f"{comment} is no longer on its own line"
+        assert f"\n  {comment}\n" in result.text, f"{comment} is no longer on its own line"
     assert "RETURN 1;" in result.text, "the statement below the comment was lost"
 
 
@@ -82,8 +82,8 @@ def test_a_comment_with_code_after_it_on_the_same_line_declines_that_statement()
     result = format_sql(source, "postgres")
     assert [d.kind for d in result.declines] == ["unsupported"]
     assert result.declines[0].reason == "comment inside a plpgsql statement"
-    assert "\n/* mid */ perform 2;\n" in result.text, "the statement was not kept as written"
-    assert "\nPERFORM 1;\n" in result.text, "the rest of the body was not laid out"
+    assert "\n  /* mid */ perform 2;\n" in result.text, "the statement was not kept as written"
+    assert "\n  PERFORM 1;\n" in result.text, "the rest of the body was not laid out"
 
 
 def test_a_double_dash_inside_a_string_is_not_a_comment():

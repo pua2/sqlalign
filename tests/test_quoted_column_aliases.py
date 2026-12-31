@@ -20,17 +20,10 @@ It was found by feeding the GUI deliberately awkward input and noticing that
 plain ASCII `"cafe" as "naive"` declined just as hard.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import Style, preset_style
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
-
 
 # ---- the alias survives ---------------------------------------------------
 
@@ -127,12 +120,6 @@ def test_they_compose_with_the_presets(sql, preset):
     out = fmt(sql, style)
     assert ast_equal(sql, out, "postgres")
     assert fmt(out, style) == out
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
 
 
 def test_the_guard_still_rejects_a_real_change():

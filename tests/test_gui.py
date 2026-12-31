@@ -50,7 +50,7 @@ def test_every_control_names_a_real_field():
 
 @pytest.mark.parametrize("control", CONTROLS, ids=lambda c: c["name"])
 def test_each_control_is_well_formed(control):
-    assert control["kind"] in {"choice", "flag", "number", "targets"}
+    assert control["kind"] in {"choice", "flag", "number", "targets", "words"}
     assert control["label"]
     if control["kind"] == "choice":
         assert len(control["choices"]) >= 2
@@ -1237,11 +1237,21 @@ def test_the_guide_does_not_claim_more_knobs_than_exist():
 
     from sqlalign.style import Style
 
-    words = {18: "Eighteen", 19: "Nineteen", 20: "Twenty"}
+    ones = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+            "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+            "eighteen", "nineteen"]
+    tens = {20: "twenty", 30: "thirty", 40: "forty", 50: "fifty", 60: "sixty"}
+
+    def in_words(n):
+        if n < 20:
+            return ones[n].capitalize()
+        ten, one = n // 10 * 10, n % 10
+        return tens[ten].capitalize() + (f"-{ones[one]}" if one else "")
+
     guide = pathlib.Path(__file__).resolve().parent.parent / "docs/guide/getting-started.md"
-    claimed = re.search(r"(\w+) knobs is more than", guide.read_text())
+    claimed = re.search(r"([\w-]+) knobs is more than", guide.read_text())
     assert claimed, "the sentence this pins was reworded; update or drop this test"
-    expected = words[len(dataclasses.fields(Style))]
+    expected = in_words(len(dataclasses.fields(Style)))
     assert claimed.group(1) == expected, (
         f"the guide says {claimed.group(1).lower()} knobs; Style has "
         f"{len(dataclasses.fields(Style))}")
@@ -1336,3 +1346,36 @@ def test_every_saved_config_parses(preset):
     import tomllib
 
     tomllib.loads(as_toml(settings_from(preset_style(preset)), dialect="postgres"))
+
+
+def test_save_writes_crlf_output_without_translating_it(tmp_path, monkeypatch):
+    """Windows turns the `\\n` of a text-mode write into `\\r\\n`, so CRLF output
+    saved that way came out `\\r\\r\\n`."""
+    import pathlib
+    from tkinter import filedialog
+
+    from sqlalign.gui import build
+
+    root = _root()
+    try:
+        parts = build(root, "postgres")
+        sql = tmp_path / "w.sql"
+        sql.write_bytes(b"select a,b from t\r\nwhere a = 1;\r\n")
+        monkeypatch.setattr(filedialog, "askopenfilename", lambda **_: str(sql))
+        parts["actions"]["open"]()
+        real = pathlib.Path.write_text
+
+        def windows(self, data, encoding=None, errors=None, newline=None):
+            if newline is None:
+                data = data.replace("\n", "\r\n")
+            return real(self, data, encoding=encoding, errors=errors, newline="")
+
+        monkeypatch.setattr(pathlib.Path, "write_text", windows)
+        monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **_: str(sql))
+        parts["actions"]["save"]()
+        saved = sql.read_bytes()
+        assert b"\r\r" not in saved
+        expected = format_sql("select a,b from t\r\nwhere a = 1;\r\n", "postgres").text
+        assert saved == expected.encode()
+    finally:
+        root.destroy()

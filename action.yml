@@ -15,14 +15,17 @@ inputs:
     required: false
     default: "--check"
   paths:
-    description: Files or directories to format. Defaults to the whole checkout.
+    description: >-
+      Files or directories to format. Defaults to the whole checkout. Separated
+      by spaces on one line, or one per line when a path holds a space.
     required: false
     default: "."
   version:
     description: >-
-      Version to install, e.g. 1.7.0. Defaults to the latest release. Pin it if
-      you want a style change to arrive when you choose rather than when it
-      ships.
+      Version to install, e.g. 1.8.0. Defaults to the release the action itself
+      is pinned to (`uses: pua2/sqlalign@v1.8.0` installs 1.8.0), and to the
+      latest release when the action is used by a branch or a moving tag such as
+      `v1`. Set it to pin the formatter independently of the action.
     required: false
     default: ""
   python-version:
@@ -44,11 +47,24 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
+        ACTION_REF: ${{ github.action_ref }}
+        ARGS: ${{ inputs.args }}
       run: |
+        # An action pinned to a release tag installs that release, so
+        # `uses: pua2/sqlalign@v1.8.0` fixes the formatter too and not only
+        # this file. A branch or a moving tag such as `v1` names no release.
+        if [ -z "$VERSION" ] && [[ "$ACTION_REF" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+          VERSION="${BASH_REMATCH[1]}"
+        fi
+        # --lint runs sqlfluff, which only the `lint` extra installs.
+        package="sqlalign"
+        if [[ " $ARGS " == *" --lint "* ]]; then
+          package="sqlalign[lint]"
+        fi
         if [ -n "$VERSION" ]; then
-          python -m pip install --disable-pip-version-check "sqlalign==$VERSION"
+          python -m pip install --disable-pip-version-check "$package==$VERSION"
         else
-          python -m pip install --disable-pip-version-check sqlalign
+          python -m pip install --disable-pip-version-check "$package"
         fi
         sqlalign --version
 
@@ -57,6 +73,17 @@ runs:
       env:
         ARGS: ${{ inputs.args }}
         PATHS: ${{ inputs.paths }}
-      # Unquoted on purpose: `args` is a flag list and has to word-split. It
-      # comes from the workflow author, who already controls the whole file.
-      run: sqlalign $ARGS $PATHS
+      # `args` is a flag list and is split on spaces, without globbing. `paths`
+      # is split on lines when it has more than one, so a path may hold a space;
+      # on one line it is split on spaces, as it always was.
+      run: |
+        read -r -a args <<< "$ARGS"
+        if [[ "$PATHS" == *$'\n'* ]]; then
+          paths=()
+          while IFS= read -r line; do
+            if [ -n "$line" ]; then paths+=("$line"); fi
+          done <<< "$PATHS"
+        else
+          read -r -a paths <<< "$PATHS"
+        fi
+        sqlalign "${args[@]}" "${paths[@]}"

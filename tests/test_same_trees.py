@@ -13,7 +13,8 @@ import pytest
 import sqlglot
 from conftest import DIALECTS, FIXTURES, SAMPLES, load_pair
 
-from sqlalign.formatter import _statements, ast_equal, same_trees
+from sqlalign.equality import _statements, same_trees
+from sqlalign.formatter import ast_equal
 from sqlalign.splitter import split_statements
 
 

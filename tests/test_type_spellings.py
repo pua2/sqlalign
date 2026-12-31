@@ -53,16 +53,13 @@ def test_a_type_spelt_two_ways_keeps_each_spelling():
     assert result.outcomes == ("formatted",)
 
 
-@pytest.mark.parametrize(("setting", "expected", "outcome"), [
-    # Both spellings in one statement: each node keeps its own (#187).
-    ("preserve", "CAST(a AS DECIMAL(5, 2))\n     , b::NUMERIC", "formatted"),
-    ("NUMERIC", "CAST(a AS NUMERIC(5, 2))\n     , b::NUMERIC", "formatted"),
-    ("DECIMAL", "CAST(a AS DECIMAL(5, 2))\n     , b::DECIMAL", "formatted"),
-])
-def test_decimal_style_preserves_by_default_and_unifies_on_request(setting, expected, outcome):
+def test_decimal_and_numeric_print_as_written():
+    """Both spellings in one statement: each node keeps its own (#187). There is no
+    setting that unifies them (`decimal_style` was removed in 1.8)."""
     sql = "select cast(a as decimal(5,2)), b::numeric from t;\n"
-    result = format_sql(sql, "postgres", Style(decimal_style=setting))
-    assert expected in result.text and result.outcomes == (outcome,)
+    result = format_sql(sql, "postgres")
+    assert "CAST(a AS DECIMAL(5, 2))\n     , b::NUMERIC" in result.text
+    assert result.outcomes == ("formatted",)
 
 
 def test_types_inside_a_dollar_body_keep_their_spelling():

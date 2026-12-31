@@ -37,22 +37,22 @@ def _proc(inner: str) -> str:
             f"  {inner}\nend;\n$$;")
 
 
-RESPELLING = "insert into t select substr(a, 1) from s;\n  delete from u where x = 1;"
+RESPELLING = "insert into t select a ^ 2 from s;\n  delete from u where x = 1;"
 
 
 def test_a_respelling_inside_a_body_is_recovered_from_its_own_source():
-    """`substr(a, 1)` renders as `SUBSTRING(a FROM 1)`: one tree, so the structural
+    """`a ^ 2` renders as `POWER(a, 2)`: one tree, so the structural
     check cannot see it, and before 1.2 the body was exempt from the census too.
     (`now()` was the example until #199 made it print as written, `char_length`
-    until #218.)
+    until #218, `substr(a, 1)` until #510, `log10(a)` until #531.)
 
     Each body statement is checked as a top-level one is, so this one is caught
-    and then cased from its own source, keeping its spelling; the statements next
-    to it keep their layout."""
+    and then cased from its own source, keeping its spelling, and reported as a
+    statement whose layout was abandoned; the statements next to it keep theirs."""
     result = format_sql(_proc(RESPELLING), "postgres")
-    assert not result.declines, [d.reason for d in result.declines]
-    assert "INSERT INTO t SELECT SUBSTR(a, 1) FROM s;" in result.text
-    assert "DELETE FROM u\nWHERE x = 1;" in result.text
+    assert [d.reason for d in result.declines] == ["layout abandoned: ^ would be respelt"]
+    assert "INSERT INTO t SELECT a ^ 2 FROM s;" in result.text
+    assert "DELETE FROM u\n  WHERE x = 1;" in result.text
 
 
 @pytest.mark.parametrize("inner", [
@@ -76,20 +76,19 @@ def test_a_declare_is_not_content_just_because_the_tokenizer_says_string():
               "  row_count := 1;\n  return row_count;\nend;\n$$ language plpgsql;")
     result = format_sql(source, "postgres")
     assert not result.declines, [d.reason for d in result.declines]
-    assert "DECLARE row_count INT;" in result.text
+    assert "DECLARE\n  row_count INT;" in result.text
 
 
-def test_a_terminator_the_formatter_added_is_not_a_respelling():
-    """A `LANGUAGE sql` body statement comes back terminated. Counting
-    terminators reported every such statement as rewritten."""
-    assert spelling_equal("SELECT a FROM t", "SELECT a FROM t;", "postgres")
-    assert token_census("SELECT a", "postgres") == token_census("SELECT a;", "postgres")
+def test_an_added_or_dropped_terminator_is_a_respelling():
+    """The census counts every `;`: sqlalign no longer adds one (#333), so a statement
+    that came back terminated, or lost its terminator, is a change."""
+    assert not spelling_equal("SELECT a FROM t", "SELECT a FROM t;", "postgres")
+    assert not spelling_equal("SELECT a FROM t;", "SELECT a FROM t", "postgres")
+    assert token_census("SELECT a", "postgres") != token_census("SELECT a;", "postgres")
 
 
-def test_losing_a_terminator_is_still_caught_elsewhere():
-    """Dropping `;` from the census is safe because it is not the thing that
-    guards statement boundaries: run two statements together and they parse as
-    something else entirely."""
+def test_running_two_statements_together_is_caught():
+    """Run two statements together and they parse as something else entirely."""
     joined = format_sql("select a from t\nselect b from u;", "postgres")
     assert joined.declines, "two statements with no terminator between them formatted"
 
@@ -109,4 +108,4 @@ def test_one_respelling_does_not_cost_the_body_its_layout():
     are laid out either way."""
     result = format_sql(_proc(RESPELLING), "postgres")
     assert result.text.startswith("CREATE OR REPLACE PROCEDURE p()\nLANGUAGE plpgsql")
-    assert result.outcomes == ("formatted", "cased", "formatted")
+    assert result.outcomes == ("formatted", "formatted")      # the abandoned one is a decline

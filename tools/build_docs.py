@@ -31,7 +31,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tools"))
 
-from docs_settings import SETTINGS, field_type, label, style_for  # noqa: E402
+from docs_settings import SETTINGS, field_type, label, style_for, visible_breaks  # noqa: E402
 from markdown_it import MarkdownIt  # noqa: E402
 
 from sqlalign.formatter import format_sql  # noqa: E402
@@ -83,6 +83,8 @@ PAGES = [
      "Postgres, Redshift and T-SQL — what each supports and what each declines."),
     ("architecture", "architecture.md", "Architecture",
      "The layout IR, the alignment resolver, and the safety model."),
+    ("sqlfluff", "sqlfluff.md", "sqlalign with sqlfluff and dbt",
+     "Adopt sqlalign in a dbt and sqlfluff project: the config lines, the hook order, CI."),
     ("faq", "faq.md", "FAQ",
      "Why it declines, why it will not fix your SQL, and how it compares."),
 ]
@@ -119,6 +121,7 @@ def anchored(body: str) -> tuple[str, list[tuple[int, str, str]]]:
 
 
 def sql_block(text: str) -> str:
+    text = visible_breaks(text)
     return f'<pre class="sql"><code>{html.escape(text)}</code></pre>'
 
 
@@ -163,7 +166,7 @@ combine, and <a href="cli.html">CLI reference</a> for the flags.</p>"""]
         parts.append(f"<p class=\"sample-label\">Given this input:</p>{sql_block(s.sample)}")
         parts.append('<div class="panels">')
         for i, value in enumerate(s.values):
-            result = format_sql(s.sample, "postgres", style_for(s, value))
+            result = format_sql(s.sample, s.dialect, style_for(s, value))
             tag = " · default" if i == 0 else ""
             if result.warnings:
                 body = ('<p class="declined">Declined — passed through unchanged.<br>'
@@ -180,7 +183,7 @@ combine, and <a href="cli.html">CLI reference</a> for the flags.</p>"""]
     parts.append("<p>A preset is a named bundle of the settings above. "
                  "<code>--preset NAME</code> applies one, and any explicit setting "
                  "still wins over it.</p>")
-    sample = SETTINGS[3].sample
+    sample = next(s for s in SETTINGS if s.name == "comma_position").sample
     parts.append(f'<p class="sample-label">Given this input:</p>{sql_block(sample)}')
     parts.append('<div class="panels">')
     for name in sorted(PRESETS):

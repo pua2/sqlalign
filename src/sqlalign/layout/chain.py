@@ -22,6 +22,9 @@ One operand to a row, whatever its length. An operand that is itself a CASE and
 passes the width takes the CASE layout at the item column (a wrapper around one
 CASE takes `expr.py`'s break); anything else stays on its row.
 
+Under `operator_position = "trailing"` an arithmetic or `||` operator ends the row above
+its operand instead, and the operands share the item column.
+
 The pieces are DERIVED, never hand-built: every operand is rendered on its own
 and the chain is only broken if its operands and operators, joined by single
 spaces, are exactly what the flat render says. A dialect whose generator
@@ -37,8 +40,8 @@ from dataclasses import replace
 
 from sqlglot import exp
 
-from sqlalign.casing import render_expr
-from sqlalign.ir import Line, Seg
+from sqlalign.casing import active_style, render_expr
+from sqlalign.ir import Line, Seg, split_trailing_comments
 from sqlalign.layout import select_item_col, trailing_alias
 from sqlalign.layout.case import case_lines
 from sqlalign.layout.conditions import joiner_head, split_conjunction
@@ -95,10 +98,19 @@ def chain_body(item, anchor, dialect, width):
     tight = replace(width, grace=0)
     tails = [0] * (len(pairs) - 1) + [0 if alias is None else 1 + len(alias)]
     lines = []
+    trailing = (pairs[1][0] not in ("AND", "OR")
+                and active_style().operator_position == "trailing")
     for (op, node), text, tail in zip(pairs, texts, tails, strict=True):
-        body = (_operand_lines(node, text, tail, anchor, item_col, dialect, tight) if hung
-                else [Line(anchor, [Seg(text)])])
-        if op:
+        body = (_operand_lines(node, text, tail, anchor, item_col, dialect, tight)
+                if hung or trailing else [Line(anchor, [Seg(text)])])
+        if op and trailing:
+            # The operator ends the row above, ahead of any comment there, and every
+            # operand stands in the item column.
+            content, comments = split_trailing_comments(lines[-1].segs)
+            content[-1].text += " " + op
+            lines[-1].segs[:] = [*content, *comments]
+            body[0].indent = item_col
+        elif op:
             if op in ("AND", "OR"):
                 head = joiner_head(op, op_width, lines[-1].segs)
             else:

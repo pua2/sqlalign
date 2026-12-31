@@ -12,10 +12,12 @@ followed silently.
 What goes in, per dialect:
 
 * the dialect's own tokenizer keywords, which sqlglot builds from the vendor's
-  keyword documentation, and the base tokenizer's that `plpgsql` cases in bodies;
+  keyword documentation;
 * the words the parser matches by text, which the tokenizer reads as plain names
   (`ROWS`, `UNBOUNDED`, `CONFLICT`, `RETURNS`), read from the parser source;
-* the privileges `GRANT` names, the plpgsql statement words, and the date parts.
+* the privileges `GRANT` names and the date parts. The words a `$$` body's own
+  statements are written in (`RAISE`, `RETURN`, `EXIT`) are not here: `sqlalign.bodycase`
+  says which words of a body are keywords, by position.
 
 What stays out: anything that is not a plain word (operators, template markers),
 a built-in function's name (a call is judged as a call), and `COMMON_NAMES`: words
@@ -36,7 +38,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from sqlalign.casing import is_builtin_function  # noqa: E402
-from sqlalign.plpgsql import _PLPGSQL_KW, _keywords  # noqa: E402
 from sqlalign.style import SUPPORTED_DIALECTS  # noqa: E402
 
 OUT = ROOT / "src" / "sqlalign" / "keywords.py"
@@ -60,12 +61,14 @@ COMMON_NAMES = frozenset("""
 # parser quotes only in a dictionary the filters would miss: the function filter
 # below would drop them. Each was checked against a statement that uses it
 # (`tests/test_keyword_audit.py`). Isolation levels, T-SQL table hints, the clause
-# words of `SEARCH`, `VERSION AS OF`, `FOR SYSTEM_TIME`, `MATCH FULL`, `ZORDER BY`.
+# words of `SEARCH`, `VERSION AS OF`, `FOR SYSTEM_TIME`, `MATCH FULL`, `ZORDER BY`,
+# `TABLESAMPLE BERNOULLI`, Redshift's `BACKUP YES` and `AUTO REFRESH YES`, and the
+# `IF` of `IF EXISTS` and `IF NOT EXISTS`.
 CASED = frozenset("""
     LAST FIRST IDENTITY ENCODE COMPRESS INT UNCOMMITTED SNAPSHOT SCOPED RELEASE SUBSET
     AGGREGATE COLUMNS COMPLETE DIRECTORY MATCH PATH SEARCH VERSION IDENTIFIER FORCE INTERACTIVE
     NOEXPAND NOLOCK PAGLOCK READCOMMITTED READPAST READUNCOMMITTED REPEATABLEREAD ROWLOCK
-    SYSTEM_TIME TABLOCK TABLOCKX UPDLOCK XLOCK ZORDER
+    SYSTEM_TIME TABLOCK TABLOCKX UPDLOCK XLOCK ZORDER BERNOULLI YES IF
 """.split()) - COMMON_NAMES
 
 # sqlglot's own misspellings, which the parser quotes and no dialect has.
@@ -91,13 +94,13 @@ def _parser_words(dialect: str) -> set[str]:
 def keywords(dialect: str) -> frozenset[str]:
     parsing = sqlglot.Dialect.get_or_raise(dialect)
     words = {k for k in parsing.tokenizer_class.KEYWORDS if " " not in k}
-    words |= _keywords(dialect) | _PLPGSQL_KW | PRIVILEGES | _parser_words(dialect) | CASED
+    words |= PRIVILEGES | _parser_words(dialect) | CASED
     parts = parsing.DATE_PART_MAPPING
     dates = {str(w).upper() for w in (*parts, *parts.values(), *parsing.VALID_INTERVAL_UNITS)}
     words |= dates
     # Words that are also a built-in's name, and so are dropped as one, unless they
     # are a keyword the dialect documents or one the formatter cases as a keyword.
-    exempt = set(parsing.tokenizer_class.KEYWORDS) | _PLPGSQL_KW | PRIVILEGES | dates | CASED
+    exempt = set(parsing.tokenizer_class.KEYWORDS) | PRIVILEGES | dates | CASED
     return frozenset(
         w for w in words
         if _PLAIN_WORD.fullmatch(w) and w not in COMMON_NAMES | TYPOS

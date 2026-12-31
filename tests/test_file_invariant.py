@@ -3,7 +3,8 @@ byte for byte as they arrived, whatever the splitter and joiner did."""
 import pytest
 
 from sqlalign import formatter
-from sqlalign.formatter import format_sql, opaque_text
+from sqlalign.equality import opaque_text
+from sqlalign.formatter import format_sql
 
 GO_IN_STRING = ("EXEC dbo.p @name=N'x',\n  @command=N'SET NOCOUNT ON\nGO\nSELECT a\n"
                 "FROM t\nGO\n',\n  @db=N'y'\nGO\n")
@@ -111,6 +112,7 @@ def test_one_statement_that_changes_a_literal_is_passed_through_alone(monkeypatc
     monkeypatch.setattr(formatter, "_format_statement", corrupting)
     # The per-statement checks would catch this first; the file check is under test.
     monkeypatch.setattr(formatter, "ast_equal", lambda *a: True)
+    monkeypatch.setattr(formatter, "trees_equal", lambda *a: True)
     monkeypatch.setattr(formatter, "spelling_equal", lambda *a: True)
     monkeypatch.setattr(formatter, "_check_tokens", lambda *a: None)
     text = "select 'keep' as a from t;\nselect b from u where c = 1;\n"

@@ -12,16 +12,36 @@ sample is the part that cannot be derived, so it is the part written down here.
 from __future__ import annotations
 
 import dataclasses
+import re
 import typing
 
 from sqlalign.config import Width
 from sqlalign.style import ALL_ALIGN_TARGETS, HOUSE, SETTING_SUMMARIES, Style
+
+LITERALS = "select id, Null as note from users where active = TRUE and deleted_at is null;"
+
+LONG_CHAIN = ("select cust.first_name_as_registered || ' ' || cust.middle_name_as_registered "
+              "|| ' ' || cust.last_name_as_registered as full_name from customers cust;")
+
+COLUMN_LIST = "insert into events (id, kind, created_at) select id, kind, created_at from staged;"
+ONE_LINE_CASE = "select coalesce(case when a = 1 then 'one' else 'many' end, '') as label from t;"
+IN_LIST = "select id from t where region in ('north', 'south', 'west');"
+BETWEEN_ROW = "select id from t where amount between 1 and 10;"
+SHORT_AND = "select id from t where a = 1 and b = 2 or c = 3;"
+
+AUTHOR_BREAKS = "insert into t (id, kind,\ncreated_at) select 1, 2, 3;"
+
+EXTRA_KEYWORD = "create table t (lzo int, a int encode lzo);"
+EXTRA_FUNCTION = "select my_rounding(amount) as total, my_rounding from t;"
 
 JOIN = ("select cust.id, cust.email, ord.total from customers cust "
         "inner join orders ord on ord.customer_id = cust.id "
         "where ord.total > 0 and cust.segment = 'enterprise';")
 
 LIST = "select customer_id, email, signup_date from customers where active;"
+
+BUILT_INS = ("select Coalesce(sum(total), 0)::Numeric(12, 2) as paid, my_Rounding(total) as r "
+             "from ledger where created > Current_Date - 7;")
 
 ALIASED = ("select cust.id as customer, sum(ord.total) as lifetime_value "
            "from customers cust join orders ord on ord.customer_id = cust.id "
@@ -30,10 +50,69 @@ ALIASED = ("select cust.id as customer, sum(ord.total) as lifetime_value "
 BODY = ("create function bump() returns int as $$ begin update t set n = n + 1; "
         "return 1; end; $$ language plpgsql;")
 
+SCRIPT = ("execute immediate $$ declare n int default 3; begin if (n > 1) then "
+          "insert into t values (1); end if; return n; end; $$;")
+
+BLOCK_QUERY = ("select id, case when total > 100 then 'big' else 'small' end as size from orders "
+               "where id in (select order_id from refunds);")
+
+GUARDED = ("create function f(a int) returns int as $$ begin if a > 0 and a < 10 then "
+           "return a + 1; else return 0; end if; end; $$ language plpgsql;")
+
+INDENTED = ("with recent as (select id, total from orders where total > 0) "
+            "select * from recent;\ncreate table t (id int not null, name text);")
+
 TWO = "select a from t;\nupdate u set b = 2 where c = 3;"
+
+NAMES = ("select Cust.ID, Cust.\"Mixed Case\" as Total from Customers Cust "
+         "where Cust.Segment = 'Enterprise';")
+
+MIXED_ENDINGS = "SELECT a\r\n     , b\r\nFROM t\r\nWHERE x = 1;\n"
+
+TRAILING = ("select a from t;   \n\n   \nselect b from u; -- note   \n"
+            "/* kept   \n   as written */   \n")
+
+LONG_RUNS = "select 1;\n\n\n\n\nselect 2;\n\n\nselect 3;\n"
+
+ENDING = "select a from t;\n\n\n"
+
+BLANK_INSIDE = ("select a,\n\n b,\n\n c\nfrom t\n\nwhere x = 1\n\n  and y = 2;")
+
+TSQL_BODY = ("create procedure p as\nbegin\nselect 1;\nselect 2;\n\nselect a, b from t "
+             "where x = 1;\nend\n")
+
+GAPPED = ("select a as x, bb as y, cccccccccccccccccccccccccccc as z, d as w, ee as v "
+          "from t;")
+
+ONE_LINE_IF = ("create function f(a int) returns int language plpgsql as $$ begin "
+               "if a > 1 then return 1; end if; return 0; end; $$;")
+
+EXPLAINED = "explain analyze select a, b from t where x = 1;"
+
+RETURNED = ("create function f() returns table (a int, b int) language plpgsql as $$ begin "
+            "return query select a, b from t where x = 1; end; $$;")
+
+CTES = ("with a as (select 1 x), b as (select 2 y) select a.x from a join b on a.x = b.y;\n"
+        "create table t2 as with a as (select 1 x) select x from a;")
 
 WIDE = ("select customer_id, coalesce(sum(case when status = 'paid' "
         "then amount end), 0.00) as paid_total from ledger group by customer_id;")
+
+
+MIXED_CASE = "Select customer_id, email From customers Where active and Not deleted ORDER BY email;"
+
+NARROW = ("select c.id as k, c.created_at as created, o.total_amount_paid_in_full as paid_amount "
+          "from customers c join orders o on o.customer_id = c.id "
+          "where c.active = true and o.status = 'paid';")
+
+CLAUSES = ("select a, b from t join u on t.id = u.id where a > 1 group by a, b order by a;\n"
+           "select 1;")
+
+TABBED_BODY = ("create procedure p as\nbegin\n\tset nocount on;\n\tfetch next from c\n"
+               "\t\tinto @a, @b;\n\tselect a from t;\nend\n")
+
+MARKED = ("select   a  from t;\n-- SQL Prompt formatting off\nselect   b  from t;\n"
+          "-- SQL Prompt formatting on\nselect  c from t;\n")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -45,6 +124,7 @@ class Setting:
     sample: str
     kind: str = "choice"     # choice | flag | number | targets
     note: str = ""
+    dialect: str = "postgres"
 
 
 SETTINGS: tuple[Setting, ...] = (
@@ -54,8 +134,97 @@ SETTINGS: tuple[Setting, ...] = (
         detail="Applies to keywords and function names, never to identifiers or "
                "string literals — a quoted identifier keeps the spelling you gave "
                "it, because in most dialects that spelling is load-bearing.",
-        values=("upper", "lower"),
-        sample=LIST,
+        values=("upper", "lower", "preserve", "capitalize"),
+        sample=MIXED_CASE,
+        note="`preserve` keeps each keyword in the case it was written in, including in a "
+             "statement kept as written. `capitalize` writes each keyword word with a capital "
+             "first letter (`Group By`). Both lay the statement out twice (once in each case) "
+             "and read the keywords from the difference (and format the result once more, to be "
+             "sure it is a fixed point), so they take about four times as long as "
+             "`upper` or `lower`; a statement the two runs lay out differently, or whose result "
+             "formatting again would change, is passed through as written, with a warning. "
+             "A known limitation, not a finding to report.",
+    ),
+    Setting(
+        name="function_case",
+        summary=SETTING_SUMMARIES["function_case"],
+        detail="The case of the dialect's built-in functions (`SUM`, `COALESCE`, "
+               "`CURRENT_DATE`), apart from the keywords around them. `keyword`, the "
+               "default, follows `keyword_case`. `preserve` keeps the spelling you wrote. "
+               "`capitalize` writes `Sum`, `Coalesce`, `Current_Date`. "
+               "A function you defined, a schema-qualified name and a quoted name are "
+               "names: they keep their case under every value. (`upper` would read the "
+               "same as `keyword` here, whose default is upper, so it is not shown.)",
+        values=("keyword", "lower", "preserve"),
+        sample=BUILT_INS,
+    ),
+    Setting(
+        name="type_case",
+        summary=SETTING_SUMMARIES["type_case"],
+        detail="The case of built-in type names (`int`, `varchar(10)`, `timestamp with "
+               "time zone`), apart from the keywords around them. `keyword`, the "
+               "default, follows `keyword_case`. `preserve` keeps the spelling you wrote. "
+               "`capitalize` writes `Varchar(10)`, `Timestamp With Time Zone`. "
+               "A type you defined is a name and keeps its case under every value. "
+               "(`upper` would read the same as `keyword` here, so it is not shown.)",
+        values=("keyword", "lower", "preserve"),
+        sample=BUILT_INS,
+    ),
+    Setting(
+        name="identifier_case",
+        summary=SETTING_SUMMARIES["identifier_case"],
+        detail="Unquoted names only, and only where the dialect folds them: `lower` "
+               "for Postgres and Redshift, `upper` for Snowflake. The setting must "
+               "be the dialect's own fold or `preserve`, so the output always spells "
+               "a name the way the database keeps it. A quoted name, a string, a "
+               "comment, a `$$` body, a keyword, a function or type name and a name "
+               "with a template in it are never touched. T-SQL and Databricks do not "
+               "fold (whether two spellings are one name depends on a collation or a "
+               "session setting a formatter cannot see), so there it is refused with "
+               "an error.",
+        values=("preserve", "lower"),
+        sample=NAMES,
+        note="Rendered below for Postgres. Snowflake takes `upper`.",
+    ),
+    Setting(
+        name="literal_case",
+        summary=SETTING_SUMMARIES["literal_case"],
+        detail="The case of `TRUE`, `FALSE` and `NULL`, apart from the keywords around "
+               "them. `follow`, the default, follows `keyword_case`; `preserve` keeps each "
+               "as written. The `NULL` of a column constraint is a keyword, not a literal. "
+               "The generated `.sqlfluff` sets CP04 to agree.",
+        values=("follow", "lower", "preserve"),
+        sample=LITERALS,
+    ),
+    Setting(
+        name="extra_keywords",
+        summary=SETTING_SUMMARIES["extra_keywords"],
+        detail="A list of bare words, cased where one stands as a bare value word, "
+               "never where it is a name.",
+        values=((), ("lzo",)),
+        sample=EXTRA_KEYWORD,
+        dialect="databricks",
+    ),
+    Setting(
+        name="extra_functions",
+        summary=SETTING_SUMMARIES["extra_functions"],
+        detail="A list of bare words, cased where one stands as a call name, "
+               "never where it is a name.",
+        values=((), ("my_rounding",)),
+        sample=EXTRA_FUNCTION,
+        dialect="databricks",
+    ),
+    Setting(
+        name="line_ending",
+        summary=SETTING_SUMMARIES["line_ending"],
+        detail="`auto` keeps the file's own line breaks; `lf` and `crlf` set them. A "
+               "literal or a comment keeps the breaks it was written with. "
+               "`--line-ending` on the command line wins over the file.",
+        values=("auto", "lf", "crlf"),
+        sample=MIXED_ENDINGS,
+        note="The input is already laid out and has `\\r\\n` breaks on all but its last "
+             "line; each `\\r\\n` is shown as written. `auto` leaves a line it did not "
+             "change with the break it had.",
     ),
     Setting(
         name="align",
@@ -78,7 +247,38 @@ SETTINGS: tuple[Setting, ...] = (
         values=(HOUSE.align_targets, frozenset({"operators"}), frozenset()),
         sample=JOIN,
         kind="targets",
-        note="Available: " + ", ".join(f"`{t}`" for t in sorted(ALL_ALIGN_TARGETS)),
+        note="Available: " + ", ".join(f"`{t}`" for t in sorted(ALL_ALIGN_TARGETS))
+             + ". Not in the default set: `table_names`, `trailing_comments` (one "
+             "column for the `--` notes of consecutive rows) and `values` (the cells "
+             "of `VALUES` rows). To add one, list the default set and it.",
+    ),
+    Setting(
+        name="align_max_gap",
+        summary=SETTING_SUMMARIES["align_max_gap"],
+        detail="Unset, every row of a column is padded out to the widest one. An "
+               "integer N takes the column from the largest set of rows whose positions are "
+               "within N columns of each other (ties: fewer pad spaces in all, then the "
+               "leftmost), at the widest position in it: no row is padded more than N "
+               "spaces, and a row outside the set, wider or narrower, is an outlier that "
+               "does not set the column and is written one space after what comes before "
+               "it. A continuation row that starts in the column (the `AND` under an "
+               "`ON`) is padded to the column of the row it continues. `0` "
+               "pads nothing. Needs `align`.",
+        values=(None, 3),
+        sample=GAPPED,
+        kind="number",
+    ),
+    Setting(
+        name="align_within_width",
+        summary=SETTING_SUMMARIES["align_within_width"],
+        detail="`true` is the 1.8 rule: a scope that padding would push past `width` is not "
+               "padded at all. `false` pads every row to the widest one whatever the width, as "
+               "1.7 did. Needs `align`. `--no-align` stays a separate setting: it turns "
+               "alignment off everywhere.",
+        values=(True, False),
+        sample=NARROW,
+        kind="flag",
+        note="Rendered below at `width = 44`.",
     ),
     Setting(
         name="comma_position",
@@ -90,6 +290,18 @@ SETTINGS: tuple[Setting, ...] = (
         sample=LIST,
     ),
     Setting(
+        name="leading_comma_space",
+        summary=SETTING_SUMMARIES["leading_comma_space"],
+        detail="`true` writes a leading comma, a space, then the item (`, b`). `false` writes "
+               "the comma against its item (`,b`): the item stays in its column and the comma "
+               "moves one column right, so every item still lines up with the first. It "
+               "applies to every list a leading comma heads, and does nothing under "
+               "`comma_position = \"trailing\"`.",
+        values=(True, False),
+        sample=LIST,
+        kind="flag",
+    ),
+    Setting(
         name="boolean_operator_position",
         summary=SETTING_SUMMARIES["boolean_operator_position"],
         detail="The same choice as `comma_position`, for predicates. Leading "
@@ -97,6 +309,15 @@ SETTINGS: tuple[Setting, ...] = (
                "and `OR` all end in the same column.",
         values=("leading", "trailing"),
         sample=JOIN,
+    ),
+    Setting(
+        name="operator_position",
+        summary=SETTING_SUMMARIES["operator_position"],
+        detail="Where `||`, `+` and `-` sit when a chain of them spans lines (`*`, `/` and "
+               "`%` too, where a select item is a chain of them). `leading` starts the next "
+               "row with the operator; `trailing` ends the row with it.",
+        values=("leading", "trailing"),
+        sample=LONG_CHAIN,
     ),
     Setting(
         name="on_placement",
@@ -128,6 +349,91 @@ SETTINGS: tuple[Setting, ...] = (
              "setting does nothing without it.",
     ),
     Setting(
+        name="indent_width",
+        summary=SETTING_SUMMARIES["indent_width"],
+        detail="One step is how far a nested construct sits in from the one that "
+               "holds it: a CTE or subquery body, a stacked list, an own-line `ON`, "
+               "a wrapped continuation. A column that hangs from a word (the list "
+               "under `SELECT `, a leading comma, `AND` under `WHERE`) is alignment "
+               "and does not move. `select_indent` and `river_gutter` keep their "
+               "own meaning, and an explicit `body_indent` wins in a body.",
+        values=(2, 4),
+        sample=INDENTED,
+        kind="number",
+    ),
+    Setting(
+        name="indent_style",
+        summary=SETTING_SUMMARIES["indent_style"],
+        detail="`tabs` writes each whole step that leads a line as one tab and "
+               "counts it as `indent_width` columns for `width` and for alignment. "
+               "Alignment padding, and any hang after the indent, stay spaces. "
+               "Read with each tab as `indent_width` spaces, the output is the "
+               "`spaces` output.",
+        values=("spaces", "tabs"),
+        sample=INDENTED,
+    ),
+    Setting(
+        name="explain_placement",
+        summary=SETTING_SUMMARIES["explain_placement"],
+        detail="`own_line` starts the query on the row below `EXPLAIN` and its "
+               "options, at column 0. `inline` starts it on that row and indents the "
+               "rest of the query to match, laid out in the width that is left. "
+               "Options written over several rows keep their own row. T-SQL has no "
+               "`EXPLAIN` form here.",
+        values=("own_line", "inline"),
+        sample=EXPLAINED,
+    ),
+    Setting(
+        name="body_query_placement",
+        summary=SETTING_SUMMARIES["body_query_placement"],
+        detail="`stepped` starts the query of a `$$` body's `FOR ... IN` or "
+               "`RETURN QUERY` a step under those words. `inline` starts it on their row "
+               "and indents the rest of the query to match, where it has more than one "
+               "row and every row then fits the width. `SELECT ... INTO` starts on its own "
+               "row either way.",
+        values=("stepped", "inline"),
+        sample=RETURNED,
+    ),
+    Setting(
+        name="blank_after_with",
+        summary=SETTING_SUMMARIES["blank_after_with"],
+        detail="`keep` is the house rule: one blank line wherever a `WITH` precedes its "
+               "query (top level or a subquery; `SELECT`, `UPDATE`, `DELETE`), none in "
+               "`CREATE ... AS`, `INSERT INTO t WITH ... SELECT` and `WITH ... INSERT`. "
+               "`drop` writes none anywhere, and `add` writes one in all of them. The blank "
+               "lines between two CTEs are not affected. A comment between the last CTE and its "
+               "query is kept.",
+        values=("keep", "drop", "add"),
+        sample=CTES,
+    ),
+    Setting(
+        name="blank_lines_between_clauses",
+        summary=SETTING_SUMMARIES["blank_lines_between_clauses"],
+        detail="0 writes none. N puts N blank rows above each of `FROM`, `WHERE`, `GROUP BY`, "
+               "`HAVING`, `WINDOW`, `QUALIFY`, `ORDER BY`, `LIMIT`, `OFFSET`, `FETCH`, `SET`, "
+               "`VALUES` and `RETURNING`, above the comments that lead into it, of the "
+               "statement itself: a clause inside parentheses (a window's `ORDER BY`, a "
+               "subquery, a CTE body) or under a `MERGE` branch gets none. `JOIN` belongs to its "
+               "`FROM` and gets none, and the `UNION` rows "
+               "keep the one blank row the house layout already writes. It is a layout setting: "
+               "a blank row is never a word. It cannot be more than `max_blank_lines`.",
+        values=(0, 1),
+        sample=CLAUSES,
+        kind="number",
+    ),
+    Setting(
+        name="semicolon_placement",
+        summary=SETTING_SUMMARIES["semicolon_placement"],
+        detail="`own_line` writes the `;` of a statement that spans several rows on a row of "
+               "its own, in the statement's column, and a `$$` routine's after its closing `$$` "
+               "(sqlfluff CV06 with `multiline_newline = True`; "
+               "the generated `.sqlfluff` sets it). A one-row statement keeps its `;` where "
+               "it is, as does a statement whose last row ends in a comment kept beside "
+               "the `;`.",
+        values=("inline", "own_line"),
+        sample=CLAUSES,
+    ),
+    Setting(
         name="clause_keyword_align",
         summary=SETTING_SUMMARIES["clause_keyword_align"],
         detail="A river right-aligns every root keyword so its last character "
@@ -147,34 +453,6 @@ SETTINGS: tuple[Setting, ...] = (
         kind="number",
         note="Rendered below with `clause_keyword_align = river`, since the "
              "setting does nothing without it.",
-    ),
-    Setting(
-        name="table_alias_style",
-        summary=SETTING_SUMMARIES["table_alias_style"],
-        detail="`FROM orders ord` and `FROM orders AS ord` parse identically, so "
-               "which one comes out is sqlalign's decision rather than yours — "
-               "which is exactly why it is a setting.",
-        values=("bare", "as"),
-        sample=ALIASED,
-    ),
-    Setting(
-        name="neq_style",
-        summary=SETTING_SUMMARIES["neq_style"],
-        detail="`<>` and `!=` parse to the same node, so the distinction is lost "
-               "before layout ever runs and one of them has to be chosen. Set it "
-               "to whatever your linter expects, or to `preserve` to read each "
-               "comparison's own spelling back from its source, so a statement "
-               "that writes both keeps each.",
-        values=("!=", "<>"),
-        sample="select a from t where status != 'draft' and total <> 0;",
-    ),
-    Setting(
-        name="decimal_style",
-        summary=SETTING_SUMMARIES["decimal_style"],
-        detail="`DECIMAL` and `NUMERIC` are synonyms that parse to one node — the "
-               "same forced choice as `neq_style`.",
-        values=("NUMERIC", "DECIMAL"),
-        sample="create table t (amount decimal(10, 2), rate numeric(5, 4));",
     ),
     Setting(
         name="width",
@@ -199,13 +477,202 @@ SETTINGS: tuple[Setting, ...] = (
         kind="number",
     ),
     Setting(
+        name="max_blank_lines",
+        summary=SETTING_SUMMARIES["max_blank_lines"],
+        detail="Unset, a run of blank lines keeps the length it was written with. A number "
+               "cuts every longer run, between statements and inside a body, to that many, "
+               "and drops the blank lines a file begins with (sqlfluff's LT13 and LT15). "
+               "A string, a block comment and a statement kept as written are not touched, "
+               "and the file's last blank lines belong to `final_newline`. Inside a `$$` "
+               "body the count is `body_blank_lines`, which this setting bounds.",
+        values=(None, 1, 0),
+        sample=LONG_RUNS,
+        kind="number",
+    ),
+    Setting(
+        name="strip_trailing_whitespace",
+        summary=SETTING_SUMMARIES["strip_trailing_whitespace"],
+        detail="Removes the blanks after a `;`, on a line that holds nothing else, and "
+               "after a comment (sqlfluff's LT01). Never inside a string, a quoted name, "
+               "a `$$` body or the lines of a block comment, and never inside a statement "
+               "left as written (declined, `-- sqlalign: skip`, an `off` region): the "
+               "blanks before it and after its `;` still go. Off leaves all of it as "
+               "written.",
+        values=(True, False),
+        sample=TRAILING,
+        kind="flag",
+        note="A `·` marks a blank at the end of a line, since a page cannot show one.",
+    ),
+    Setting(
+        name="final_newline",
+        summary=SETTING_SUMMARIES["final_newline"],
+        detail="`keep` leaves the end of the file as written: a file without a final line "
+               "break stays without, a file that ends in four keeps four. `ensure` ends it "
+               "with exactly one (sqlfluff's LT12): a missing one is added and a run of "
+               "blank lines at the end is cut. An empty file stays empty.",
+        values=("keep", "ensure"),
+        sample=ENDING,
+    ),
+    Setting(
+        name="keep_blank_lines_in_statement",
+        summary=SETTING_SUMMARIES["keep_blank_lines_in_statement"],
+        detail="A blank line written between two tokens of one statement (between select "
+               "items, joins or predicates) is written again at the row break where its "
+               "token landed, whichever way the commas and `AND` / `OR` are placed, up to "
+               "`max_blank_lines`. A gap the layout writes on one row has no row break to "
+               "hold it, and loses the blank line. Off, they are dropped (sqlfluff's LT15, "
+               "`maximum_empty_lines_inside_statements`).",
+        values=(False, True),
+        sample=BLANK_INSIDE,
+        kind="flag",
+    ),
+    Setting(
+        name="keep_line_breaks",
+        summary=SETTING_SUMMARIES["keep_line_breaks"],
+        detail="On, a break you wrote between two items of a list or clause (around a comma, "
+               "`AND` / `OR` or an operator, a `CASE` branch) stays even where both fit one "
+               "row. No break is ever removed and no word changes.",
+        values=(False, True),
+        sample=AUTHOR_BREAKS,
+        kind="flag",
+    ),
+    Setting(
+        name="tsql_body_blank_lines",
+        summary=SETTING_SUMMARIES["tsql_body_blank_lines"],
+        detail="Unset, a T-SQL body keeps its house rule: one blank line beside a "
+               "multi-line statement, one where the source had one, none between "
+               "one-liners. A number puts exactly that many between every pair of "
+               "statements, as `body_blank_lines` does in a `$$` body. It is a setting of "
+               "its own because `body_blank_lines` defaults to 0, which would pack every "
+               "T-SQL body that has its blank lines today.",
+        values=(None, 0, 2),
+        sample=TSQL_BODY,
+        kind="number",
+        dialect="tsql",
+    ),
+    Setting(
+        name="body_tabs",
+        summary=SETTING_SUMMARIES["body_tabs"],
+        detail="`spaces` writes a leading tab on a line of a statement the formatter keeps as "
+               "written in a T-SQL or `$$` body as spaces (one body indent each), so "
+               "the body has one kind of indentation. `keep` leaves the tab, as 1.7 did: the "
+               "kept statement's own lines keep their tabs, mixed with the laid-out lines. "
+               "Never touches a tab inside a string or a comment.",
+        values=("spaces", "keep"),
+        sample=TABBED_BODY,
+        dialect="tsql",
+        note="A page shows a tab as eight columns.",
+    ),
+    Setting(
+        name="other_off_markers",
+        summary=SETTING_SUMMARIES["other_off_markers"],
+        detail="Besides `-- sqlalign: off` and sqlfmt's `-- fmt: off`, which always fence a "
+               "region, `true` reads the markers other tools write: Redgate SQL Prompt's "
+               "`-- SQL Prompt formatting off` / `on`, sql-formatter's "
+               "`/* sql-formatter-disable */` / `enable` and prettier-plugin-sql-cst's "
+               "`/* sql-parser-cst-disable */` / `enable`. Each must be the only thing on its "
+               "line. The region between them comes back byte for byte, as with the "
+               "sqlalign marker.",
+        values=(False, True),
+        sample=MARKED,
+        kind="flag",
+    ),
+    Setting(
         name="body_blank_lines",
         summary=SETTING_SUMMARIES["body_blank_lines"],
         detail="A procedure body has its own vertical rhythm, separate from the "
-               "one between top-level statements.",
-        values=(1, 0),
+               "one between top-level statements. 1 is 1.7's gap, after the "
+               "`AS $$` row and between the elements.",
+        values=(0, 1),
         sample=BODY,
         kind="number",
+    ),
+    Setting(
+        name="body_indent",
+        summary=SETTING_SUMMARIES["body_indent"],
+        detail="Unset, a body's statements sit one `indent_width` in from `BEGIN` "
+               "and `END`, in a `$$` body and a T-SQL body alike. A number sets "
+               "the step for both, and is also what a leading tab on a line kept "
+               "as written becomes. 0 is 1.7's flush `$$` body.",
+        values=(None, 4),
+        sample=BODY,
+        kind="number",
+    ),
+    Setting(
+        name="if_layout",
+        summary=SETTING_SUMMARIES["if_layout"],
+        detail="`fit` keeps an `IF c THEN stmt; END IF;` the author wrote on one line "
+               "as one row when it fits. `expanded` always lays an `IF` out on rows. "
+               "Only a `$$` body has a one-line `IF` to expand: a T-SQL `IF` is "
+               "always on rows, and the `IF <test> DROP <object>` guard is left as "
+               "written.",
+        values=("fit", "expanded"),
+        sample=ONE_LINE_IF,
+    ),
+    Setting(
+        name="column_list_layout",
+        summary=SETTING_SUMMARIES["column_list_layout"],
+        detail="`expanded` puts each name of a bracketed column list (`INSERT INTO t (...)`, a "
+               "view's or a CTE's columns, a key's) on its own row. The select list is one item "
+               "to a row under either value.",
+        values=("fit", "expanded"),
+        sample=COLUMN_LIST,
+    ),
+    Setting(
+        name="case_layout",
+        summary=SETTING_SUMMARIES["case_layout"],
+        detail="`expanded` breaks a one-line `CASE` before each `WHEN`, the `ELSE` and the "
+               "`END`.",
+        values=("fit", "expanded"),
+        sample=ONE_LINE_CASE,
+    ),
+    Setting(
+        name="in_list_layout",
+        summary=SETTING_SUMMARIES["in_list_layout"],
+        detail="`expanded` puts each value of a one-line `IN` list of two or more on its own "
+               "row.",
+        values=("fit", "expanded"),
+        sample=IN_LIST,
+    ),
+    Setting(
+        name="between_layout",
+        summary=SETTING_SUMMARIES["between_layout"],
+        detail="`expanded` puts `BETWEEN`'s `AND` on a row of its own. A window frame's `AND` "
+               "stays.",
+        values=("fit", "expanded"),
+        sample=BETWEEN_ROW,
+    ),
+    Setting(
+        name="boolean_layout",
+        summary=SETTING_SUMMARIES["boolean_layout"],
+        detail="`expanded` breaks every `AND` / `OR` chain, placing the operator by "
+               "`boolean_operator_position`.",
+        values=("fit", "expanded"),
+        sample=SHORT_AND,
+    ),
+    Setting(
+        name="then_placement",
+        summary=SETTING_SUMMARIES["then_placement"],
+        detail="Inline keeps `THEN` on the condition's row and puts the statements "
+               "one step under it. `own_line` is 1.7's form: `THEN` on a row of its "
+               "own, with a lone statement after it. A condition too wide for "
+               "`THEN` to follow it, or one that ends in a line comment, puts "
+               "`THEN` on its own row either way.",
+        values=("inline", "own_line"),
+        sample=GUARDED,
+    ),
+    Setting(
+        name="layout_style",
+        summary=SETTING_SUMMARIES["layout_style"],
+        detail="`hanging` hangs each continuation from the word that opens it. `block` "
+               "puts a clause keyword on its own row with its contents one "
+               "`indent_width` below, opens a parenthesis that spans rows (and every "
+               "subquery) at the end of a row and closes it at that row's indent, and "
+               "indents the `WHEN` rows of a `CASE` that spans rows. A query is not "
+               "aligned in columns. `MERGE`, `ALTER`, `GRANT`, and a statement with a "
+               "comment between the words of an expression, keep the hanging layout.",
+        values=("hanging", "block"),
+        sample=BLOCK_QUERY,
     ),
     Setting(
         name="format_dollar_bodies",
@@ -216,6 +683,20 @@ SETTINGS: tuple[Setting, ...] = (
         values=(True, False),
         sample=BODY,
         kind="flag",
+    ),
+    Setting(
+        name="format_script_bodies",
+        summary=SETTING_SUMMARIES["format_script_bodies"],
+        detail="Snowflake Scripting (`CREATE PROCEDURE ... AS $$` in `LANGUAGE SQL` and "
+               "`EXECUTE IMMEDIATE $$`), Databricks SQL scripting (a `BEGIN ... END` "
+               "compound statement) and Postgres `DO $$` are passed through by default. "
+               "On, their bodies are laid out as a `$$` body is: the statements "
+               "`body_indent` in from `BEGIN` and `END`, `body_blank_lines` between the "
+               "elements. A body the layout does not model stays as written.",
+        values=(False, True),
+        sample=SCRIPT,
+        kind="flag",
+        dialect="snowflake",
     ),
     Setting(
         name="protect_templating",
@@ -231,12 +712,22 @@ SETTINGS: tuple[Setting, ...] = (
 )
 
 
+def visible_breaks(text: str) -> str:
+    """`text` with each carriage return written out and each blank at the end of a line
+    shown as `\u00b7`: a page cannot show either, and the `line_ending` and
+    `strip_trailing_whitespace` panels differ in nothing else."""
+    text = text.replace("\r\n", "\\r\\n\n")
+    return re.sub(r"[ \t]+(?=\n|\Z)", lambda m: "\u00b7" * len(m.group()), text)
+
+
 def style_for(setting: Setting, value):
     """HOUSE with `setting` set to `value`, plus whatever else the setting needs
     to have any visible effect."""
     overrides = {setting.name: value}
     if setting.name == "select_indent":
         overrides["select_placement"] = "own_line"
+    if setting.name == "align_within_width":
+        overrides["width"] = Width(width=44)
     if setting.name == "river_gutter":
         overrides["clause_keyword_align"] = "river"
     return dataclasses.replace(HOUSE, **overrides)

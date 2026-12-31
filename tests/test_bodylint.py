@@ -111,14 +111,6 @@ def test_body_lines_excludes_top_level_statements():
     assert 5 in lines, "the body's INSERT is not covered"
 
 
-def test_artifact_lines_are_the_padding():
-    """Blanking leaves whitespace-only lines the source never had, so a
-    whitespace rule fires on them. They are identifiable, not guessed at."""
-    artifacts = bodylint.artifact_lines(FUNCTION)
-    assert 1 in artifacts and 10 in artifacts       # CREATE, END
-    assert 4 not in artifacts and 6 not in artifacts  # the two real statements
-
-
 # ---- end to end, against the real linter ---------------------------------
 
 sqlfluff = pytest.importorskip("sqlfluff")

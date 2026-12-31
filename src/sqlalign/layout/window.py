@@ -33,7 +33,7 @@ alignment scope, exactly like any other item.
 
 `exp.WindowSpec`'s `kind`/`start_side`/`end_side` args hold RAW,
 source-preserved-casing text (verified empirically; this is exactly why
-formatter.py's `_CASEFOLD_STR_ARGS` table already lists them for
+equality.py's `_CASEFOLD_STR_ARGS` table already lists them for
 `ast_equal`'s casefold pass) -- `render_expr` on a bare spec node does NOT
 uppercase them the way it uppercases function names, so `_frame_text` below
 manually upper-cases those three fields on a COPY of the spec node before
@@ -43,9 +43,10 @@ vocabulary, so this is safe).
 """
 from sqlglot import exp
 
-from sqlalign.casing import active_style, render_expr
+from sqlalign.casing import render_expr
+from sqlalign.commas import COMMA_KIND
 from sqlalign.ir import Line, Seg
-from sqlalign.layout import Unsupported, comma_clause, select_item_col
+from sqlalign.layout import Unsupported, comma_clause, select_item_col, wrap
 
 _PREFIX_TAIL = " OVER ("       # space-before-paren: OVER is a keyword, not a function name
 
@@ -85,9 +86,11 @@ def window_lines(win_node: exp.Window, anchor: int, dialect: str, width) -> list
     if item_col + len(full) <= limit:
         return [Line(anchor, [Seg(full)])]
 
-    rows = _break_rows(subclauses, content_col, limit)
-    lines = [Line(anchor, [Seg(prefix + rows[0])])]
-    lines += [Line(content_col, [Seg(r)]) for r in rows[1:]]
+    rows = _break_rows(subclauses, content_col, limit, dialect)
+    lines = [Line(anchor, [Seg(prefix + rows[0][2])])]
+    for offset, comma, text in rows[1:]:
+        segs = [Seg(",", kind=COMMA_KIND), Seg(text)] if comma else [Seg(text)]
+        lines.append(Line(content_col + offset, segs))
     lines[-1].segs[-1].text += ")"
     return lines
 
@@ -161,7 +164,8 @@ def _frame_text(win: exp.Window, dialect: str) -> str | None:
     return render_expr(spec, dialect)
 
 
-def _break_rows(subclauses: list[str], content_col: int, limit: int) -> list[str]:
+def _break_rows(subclauses: list[str], content_col: int, limit: int,
+                dialect: str) -> list[tuple[int, bool, str]]:
     """Peel sub-clauses off the END of the fixed [PARTITION BY, ORDER BY,
     frame] priority order, one at a time, until the first (leftmost)
     combined row fits: the frame clause always peels before ORDER BY, per
@@ -169,6 +173,9 @@ def _break_rows(subclauses: list[str], content_col: int, limit: int) -> list[str
     comma-stacking need (`_stack_subclause`): a no-op for any row that
     already fits, which every row with `k > 1` sub-clauses combined does by
     construction (the peel loop only stops once the combination fits).
+
+    A row is `(indent from the content column, whether a separator comma leads
+    it, text)`.
     """
     k = len(subclauses)
     while k > 1:
@@ -179,29 +186,23 @@ def _break_rows(subclauses: list[str], content_col: int, limit: int) -> list[str
     grouped = [" ".join(subclauses[:k]), *subclauses[k:]]
     rows = []
     for g in grouped:
-        rows.extend(_stack_subclause(g, content_col, limit))
+        rows.extend(_stack_subclause(g, content_col, limit, dialect))
     return rows
 
 
-def _stack_subclause(text: str, content_col: int, limit: int) -> list[str]:
+def _stack_subclause(text: str, content_col: int, limit: int,
+                     dialect: str) -> list[tuple[int, bool, str]]:
     """If a single sub-clause (e.g. `"PARTITION BY a, b, c"`) still exceeds
     the width alone on its own row, stack it like a GROUP BY:
     keyword + first term open the row, later terms one per line with a
-    leading comma two columns before the term. Untested by any fixture
-    (#9's sub-clauses are all short) -- a defensive extension of the
-    ladder's last rung, not a golden-verified shape.
+    leading comma two columns before the term. The terms are cut at the commas
+    outside brackets: a comma inside a call or an `IN` list is not a separator.
     """
     if content_col + len(text) <= limit:
-        return [text]
-    keyword, sep, rest = text.partition(" BY ")
-    if not sep:
-        return [text]                          # not a "KEYWORD BY a, b, ..." shape -- leave as-is
-    keyword += " BY"
-    terms = [t.strip() for t in rest.split(",")]
-    lead = " " * (len(keyword) - 1)
-    # This site builds finished text rather than Segs, so it applies the comma
-    # position itself instead of going through commas.py's IR pass.
-    if active_style().comma_position == "trailing":
-        rows = [f"{keyword} {terms[0]}"] + [f"{lead} {t}" for t in terms[1:]]
-        return [r + "," for r in rows[:-1]] + [rows[-1]]
-    return [f"{keyword} {terms[0]}"] + [f"{lead}, {t}" for t in terms[1:]]
+        return [(0, False, text)]
+    cut = wrap.split_by_list(text, dialect)
+    if cut is None:
+        return [(0, False, text)]             # not a "KEYWORD BY a, b, ..." shape -- leave as-is
+    keyword, terms = cut
+    return [(0, False, f"{keyword} {terms[0]}"),
+            *((len(keyword) - 1, True, term) for term in terms[1:])]

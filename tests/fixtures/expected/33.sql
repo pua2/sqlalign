@@ -5,12 +5,12 @@ CREATE TABLE IF NOT EXISTS events (
   , note       STRING COMMENT "free text"
   , created_at TIMESTAMP
 )
-USING delta
+USING DELTA
 PARTITIONED BY (created_at)
 TBLPROPERTIES ('delta.appendOnly'='true');
 
 CREATE OR REPLACE TABLE analytics.revenue
-USING delta
+USING DELTA
 AS
 SELECT DATE_TRUNC('MONTH', created_at) AS month
      , SUM(total)                      AS revenue

@@ -17,7 +17,7 @@ def test_using_and_partitioned_by():
     r = _format("create table if not exists t (id bigint, name string) "
                 "using delta partitioned by (id);\n")
     assert r.outcomes == ("formatted",)
-    assert r.text.endswith(")\nUSING delta\nPARTITIONED BY (id);\n")
+    assert r.text.endswith(")\nUSING DELTA\nPARTITIONED BY (id);\n")
 
 
 def test_every_attribute_in_the_order_written():
@@ -25,7 +25,7 @@ def test_every_attribute_in_the_order_written():
                 "partitioned by (id) using delta location '/x' cluster by (id);\n")
     assert r.outcomes == ("formatted",)
     assert r.text.endswith(")\nCOMMENT 'c'\nTBLPROPERTIES ('a'='b', 'x'='y')\n"
-                           "PARTITIONED BY (id)\nUSING delta\nLOCATION '/x'\nCLUSTER BY (id);\n")
+                           "PARTITIONED BY (id)\nUSING DELTA\nLOCATION '/x'\nCLUSTER BY (id);\n")
 
 
 @pytest.mark.parametrize("attr", ["comment 'orders(v2)'", "location 's3://b/p(1)'",
@@ -40,7 +40,7 @@ def test_ctas_with_attributes():
     r = _format("create or replace table t using delta partitioned by (d) as "
                 "select d, count(*) as n from s group by d;\n")
     assert r.outcomes == ("formatted",)
-    assert r.text.startswith("CREATE OR REPLACE TABLE t\nUSING delta\nPARTITIONED BY (d)\nAS\n")
+    assert r.text.startswith("CREATE OR REPLACE TABLE t\nUSING DELTA\nPARTITIONED BY (d)\nAS\n")
 
 
 @pytest.mark.parametrize("dialect", ["postgres", "redshift", "snowflake"])

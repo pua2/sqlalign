@@ -6,7 +6,7 @@ Excluded from the gate (documented, not formatter bugs):
 - **#15** — Redshift-only DDL (`ENCODE`/`DISTKEY`/`SORTKEY`); excluded via the
   `DIALECTS` dialect filter below (it is `redshift`, not `postgres`). It would
   also fail as a `PRS` error under the postgres-dialect linter. Spec §7.
-- **#19/#20** — plpgsql `CREATE FUNCTION`/`PROCEDURE`: sqlfluff's `CP03` flags the
+- **#19/#20/#43** — plpgsql `CREATE FUNCTION`/`PROCEDURE`: sqlfluff's `CP03` flags the
   function *name being defined* (a declared identifier, not a call) as needing
   uppercase, and it does not model dollar-quoted bodies. A house function
   definition keeps its given name, so this is a linter false positive, not a
@@ -28,7 +28,7 @@ from conftest import DIALECTS, FIXTURES, SAMPLES
 pytest.importorskip("sqlfluff")
 
 _CONFIG = FIXTURES.parent.parent / ".sqlfluff"       # repo-root .sqlfluff
-_GATE_EXCLUDED = {"19", "20"}                        # plpgsql — see module docstring
+_GATE_EXCLUDED = {"19", "20", "43"}                  # plpgsql — see module docstring
 
 POSTGRES = [
     sid for sid in SAMPLES

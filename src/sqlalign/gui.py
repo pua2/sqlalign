@@ -28,6 +28,9 @@ from sqlalign.formatter import format_sql
 from sqlalign.style import (
     ALIGN_TARGETS,
     ALL_ALIGN_TARGETS,
+    KEYWORD_CASES,
+    LITERAL_CASES,
+    NAME_CASES,
     PRESETS,
     SUPPORTED_DIALECTS,
     Style,
@@ -68,8 +71,21 @@ def _expand(targets):
 # left live, because a spinbox you can change that changes nothing is a lie
 # about what the setting does.
 CONTROLS: tuple[dict, ...] = (
-    {"name": "keyword_case", "kind": "choice", "choices": ("upper", "lower"),
+    {"name": "keyword_case", "kind": "choice", "choices": KEYWORD_CASES,
      "label": "Keyword case"},
+    {"name": "function_case", "kind": "choice", "choices": NAME_CASES,
+     "label": "Function case"},
+    {"name": "type_case", "kind": "choice", "choices": NAME_CASES, "label": "Type case"},
+    {"name": "literal_case", "kind": "choice", "choices": LITERAL_CASES,
+     "label": "TRUE / FALSE / NULL case"},
+    {"name": "extra_keywords", "kind": "words", "label": "Extra keywords"},
+    {"name": "extra_functions", "kind": "words", "label": "Extra functions"},
+    {"name": "identifier_case", "kind": "choice", "choices": ("preserve", "upper", "lower"),
+     "label": "Name case (postgres, redshift: lower; snowflake: upper)"},
+    {"name": "line_ending", "kind": "choice", "choices": ("auto", "lf", "crlf"),
+     "label": "Line ending"},
+    {"name": "layout_style", "kind": "choice", "choices": ("hanging", "block"),
+     "label": "Layout"},
     {"name": "align", "kind": "flag", "label": "Align columns"},
     {"name": "align_targets", "kind": "targets", "label": "Aligned columns",
      "needs": ("align", True)},
@@ -77,27 +93,72 @@ CONTROLS: tuple[dict, ...] = (
      "label": "Comma position"},
     {"name": "boolean_operator_position", "kind": "choice",
      "choices": ("leading", "trailing"), "label": "AND / OR position"},
+    {"name": "operator_position", "kind": "choice",
+     "choices": ("leading", "trailing"), "label": "|| and + - position"},
+    {"name": "column_list_layout", "kind": "choice",
+     "choices": ("fit", "expanded"), "label": "Column lists"},
+    {"name": "case_layout", "kind": "choice",
+     "choices": ("fit", "expanded"), "label": "CASE"},
+    {"name": "in_list_layout", "kind": "choice",
+     "choices": ("fit", "expanded"), "label": "IN lists"},
+    {"name": "between_layout", "kind": "choice",
+     "choices": ("fit", "expanded"), "label": "BETWEEN"},
+    {"name": "boolean_layout", "kind": "choice",
+     "choices": ("fit", "expanded"), "label": "AND / OR chains"},
     {"name": "select_placement", "kind": "choice", "choices": ("inline", "own_line"),
      "label": "SELECT list"},
     {"name": "select_indent", "kind": "number", "range": (1, 12), "label": "…indent",
      "needs": ("select_placement", "own_line")},
     {"name": "on_placement", "kind": "choice", "choices": ("inline", "own_line"),
      "label": "JOIN ON"},
+    {"name": "explain_placement", "kind": "choice", "choices": ("own_line", "inline"),
+     "label": "EXPLAIN query"},
+    {"name": "body_query_placement", "kind": "choice", "choices": ("stepped", "inline"),
+     "label": "$$ body query"},
+    {"name": "blank_after_with", "kind": "choice", "choices": ("keep", "drop", "add"),
+     "label": "Blank line after CTEs"},
+    {"name": "if_layout", "kind": "choice", "choices": ("fit", "expanded"),
+     "label": "One-line IF ($$ body)"},
+    {"name": "then_placement", "kind": "choice", "choices": ("inline", "own_line"),
+     "label": "IF … THEN"},
     {"name": "clause_keyword_align", "kind": "choice", "choices": ("left", "river"),
      "label": "Clause keywords"},
     {"name": "river_gutter", "kind": "number", "range": (2, 20), "label": "…river gutter",
      "needs": ("clause_keyword_align", "river")},
-    {"name": "table_alias_style", "kind": "choice", "choices": ("bare", "as"),
-     "label": "Table aliases"},
-    {"name": "neq_style", "kind": "choice", "choices": ("!=", "<>", "preserve"),
-     "label": "Not-equal"},
-    {"name": "decimal_style", "kind": "choice", "choices": ("preserve", "NUMERIC", "DECIMAL"),
-     "label": "Decimal type"},
+    {"name": "indent_width", "kind": "number", "range": (1, 8), "label": "Indent width"},
+    {"name": "indent_style", "kind": "choice", "choices": ("spaces", "tabs"),
+     "label": "Indent with"},
     {"name": "width", "kind": "number", "range": (0, 200), "label": "Width (0 = off)"},
     {"name": "body_blank_lines", "kind": "number", "range": (0, 4), "label": "$$ body blanks"},
+    {"name": "body_indent", "kind": "number", "range": (-1, 8),
+     "label": "Body indent (-1 = house)"},
     {"name": "blank_lines_between_statements", "kind": "number", "range": (-1, 4),
      "label": "Between statements (-1 = auto)"},
+    {"name": "tsql_body_blank_lines", "kind": "number", "range": (-1, 4),
+     "label": "T-SQL body blanks (-1 = auto)"},
+    {"name": "max_blank_lines", "kind": "number", "range": (-1, 8),
+     "label": "Max blank lines (-1 = none)"},
+    {"name": "keep_blank_lines_in_statement", "kind": "flag",
+     "label": "Keep blanks inside a statement"},
+    {"name": "keep_line_breaks", "kind": "flag", "label": "Keep my line breaks"},
+    {"name": "strip_trailing_whitespace", "kind": "flag", "label": "Strip trailing whitespace"},
+    {"name": "final_newline", "kind": "choice", "choices": ("keep", "ensure"),
+     "label": "Final newline"},
+    {"name": "align_max_gap", "kind": "number", "range": (-1, 40),
+     "label": "Max align gap (-1 = none)", "needs": ("align", True)},
+    {"name": "align_within_width", "kind": "flag", "label": "Pad only within the width",
+     "needs": ("align", True)},
+    {"name": "leading_comma_space", "kind": "flag", "label": "Space after a leading comma",
+     "needs": ("comma_position", "leading")},
+    {"name": "blank_lines_between_clauses", "kind": "number", "range": (0, 4),
+     "label": "Between clauses"},
+    {"name": "semicolon_placement", "kind": "choice", "choices": ("inline", "own_line"),
+     "label": "Semicolon"},
+    {"name": "other_off_markers", "kind": "flag", "label": "Other tools' off/on markers"},
+    {"name": "body_tabs", "kind": "choice", "choices": ("spaces", "keep"),
+     "label": "Tabs in a kept body statement"},
     {"name": "format_dollar_bodies", "kind": "flag", "label": "Format $$ bodies"},
+    {"name": "format_script_bodies", "kind": "flag", "label": "Format scripting and DO bodies"},
     {"name": "protect_templating", "kind": "flag", "label": "Mask Jinja / dbt"},
 )
 
@@ -161,6 +222,10 @@ def preset_named(values: dict) -> str:
     return CUSTOM
 
 
+_UNSET_AS_MINUS_ONE = ("blank_lines_between_statements", "body_indent", "align_max_gap",
+                       "max_blank_lines", "tsql_body_blank_lines")
+
+
 def default_settings() -> dict:
     """The panel's starting values, read off `Style`'s own defaults."""
     house = Style()
@@ -171,11 +236,12 @@ def default_settings() -> dict:
             values[name] = house.width.width
         elif name == "align_targets":
             values[name] = _expand(house.align_targets)
-        elif name == "blank_lines_between_statements":
+        elif control["kind"] == "words":
+            values[name] = ", ".join(getattr(house, name))
+        elif name in _UNSET_AS_MINUS_ONE:
             # The panel has no "unset"; -1 stands for it, which is why the label
             # says so. A spinbox that could be blank would be worse.
-            values[name] = -1 if house.blank_lines_between_statements is None else \
-                house.blank_lines_between_statements
+            values[name] = -1 if getattr(house, name) is None else getattr(house, name)
         else:
             values[name] = getattr(house, name)
     return values
@@ -191,9 +257,10 @@ def settings_from(style: Style) -> dict:
             values[name] = style.width.width
         elif name == "align_targets":
             values[name] = _expand(style.align_targets)
-        elif name == "blank_lines_between_statements":
-            values[name] = -1 if style.blank_lines_between_statements is None else \
-                style.blank_lines_between_statements
+        elif control["kind"] == "words":
+            values[name] = ", ".join(getattr(style, name))
+        elif name in _UNSET_AS_MINUS_ONE:
+            values[name] = -1 if getattr(style, name) is None else getattr(style, name)
         else:
             values[name] = getattr(style, name)
     return values
@@ -210,10 +277,12 @@ def style_from(values: dict) -> Style:
             kwargs["width"] = Width(width=int(value))
         elif name == "align_targets":
             kwargs["align_targets"] = frozenset(value)
-        elif name == "blank_lines_between_statements":
+        elif name in _UNSET_AS_MINUS_ONE:
             kwargs[name] = None if int(value) < 0 else int(value)
         elif control["kind"] == "number":
             kwargs[name] = int(value)
+        elif control["kind"] == "words":
+            kwargs[name] = tuple(w.strip() for w in value.split(",") if w.strip())
         else:
             kwargs[name] = value
     return Style(**kwargs)
@@ -231,6 +300,8 @@ def preview(sql: str, values: dict, dialect: str) -> tuple[str, str]:
         return "", f"invalid setting — {e}"
     try:
         result = format_sql(sql, dialect, style)
+    except ValueError as e:                    # a setting the dialect refuses
+        return "", f"invalid setting — {e}"
     except Exception as e:                     # pragma: no cover - defence only
         return "", f"{type(e).__name__}: {e}"
     declined = len(result.declines)
@@ -664,6 +735,13 @@ def build(root, dialect: str = "postgres") -> dict:
             box.pack(side="left", fill="x", expand=True)
             boxes[name] = [box]
             bind(name, var)
+        elif kind == "words":
+            var = tk.StringVar(value=values[name])
+            line = row(settings, control["label"])
+            box = ttk.Entry(line, textvariable=var, width=12)
+            box.pack(side="left", fill="x", expand=True)
+            boxes[name] = [box]
+            bind(name, var)
         elif kind == "number":
             var = tk.IntVar(value=values[name])
             line = row(settings, control["label"])
@@ -754,7 +832,9 @@ def build(root, dialect: str = "postgres") -> dict:
         if not path:
             return
         try:
-            pathlib.Path(path).write_text(output.get("1.0", "end-1c"), encoding="utf-8")
+            # Bytes, not `write_text`: its text mode turns each `\n` into `\r\n` on
+            # Windows, so CRLF output was saved `\r\r\n`.
+            pathlib.Path(path).write_bytes(output.get("1.0", "end-1c").encode("utf-8"))
         except OSError as e:
             report("save there", e)
             return

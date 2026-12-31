@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.8 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -186,6 +186,7 @@ dl.meta dd { margin:0; }
 <a href="cli.html">CLI reference</a>
 <a href="dialects.html">Dialects</a>
 <a href="architecture.html">Architecture</a>
+<a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>
 <a href="faq.html">FAQ</a></nav>
   <main id="main"><p>This page takes you from nothing installed to sqlalign running over a whole
 repository and gating your CI.</p>
@@ -312,6 +313,8 @@ to see the change itself:</p>
 +HAVING SUM(o.total) &gt; 500
 +ORDER BY lifetime_value DESC;
 </code></pre>
+<p>The diff is a patch git takes: <code>sqlalign --diff models/ | git apply -p0</code> applies it from
+the directory you ran it in.</p>
 <h2 id="formatting-a-directory">Formatting a directory<a class="anchor" href="#formatting-a-directory" aria-label="Link to this section">#</a></h2>
 <p>Pass a directory and sqlalign walks it recursively for <code>*.sql</code>, in sorted order
 so a run is reproducible:</p>
@@ -371,6 +374,57 @@ SELECT c
      , d
 FROM u;
 </code></pre>
+<h2 id="skipping-a-region-or-a-file">Skipping a region or a file<a class="anchor" href="#skipping-a-region-or-a-file" aria-label="Link to this section">#</a></h2>
+<p><code>-- sqlalign: off</code> and <code>-- sqlalign: on</code> fence a region that comes back byte-identical,
+line endings included. <code>-- fmt: off</code> and <code>-- fmt: on</code> (sqlfmt's markers) work the same
+way. The statements before and after format as usual:</p>
+<pre><code class="language-sql">select a,b from t;
+-- sqlalign: off
+select   x,y
+   from   z;
+-- sqlalign: on
+select c, d from u;
+</code></pre>
+<pre><code class="language-sql">SELECT a
+     , b
+FROM t;
+-- sqlalign: off
+select   x,y
+   from   z;
+-- sqlalign: on
+SELECT c
+     , d
+FROM u;
+</code></pre>
+<p>A marker is a comment alone on its line (<code>--</code>, or <code>//</code> in Snowflake), case and spacing
+as you like, with nothing after it. A marker in a string or a block comment is not
+one. A region that is never closed runs to the end of the file; an <code>on</code> with no <code>off</code>,
+or a second <code>off</code>, does nothing.</p>
+<p>Each tool's markers are a family of their own: <code>sqlalign</code>, <code>fmt</code>, and each of the three
+read under <a href="style.html#other-off-markers-other-formatters-format-off-comments"><code>other_off_markers</code></a>.
+Only an <code>on</code> of the same family closes a region, so a <code>-- fmt: on</code> inside
+<code>-- sqlalign: off</code> changes nothing. Regions of different families may overlap, and
+whatever any one of them holds is kept. A file that opens with one tool's marker and
+closes with another's (<code>-- sqlalign: off</code> ... <code>-- fmt: on</code>) is therefore kept as written
+to the end of the file: change the closing marker to the tool that opened the region
+(<code>-- sqlalign: on</code> here).</p>
+<p><strong>The unit is the statement.</strong> A region that starts or ends inside a statement, or
+sits inside a <code>$$</code> function body or a T-SQL procedure, keeps that whole statement as
+written, because half a statement does not parse. Only a region that lies between
+statements leaves the statements around it untouched. A marker inside a <code>$$</code> body
+counts only in a body sqlalign formats as SQL (<code>LANGUAGE plpgsql</code> or <code>sql</code>, or a
+<code>DO</code> block); in a string, or in a Python or JavaScript body, it is text.
+In Snowflake, a marker in a <code>CREATE PROCEDURE</code> or <code>EXECUTE IMMEDIATE $$</code> body counts when
+<code>format_script_bodies</code> lays that body out; with it off the body is as written anyway.</p>
+<p>A statement kept whole counts under <code>skipped</code>, like <code>-- sqlalign: skip</code>, so
+<code>--max-declines 0</code> fails on a file with one (exit 3); so does <code>skip-file</code>. A region
+between statements counts nothing.</p>
+<p><code>-- sqlalign: skip-file</code> in the comment block at the top of a file, before its first
+statement, leaves the whole file as written, with no parse and no warning, and
+<code>--check</code> passes it. It is counted as one skipped statement.</p>
+<p>Text in a region keeps its own line endings under every <code>--line-ending</code> value: <code>lf</code>
+and <code>crlf</code> convert only the text sqlalign formats. <code>--lint</code> reports no finding on a
+region's lines, or anywhere in a <code>skip-file</code> file.</p>
 <h2 id="when-sqlalign-declines">When sqlalign declines<a class="anchor" href="#when-sqlalign-declines" aria-label="Link to this section">#</a></h2>
 <p>sqlalign would rather leave your SQL alone than render it wrong. A statement it
 cannot reproduce exactly is emitted unchanged, with a warning on <strong>stderr</strong>:</p>
@@ -406,14 +460,21 @@ counts it:</p>
       12  unsupported  Subquery
        3  parse        parse error
 </code></pre>
+<p>A cause of kind <code>invalid</code> is input that is not valid SQL in the dialect (an outer
+join with no <code>ON</code> outside Snowflake and Databricks, a T-SQL <code>END without a BEGIN</code>):
+it is counted as a decline, and <code>--report</code> does not ask you to request support for
+it. Where sqlalign cannot tell that the input is invalid, the cause stays
+<code>unsupported</code>.</p>
 <p>Only statements the layout ran on count as formatted. <code>handled</code> is every statement
 except a decline (<code>--max-declines</code> measures the same thing), so a file of <code>GRANT</code>
 lines that need nothing reads 100% handled and 0% formatted. The other buckets appear
 when there is something in them:</p>
 <ul>
 <li><strong>cased only</strong>: the statement's keywords were recased and nothing else
-changed, because sqlalign renders it from its own source (<code>SET ... TO</code>, or a
-statement the layout would have respelt).</li>
+changed, because there was nothing to lay out (<code>SET ... TO</code>, <code>BEGIN</code>).
+A statement the layout gave up on because it would have respelt something
+(<code>a ^ 2</code>, <code>TOP 10</code>) is not in this bucket: it is cased from its own source
+and counted as a decline, reason <code>layout abandoned: ^ would be respelt</code>.</li>
 <li><strong>unchanged</strong>: it came out exactly as it went in, usually because it was
 already formatted.</li>
 <li><strong>verbatim</strong>: left as written on purpose: a session or maintenance command
@@ -426,7 +487,7 @@ were passed through. Start it at whatever your repository reports today and
 ratchet it down; it stops new unformattable SQL arriving unnoticed.</p>
 <p>The causes are ranked, so the list doubles as a priority order for what to
 implement next, measured on your SQL rather than guessed at. A
-<code>-- sqlalign: skip</code> counts too, under its own <code>skipped</code> kind, so a deliberate
+<code>-- sqlalign: skip</code>, an <code>off</code> region and <code>skip-file</code> count too, under their own <code>skipped</code> kind, so a deliberate
 opt-out is distinguishable from a gap in the tool.</p>
 <h2 id="linting-inside-bodies">Linting inside <code>$$</code> bodies<a class="anchor" href="#linting-inside-bodies" aria-label="Link to this section">#</a></h2>
 <p>sqlfluff cannot lint a plpgsql body. To its parser the whole body is one string
@@ -472,35 +533,15 @@ semantic rules.</li>
 models a single-statement branch, so there is no statement span to lint.</li>
 </ul>
 <h2 id="running-sqlfluff-alongside-it">Running sqlfluff alongside it<a class="anchor" href="#running-sqlfluff-alongside-it" aria-label="Link to this section">#</a></h2>
-<p>sqlalign and sqlfluff overlap, and left alone they fight: <code>sqlfluff fix</code> will
-undo the alignment on every run:</p>
-<pre><code class="language-sql">-- sqlalign's output                  -- after stock `sqlfluff fix`
-SELECT cust.customer_id               SELECT
-     , cust.email                         cust.customer_id,
-FROM customers    cust                    cust.email
-INNER JOIN orders ord ON …            FROM customers AS cust
-WHERE ord.total    &gt; 0                INNER JOIN orders AS ord ON …
-  AND cust.segment = 'ent';           WHERE
-                                          ord.total &gt; 0
-                                          AND cust.segment = 'ent';
-</code></pre>
-<p>The fix is the one Prettier and <code>eslint-config-prettier</code> settled on: the
-formatter owns layout, and the linter is told to stop having opinions about it.</p>
-<pre><code class="language-console">sqlalign --print-sqlfluff-config &gt; .sqlfluff
-</code></pre>
-<p>With that in place <code>sqlfluff fix</code> leaves sqlalign's output byte-identical.</p>
-<p>The generated config does two things. It excludes sqlfluff's whole <code>layout</code>
-rule <strong>group</strong>, by group rather than by name, so a sqlfluff upgrade that adds a
-layout rule cannot start failing your formatted SQL. And it translates the
-settings where both tools have an opinion (<code>keyword_case</code>, <code>table_alias_style</code>,
-<code>neq_style</code>) into the matching sqlfluff rule config, so the two agree instead of
-contradicting each other.</p>
-<p>Every <strong>semantic</strong> rule stays on. Those lint your SQL rather than sqlalign's
-whitespace, and sqlalign preserves the choices they are about, and it would be the
-wrong trade to silence them for a formatting truce.</p>
-<p>It reads your effective settings, so run it where your config lives:</p>
-<pre><code class="language-console">sqlalign --print-sqlfluff-config models/orders.sql &gt; .sqlfluff
-</code></pre>
+<p>sqlalign formats (layout, spacing, letter case) and sqlfluff owns word conventions.
+Left alone the two fight: stock <code>sqlfluff fix</code> undoes the alignment on every run.
+<code>sqlalign --print-sqlfluff-config &gt; .sqlfluff</code> prints the config that stops it, and
+<code>--merge .sqlfluff</code> adds those lines to a file you already have without overwriting it.
+The order that works is <code>sqlfluff fix</code>, then <code>sqlalign</code>, then <code>sqlfluff lint</code>, because
+a fix that changes a word moves the alignment columns.</p>
+<p>The <a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a> page has the config lines and why each
+is there, the pre-commit hooks in order, CI, and the dbt templater. The rest of this
+section is <code>--lint</code>.</p>
 <h3 id="one-command-instead-of-two">One command instead of two<a class="anchor" href="#one-command-instead-of-two" aria-label="Link to this section">#</a></h3>
 <p><code>--lint</code> formats and then runs sqlfluff over the result:</p>
 <pre><code class="language-console">$ pip install 'sqlalign[lint]'
@@ -512,13 +553,16 @@ All Finished!
 <p>sqlfluff stays an <strong>optional</strong> dependency: sqlalign's own guarantee does not
 rest on a linter, so neither does its install.</p>
 <p>It lints what <em>would</em> be written, so <code>--lint --check</code> reports on the formatted
-result rather than on whatever is currently on disk. Exit codes are <code>0</code> clean,
-<code>1</code> findings (or <code>--check</code> changes), <code>2</code> an error.</p>
+result rather than on whatever is currently on disk. With <code>--stdout</code> (or <code>-</code>) the
+findings go to stderr, so stdout stays the SQL. One sqlfluff run covers all the
+files. Exit codes are <code>0</code> clean, <code>1</code> findings (or <code>--check</code> changes), <code>2</code> an error,
+<code>4</code> sqlfluff itself failed.</p>
 <p>A committed <code>.sqlfluff</code> wins: your file is a decision someone made, and
 overriding it silently would be the wrong kind of helpful. The generated
 coexistence config is only the fallback when there is nothing to respect. If
-you write one by hand rather than generating it, expect <code>AL01</code> noise: sqlfluff
-defaults to requiring <code>AS</code> on table aliases, and sqlalign's default omits it.</p>
+you write one by hand rather than generating it, expect <code>AL01</code> noise if your
+aliases are written without <code>AS</code>: sqlfluff defaults to requiring it, and sqlalign
+leaves each alias as written. Set <code>aliasing.table</code> to what your team writes.</p>
 <h3 id="a-shared-sqlfluff-config">A shared sqlfluff config<a class="anchor" href="#a-shared-sqlfluff-config" aria-label="Link to this section">#</a></h3>
 <p><code>--lint</code> uses the <code>.sqlfluff</code> it finds beside your file, walking upwards the way
 sqlfluff itself does. A config your team keeps outside the repository is not on
@@ -533,8 +577,7 @@ config nobody reads would leave you believing your rules had run.</p>
 <p><strong><code>--lint</code> reports; it never fixes.</strong> <code>sqlfluff fix</code> rewrites SQL (qualifying
 joins, changing cast styles), which is the thing sqlalign does not do, and a
 flag that reads like a reporter is a poor place to hide a rewriter. Run it
-yourself as a second step if you want it; the generated <code>.sqlfluff</code> excludes the
-whole <code>layout</code> group, so <code>sqlfluff fix</code> will not undo the alignment.</p>
+yourself as the step before sqlalign, never after it.</p>
 <h2 id="the-settings-panel">The settings panel<a class="anchor" href="#the-settings-panel" aria-label="Link to this section">#</a></h2>
 <blockquote>
 <p><strong>The panel is experimental.</strong> It is useful and it is tested, but it is the
@@ -542,7 +585,7 @@ one part of sqlalign not covered by any stability promise: its layout and
 behaviour may change without a major version. The CLI and the config file are
 the supported surface.</p>
 </blockquote>
-<p>Eighteen knobs is more than anyone wants to read about. <code>sqlalign --gui</code> opens a
+<p>Fifty-one knobs is more than anyone wants to read about. <code>sqlalign --gui</code> opens a
 panel next to a live preview: every control re-runs the real engine on the text
 in the pane, so what you see is what the CLI would write:</p>
 <pre><code class="language-console">sqlalign --gui
@@ -640,21 +683,34 @@ the no-maintenance route:</p>
 <pre><code class="language-yaml"># .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.7.0
+    rev: v1.8.0
     hooks:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
+      # - id: sqlalign-lint   # or: report, and run sqlfluff over the formatted result
+        # args: [--dialect, tsql]
 </code></pre>
+<p>No hook passes a dialect, because sqlalign never guesses one: name it in the
+<code>.sqlalign.toml</code> of the repository, or in <code>args</code> as above. Every hook sets
+<code>require_serial: true</code> (sqlalign has its own <code>--jobs</code> and a shared cache) and passes
+<code>--force-exclude</code>, so the config's <code>exclude</code> applies to the files pre-commit hands over
+by name.</p>
 <p><code>sqlalign</code> rewrites and fails so you restage, which is the pre-commit convention for a
 formatter. <code>sqlalign-check</code> only reports, which is what a repository you do not
-own wants.</p>
+own wants. <code>sqlalign-lint</code> is <code>--check --lint</code>. pre-commit runs hooks in the order they
+are listed: with sqlfluff's own hooks the order is <code>sqlfluff-fix</code>, <code>sqlalign</code>,
+<code>sqlfluff-lint</code> (see <a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>).</p>
 <p>For CI there is a published action, which defaults to <code>--check</code> because an
 action that silently reformats a checkout is not what a gate is for:</p>
-<pre><code class="language-yaml">- uses: pua2/sqlalign@v1.7.0
+<pre><code class="language-yaml">- uses: pua2/sqlalign@v1.8.0
   # with:
   #   args: --diff          # show the change, not just the file names
   #   paths: models/
 </code></pre>
+<p>The action installs the release its tag names, so <code>@v1.8.0</code> installs sqlalign 1.8.0;
+set <code>version:</code> to pin the formatter apart from the action, and a branch or a moving tag
+installs the latest. <code>--lint</code> in <code>args</code> installs <code>sqlalign[lint]</code>. <code>paths</code> is split on
+spaces on one line; put one path per line when a path has a space in it.</p>
 <p>Without the framework, a hand-rolled hook that formats staged SQL and re-stages
 what changed:</p>
 <pre><code class="language-sh">#!/bin/sh
@@ -691,7 +747,7 @@ sqlalign --init --preset compact    # start from a published style guide
 </code></pre>
 <p>Every setting is written <strong>commented out</strong>, showing the value currently in
 effect, so the file changes nothing until you uncomment something. That is
-deliberate: a starter that arrived pinning all eighteen settings would freeze
+deliberate: a starter that arrived pinning all twenty-seven settings would freeze
 you on whatever the defaults were the day you ran it and call that a decision.</p>
 <p><code>--preset</code> is the exception and is written live, because choosing one is the
 decision you just made. The commented values below it then show what that preset
@@ -746,11 +802,15 @@ one: running <code>sqlfluff lint</code> in a neighbouring step is the intended s
 </tr>
 <tr>
 <td><code>2</code></td>
-<td>A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, or sqlalign hit an internal error on a statement (<code>internal formatter error</code> on stderr: a bug, please report it).</td>
+<td>A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, the installed sqlglot is a compiled build (<code>sqlglot[c]</code>) that sqlalign cannot load from its source, or sqlalign hit an internal error on a statement (<code>internal formatter error</code> on stderr: a bug, please report it).</td>
 </tr>
 <tr>
 <td><code>3</code></td>
 <td>More statements were declined than <code>--max-declines</code> allows. New in 1.7: this was <code>1</code>.</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td><code>--lint</code>: sqlfluff itself failed (a crash, an unknown dialect, a config it refused) and linted nothing. Findings are <code>1</code>; this is not a finding. New in 1.8.</td>
 </tr>
 <tr>
 <td><code>141</code></td>
@@ -758,7 +818,7 @@ one: running <code>sqlfluff lint</code> in a neighbouring step is the intended s
 </tr>
 </tbody>
 </table>
-<p>When several apply the run returns <code>2</code>, then <code>3</code>, then <code>1</code>: a malfunction outranks a gate, and a decline gate outranks a file that would change.</p>
+<p>When several apply the run returns <code>2</code>, then <code>4</code>, then <code>3</code>, then <code>1</code>: a malfunction outranks a gate, and a gate outranks a file that would change.</p>
 <p>Exit <code>2</code> is per-file where it can be: an unreadable or misconfigured file is
 reported on stderr and skipped, and <strong>the rest of the run still processes</strong>. The
 final exit code is the worst one seen.</p>
@@ -773,7 +833,7 @@ which ones conflict.</li>
 <li><strong>Committing a team style:</strong> <a href="configuration.html"><code>configuration.md</code></a>: config
 file discovery, presets, and precedence.</li>
 <li><strong>What the output looks like, construct by construct:</strong> <a href="style.html"><code>style.md</code></a>.</li>
-<li><strong>The style itself, in the repo:</strong> <code>samples/queries.sql</code> is 33 hand-formatted
+<li><strong>The style itself, in the repo:</strong> <code>samples/queries.sql</code> is 44 hand-formatted
 goldens that the test suite asserts byte-for-byte. It is the executable spec.</li>
 <li><strong>Positioning, presets and the honest comparison against other formatters:</strong>
 the <a href="https://github.com/pua2/sqlalign/blob/main/README.md">README</a>.</li>
@@ -781,7 +841,7 @@ the <a href="https://github.com/pua2/sqlalign/blob/main/README.md">README</a>.</
 the <a href="architecture.html">Architecture</a> page.</li>
 </ul>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#install">Install</a><a class="lvl2" href="#your-first-format">Your first format</a><a class="lvl2" href="#look-before-you-write">Look before you write</a><a class="lvl2" href="#formatting-a-directory">Formatting a directory</a><a class="lvl3" href="#excluding-files">Excluding files</a><a class="lvl2" href="#skipping-one-statement">Skipping one statement</a><a class="lvl2" href="#when-sqlalign-declines">When sqlalign declines</a><a class="lvl2" href="#linting-inside-bodies">Linting inside $$ bodies</a><a class="lvl2" href="#running-sqlfluff-alongside-it">Running sqlfluff alongside it</a><a class="lvl3" href="#one-command-instead-of-two">One command instead of two</a><a class="lvl3" href="#a-shared-sqlfluff-config">A shared sqlfluff config</a><a class="lvl2" href="#the-settings-panel">The settings panel</a><a class="lvl2" href="#editors">Editors</a><a class="lvl2" href="#git-pre-commit-hook">Git pre-commit hook</a><a class="lvl2" href="#ci">CI</a><a class="lvl2" href="#starting-a-config">Starting a config</a><a class="lvl2" href="#calling-it-from-python">Calling it from Python</a><a class="lvl2" href="#exit-codes">Exit codes</a><a class="lvl2" href="#where-to-go-next">Where to go next</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#install">Install</a><a class="lvl2" href="#your-first-format">Your first format</a><a class="lvl2" href="#look-before-you-write">Look before you write</a><a class="lvl2" href="#formatting-a-directory">Formatting a directory</a><a class="lvl3" href="#excluding-files">Excluding files</a><a class="lvl2" href="#skipping-one-statement">Skipping one statement</a><a class="lvl2" href="#skipping-a-region-or-a-file">Skipping a region or a file</a><a class="lvl2" href="#when-sqlalign-declines">When sqlalign declines</a><a class="lvl2" href="#linting-inside-bodies">Linting inside $$ bodies</a><a class="lvl2" href="#running-sqlfluff-alongside-it">Running sqlfluff alongside it</a><a class="lvl3" href="#one-command-instead-of-two">One command instead of two</a><a class="lvl3" href="#a-shared-sqlfluff-config">A shared sqlfluff config</a><a class="lvl2" href="#the-settings-panel">The settings panel</a><a class="lvl2" href="#editors">Editors</a><a class="lvl2" href="#git-pre-commit-hook">Git pre-commit hook</a><a class="lvl2" href="#ci">CI</a><a class="lvl2" href="#starting-a-config">Starting a config</a><a class="lvl2" href="#calling-it-from-python">Calling it from Python</a><a class="lvl2" href="#exit-codes">Exit codes</a><a class="lvl2" href="#where-to-go-next">Where to go next</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

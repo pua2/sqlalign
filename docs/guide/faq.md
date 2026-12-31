@@ -7,8 +7,8 @@ reproduce exactly is emitted **byte-identical** rather than approximated:
 
 ```console
 $ sqlalign --stdout mixed.sql
-sqlalign: mixed.sql: line 1: unsupported construct (CTE column list), passed through: with c(a, b) as (select 1, 2) select a f
-with c(a, b) as (select 1, 2) select a from c;
+sqlalign: mixed.sql: line 1: unsupported construct (table property: PARTITIONED BY), passed through: create table t (a int) partition by range (a)
+create table t (a int) partition by range (a);
 SELECT x
      , y
 FROM z
@@ -24,8 +24,9 @@ expected decline from a bug:
 
 | Warning | What it means | What to do |
 |---|---|---|
-| `line N: parse error near 'token', passed through: …` | sqlglot could not parse it, and failed at that line and token. Usually a genuine syntax error, sometimes vendor syntax the parser does not know. Under the default dialect it may say `which looks like T-SQL: try --dialect tsql` | Fix the SQL, pass the right `--dialect`, or leave it: it is safe either way |
-| `line N: unsupported construct (…), passed through: …` | It parsed, but no layout handler models it. `unparsed procedure`, `unparsed function` and `unparsed statement` mean sqlglot could not parse a `CREATE` at all | Nothing to do. [File an issue](https://github.com/pua2/sqlalign/issues/new/choose) if it is common in your codebase |
+| `line N: parse error near 'token', passed through: …` | sqlglot could not parse it, and failed at that line and token. Usually a genuine syntax error, sometimes vendor syntax the parser does not know. Under the default dialect it may say `which looks like T-SQL: try --dialect tsql`. Under `--dialect tsql` it may say `(valid T-SQL: sqlglot cannot parse <name>)`: your SQL is fine and sqlglot has no grammar for it (`+=`, `WITH XMLNAMESPACES`, `OPENXML ... WITH`, `!<`, `SPARSE`, ...; the list is in [Dialects](dialects.md)) | Fix the SQL, pass the right `--dialect`, or leave it: it is safe either way |
+| `line N: unsupported construct (sqlglot's parser failed on this statement: …), passed through: …` | sqlglot's parser crashed on the statement instead of saying it cannot read it, so whether the SQL is valid is not known. A wrong number of arguments to a built-in function is one cause; `sqlglot cannot read this call's arguments` is the same thing named closer | Check the statement's function calls, or leave it: it is safe either way |
+| `line N: unsupported construct (…), passed through: …` | It parsed, but no layout handler models it. `unparsed procedure`, `unparsed function` and `unparsed statement` mean sqlglot could not parse a `CREATE` at all. `--report` lists it as `invalid` instead of `unsupported` where the input is not valid SQL (`LEFT JOIN without ON or USING` in Postgres) | Nothing to do. [File an issue](https://github.com/pua2/sqlalign/issues/new/choose) if it is common in your codebase |
 | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …` | The output would not AST-compare equal to the input. The safety net caught a sqlalign bug before it reached your file | Your file is intact. Please report it |
 | `line N: templating not maskable, passed through: …` | A template expression in that statement could not be given a placeholder (see below) | Accept the passthrough |
 | `internal formatter error, passed through (please report): …` | A bug in sqlalign. Your file is still intact | Please report it |
@@ -53,10 +54,9 @@ The declines you are most likely to meet in ordinary Postgres SQL:
 
 | Construct | Note |
 |---|---|
-| Cursors, `FOR` loops, `EXCEPTION` blocks in a `$$` body | declines per statement inside the body, so the rest of the procedure still formats |
-| T-SQL `IF`/`WHILE` inside a procedure body | sqlglot leaves part of the body unparsed, so there is no tree to lay out. See [Dialects](dialects.md) |
-| A comment buried inside an expression (a `CASE` condition or a nested `CASE` included), in a positional `GROUP BY 1, 2`, or between two CTEs; a comment before `LIMIT`, at the end of a CTE body, or before the terminating `;`; in an `INSERT` column list or before `SET`'s keyword on the `UPDATE` line | the whole statement passes through rather than the comment being moved or restyled. A comment on its own line elsewhere stays on its own line, directly above the row it preceded, and one on the line after a clause keyword goes above that clause's first row. Every clause that gets one row per term (the select list, `FROM`, `WHERE`/`HAVING`/`QUALIFY`, `GROUP BY`, `ORDER BY`, an `UPDATE`'s `SET`) and each `WHEN` / `ELSE` branch of a `CASE` is modelled, in the main query, in each CTE body, in the query under an `INSERT` or a `CREATE TABLE ... AS`, and in an `UPDATE` or `DELETE` |
-| Single-line DDL with a spelling sqlglot does not keep: `ALTER COLUMN x TYPE t`, `DROP FUNCTION f()`, `COPY … WITH CSV HEADER` | reported as `would respell this statement`; see below |
+| A comment in an `INSERT` column list, or in a positional `GROUP BY 1, 2` | the whole statement passes through rather than the comment being moved. Most other comment positions are laid out: between clauses, between CTEs, before `LIMIT` or the `;`, inside `CASE` and other expressions |
+| Single-line DDL with a spelling sqlglot does not keep: `ALTER COLUMN x TYPE t`, `DROP FUNCTION f()`, `COPY … WITH CSV HEADER` | reported as `layout abandoned`, keywords cased only; see below |
+| A statement in a `$$` body that sqlalign cannot read, such as `UPDATE … WHERE CURRENT OF c` | that statement is kept as written and named (`… in a body not read`); the rest of the body is laid out |
 
 Per-dialect decline lists are on the [Dialects](dialects.md) page.
 
@@ -66,22 +66,43 @@ A comment written after `as $$` (`as $$ -- setup`) is printed on its own line ab
 
 Because formatting it would hand back SQL you did not write.
 
+sqlalign changes layout, spacing and letter case only. Before it accepts its own
+output it compares the words and punctuation with yours, one for one. If anything
+but letter case differs, the statement is passed through byte-identical, exactly as
+any other decline.
+
 sqlglot's parser collapses some spellings before sqlalign ever sees them.
 `ALTER COLUMN x TYPE text` and `ALTER COLUMN x SET DATA TYPE text` are one node,
 so the information about which you wrote is gone, and printing either one back
 compares equal to the tree check. The same happens to `DROP FUNCTION f()`, whose
 empty argument list names the overload, and to `COPY … WITH CSV HEADER FORCE
-QUOTE a, b`, where one option comes back as three.
+QUOTE a, b`, where one option comes back as three. Where the layout sees this
+coming, the warning is `layout abandoned` instead, below.
 
-sqlalign cannot preserve what it was never given, so it declines: your statement
-is passed through byte-identical, exactly as any other decline. Before 1.2 these
-were rewritten silently, which was the worse of the two.
+### Why "layout abandoned"?
 
-The check counts the tokens either side of formatting and fires when one is
-gained or lost. Order is not compared (the tree check already covers anything
-that moved), and the spellings sqlalign's own settings choose between
-(`!=`/`<>`, `DECIMAL`/`NUMERIC`, an optional `AS`, type synonyms like
-`INT`/`INTEGER`) are normalised away, so an ordinary reformat never trips it.
+Because the layout could not print the statement without changing a spelling, so it
+gave up on laying it out and cased the keywords from your own text instead.
+
+`a ^ 2` prints as `POWER(a, 2)`, `a NOT RLIKE 'x'` with its `NOT` moved, `TOP 10` as `LIMIT 10`:
+sqlglot reads each pair as one thing, so sqlalign cannot print the first without
+handing back the second. Nothing is rewritten. The statement comes back with its
+keywords cased and everything else as you wrote it, and the warning names the word
+that would have changed:
+
+```text
+sqlalign: q.sql: line 1: layout abandoned (^ would be respelt), keywords cased only: select a ^ 2 ...
+```
+
+A function sqlglot would print under another name (`MOD(a, 7)` as `a % 7`), a value
+written as one word (`current_user`, `current_time`), a short date unit
+(`dateadd(dd, 1, d)`), a string as an alias, `ADD` with or without `COLUMN` and a T-SQL
+type in brackets are kept as written and laid out like any other statement (1.8).
+
+It counts as a decline, so `--report` lists it under `layout` with that reason and
+`--max-declines` counts it. A statement that needs nothing (`SET search_path TO public;`,
+or one already in the house layout) is not a decline: it is `cased only` or
+`unchanged`, and counts as handled.
 
 ## Why won't it fix my SQL?
 
@@ -96,117 +117,24 @@ one. sqlalign will not:
 - rename or requote your identifiers
 
 Every one of those changes the AST, and a changed AST means the statement is
-passed through untouched. The two knobs where sqlalign does pick a spelling for
-you (`--neq-style` and `--decimal-style`) exist only because sqlglot's parser
-collapses each of those pairs to a single node, so a form has to be chosen when
-printing. Both are configurable, and both can keep what you wrote (`preserve`).
+passed through untouched. sqlglot's parser collapses `<>` and `!=`, `AS` before a
+table alias, and `decimal` and `numeric` to a single node, so sqlalign stamps what you
+wrote and prints it back. There is no setting to choose one: in 1.8 `neq_style`,
+`table_alias_style` and `decimal_style` were removed, because sqlalign changes layout,
+spacing and letter case and never which words are written. sqlfluff has the rules that
+do choose (CV01 for `<>` against `!=`, AL01 for `AS` on a table alias).
 
 Linting is sqlfluff's job. The two are designed to run together.
 
 ## How do I run it alongside sqlfluff?
 
-Run **`sqlfluff fix` first, then sqlalign.** sqlfluff rewrites your SQL, which is
-the point of a linter:
-
-```sql
--- q.sql, before
-SELECT c.id, o.total
-FROM customers c
-JOIN orders o ON c.id = o.customer_id
-WHERE o.status = 'complete';
-```
-
-```console
-$ sqlfluff fix --dialect postgres --rules ambiguous.join,aliasing.table q.sql
-== [q.sql] FIXED
-3 fixable linting violations found
-```
-
-```sql
--- q.sql, after
-SELECT c.id, o.total
-FROM customers AS c
-INNER JOIN orders AS o ON c.id = o.customer_id
-WHERE o.status = 'complete';
-```
-
-sqlalign then lays out whatever sqlfluff decided, and the final layout is
-sqlalign's. Doing it the other way round means sqlfluff's fixes land last and
-your alignment columns are gone.
-
-Then teach sqlfluff to stop fighting over layout. Out of the box it will flag
-every line of sqlalign's output:
-
-```console
-$ sqlfluff lint --dialect postgres formatted.sql
-L:   2 | P:   1 | LT09 | Select targets should be on a new line unless there is
-                       | only one select target. [layout.select_targets]
-L:   3 | P:   6 | LT04 | Found leading comma ','. Expected only trailing near
-                       | line breaks. [layout.commas]
-L:   9 | P:  15 | LT01 | Expected only single space before naked identifier.
-                       | Found '               '. [layout.spacing]
-```
-
-This is the sqlalign-related part of a `.sqlfluff`. It hands layout to sqlalign
-and stands down the three rules the house style deliberately conflicts with:
-
-```ini
-[sqlfluff]
-dialect = postgres
-exclude_rules =
-    # Layout is sqlalign's job. sqlfluff cannot express this style,
-    # so these rules have nothing useful to say about its output.
-    layout.indent,
-    layout.keyword_newline,
-    layout.operators,
-    layout.select_targets,
-    layout.spacing,
-    convention.not_equal,
-    convention.terminator,
-    # House-style conflicts: sqlalign preserves your valid choices rather
-    # than normalising them, so these three would always fire.
-    ambiguous.column_references,
-    aliasing.expression,
-    convention.casting_style
-max_line_length = -1
-
-# Leading commas are the house default. Drop this block if you run
-# --comma-position trailing.
-[sqlfluff:layout:type:comma]
-spacing_before = touch
-line_position = leading
-
-# sqlalign writes implicit table aliases (no AS).
-[sqlfluff:rules:aliasing.table]
-aliasing = implicit
-```
-
-Linting the 22 Postgres golden fixtures under exactly that config produces **zero
-`LT*` layout violations**. What remains are ordinary lint opinions with nothing to
-do with formatting: `AM05` (fully qualify joins), `RF02`/`RF04` (references and
-keyword-shaped identifiers), `ST05`/`ST06`/`ST09` (subquery placement, column
-order, `ON` operand order), `PG01` (excessive locks). Those are for you and your
-team to settle; sqlalign neither causes nor fixes them, because it preserves
-whatever you wrote.
-
-The repo's own `.sqlfluff` goes further and excludes that second set too, which is
-why the project's lint gate passes on every one of those 22 fixtures:
-
-```console
-$ sqlfluff lint tests/fixtures/expected/13.sql
-All Finished!
-```
-
-Read it as a worked example, not as a config to copy wholesale, since most of what is
-in there is one team's taste in linting.
-
-Wire both into CI in whichever order you like, because they do not interact at that
-point:
-
-```sh
-sqlfluff lint .
-sqlalign --check .
-```
+In this order: **`sqlfluff fix`, then sqlalign, then `sqlfluff lint`.** `sqlfluff fix`
+changes words (it adds `AS`, qualifies joins, swaps the operands of an `ON`), each of
+which moves an alignment column, so sqlalign runs after it and the final layout is
+sqlalign's. The config that keeps sqlfluff from judging layout and case comes from
+`sqlalign --print-sqlfluff-config` (add `--merge .sqlfluff` to extend a file you already
+have). The config lines, the hooks, CI and the dbt templater are on one page:
+[sqlalign with sqlfluff and dbt](sqlfluff.md).
 
 ## How do I make sqlalign leave one statement alone?
 
@@ -239,7 +167,9 @@ For larger scopes:
 
 | Scope | How |
 |---|---|
-| One statement | `-- sqlalign: skip` above it, or after its `;` |
+| One statement | `-- sqlalign: skip` above it, after its `;`, or as the note just before its `;` |
+| A stretch of a file | `-- sqlalign: off` ... `-- sqlalign: on`, or sqlfmt's `-- fmt: off` ... `-- fmt: on`; only the same tool's `on` closes a region, and with none it runs to the end of the file |
+| One file | `-- sqlalign: skip-file` in the comment block at the top |
 | Every `$$` procedure body in the run | `--no-format-bodies` |
 | Whole files | `--exclude 'vendor/*'`, or an `exclude` list in `.sqlalign.toml` |
 
@@ -263,8 +193,19 @@ reports clean rather than showing a spurious diff on every line.
 Override the choice with `--line-ending {auto,lf,crlf}`. `auto` is the default and
 preserves each file's own.
 
+A line break inside a string literal, a quoted name, a dollar quote or a block
+comment is part of its text, so it keeps the ending it was written with, whatever
+the file's own is. A file with mixed endings keeps each line's own ending where the
+formatter left the line alone, so `--lines` leaves the lines outside the range
+byte-identical; `--line-ending lf` or `crlf` converts every line break outside a
+literal or comment.
+
 Encoding does not follow the Windows code page: files and stdout are UTF-8, and a
 file saved by SSMS with a byte-order mark keeps it.
+
+A file saved as UTF-16 with a byte-order mark (SSMS "Unicode", Notepad's "UTF-16")
+is formatted and saved back as UTF-16 with its mark. UTF-16 without a mark is not
+UTF-8 text and is reported and left as it is: resave it with the mark, or as UTF-8.
 
 Lone `CR` endings (classic Mac) are not a line ending sqlalign models. Those files
 pass through untouched with a warning rather than being silently rewritten:
@@ -275,7 +216,7 @@ sqlalign: old.sql: lone CR line endings — passed through untouched
 
 ## Does it handle dbt and Jinja?
 
-Inline template expressions, yes. Block tags that wrap SQL structure, no.
+Yes: inline expressions, and the block tags (`{% if %}`, `{% for %}`, `{% set %}`, `{# #}`) inside a statement.
 
 Templated SQL is not valid SQL, so most formatters decline it outright. sqlalign
 masks each template expression with a **same-width** placeholder, formats the
@@ -307,40 +248,79 @@ A template inside a string literal or a comment is left alone: nothing in a
 literal is laid out, so it needs no mask. `--no-protect-templating` turns the
 masking off.
 
-One limit degrades to a passthrough rather than a wrong render:
-
-**Block tags that wrap SQL clauses make the statement unparseable.** Take the
-standard incremental pattern:
+**Block tags inside a statement** are masked as comments, so the layout places
+them the way it places a comment: a tag written on a row of its own stays on a row
+of its own, at the indent of the clause it guards, and a tag written after code
+stays after it. The template text is never touched. The standard incremental
+pattern:
 
 ```sql
-select a, b from t
+select a, b from {{ ref('orders') }}
 {% if is_incremental() %}
 where a > (select max(a) from {{ this }})
 {% endif %}
-;
 ```
 
-The tags are masked, and the statement still does not format: a masked
-placeholder standing where a `WHERE` clause should be is not valid SQL:
+comes back as
 
-```console
-$ sqlalign --stdout incremental.sql
-sqlalign: incremental.sql: line 4: parse error near '{% endif %}', passed through: select a, b from t _sqla_tpl_0_xxxxxxxxx
+```sql
+SELECT a
+     , b
+FROM {{ ref('orders') }}
+{% if is_incremental() %}
+WHERE a > (SELECT MAX(a) FROM {{ this }})
+{% endif %}
 ```
 
-The masking trick substitutes for *expressions*, not for control flow. Jinja that
-decides which clauses exist is beyond it.
+What is covered:
 
-Not a limit: a block that stands on its own lines between statements is carried as written.
+- `{% if %}` / `{% elif %}` / `{% else %}` around a predicate, a join, a list item or a
+  whole clause. When the branches cannot stand together as one statement (`where a`
+  in one, `where b` in the other), each branch is laid out as the statement it would
+  render to and the results are put back between the tags (a statement whose chains
+  would need more than 24 such variants is passed through).
+- `{% for %}` around list items. A loop whose body is not SQL of its own
+  (`{{ col }}{% if not loop.last %},{% endif %}` in a select list) is carried as one
+  item, exactly as written.
+- `{% set x = ... %}`, `{% do %}` and `{# comments #}` anywhere, on a row of their own
+  or inline.
+
+After the layout, the tokens between each pair of tags are compared with the input's:
+nothing, a comma included, may cross a tag. A statement whose tags the layout would have
+moved is passed through unformatted with a warning, as is one where a tag is glued to the
+text around it (`a{% if x %}b{% endif %}`), where a branch cannot be laid out as part of
+one statement, and a `{% call %}`, `{% macro %}`, `{% include %}` or block `{% set x %}`.
+**Known limit:** under leading commas (the house style) a select list whose tag stands
+between an item and the next item's comma is kept as written, because the layout would move
+the comma across the tag:
+
+```sql
+select a,
+{% if x %}
+ b,
+{% endif %}
+ c from t
+```
+
+`comma_position = "trailing"` (the `dbt` preset) formats it, and so does a comma written
+inside the tag (`{% if x %}` then `, b`). A closing tag is
+written at the indent of its opening tag, a loop carried whole moves with its clause, and a
+tag takes no width in an alignment column.
+
+Two more limits keep a statement as written: a tag that strips whitespace (`{%-`, `{{-`,
+`{#-`) right after a line comment (rendered, the strip joins the next line to the comment, and how
+much code it swallows would depend on where the layout broke the lines), and a statement
+with more than 200 block tags (the comment engine is not linear in them).
+
+Also carried as written: a block that stands on its own lines between statements.
 `{{ config(...) }}`, `{% set ... %}` (also over several lines), and an `{% if %}` ...
 `{% endif %}` that wraps whole statements are kept exactly, and the statement after
-each is formatted. This holds only where nothing but a `;`, a comment or another such
-block comes before it. A tag inside a statement (between two clauses) is masked as an
-expression, and a statement that needs a clause chosen by Jinja is still passed through.
+each is formatted.
 
 In practice: sqlalign formats dbt models whose Jinja is `ref`/`source`/`var`
-substitution inside an otherwise ordinary query. Models built out of Jinja control
-flow are passed through untouched. Nothing is corrupted either way.
+substitution and block tags inside an otherwise ordinary query. Jinja that builds
+the SQL out of pieces that are not clauses, predicates or list items is passed
+through untouched. Nothing is corrupted either way.
 
 There is a `dbt` preset (lowercase keywords, trailing commas, no alignment
 padding) if you want output that reads like the rest of a dbt project.
@@ -401,7 +381,7 @@ Three honest caveats on the guarantee:
    [Dialects](dialects.md#type-names-keep-your-spelling).
 
 Formatting is idempotent: running sqlalign on its own output is a no-op, and the
-test suite asserts that byte-for-byte for all 33 golden fixtures.
+test suite asserts that byte-for-byte for all 44 golden fixtures.
 
 ## How fast is it?
 
@@ -421,13 +401,16 @@ On an Apple M3 Pro, Python 3.12, 500 files totalling 1.4 MB:
 Which projects to about **5.5 s for a thousand files** and **54 s for ten
 thousand**.
 
-**There is no `--jobs` flag, deliberately.** These numbers are why: a thousand-file
-project checks in the time a test suite spends collecting, and the case that
-actually runs often (a pre-commit hook over the handful of files you changed)
-is dominated by startup rather than by formatting. Parallelism would buy a few
-seconds on the largest repositories and cost ordered output, aggregated
-`--report` counts, and a second way for the tool to fail. If your repository is
-large enough that this is wrong, that is worth an issue.
+**`--jobs N` formats files in `N` processes** (`--jobs auto` is one per CPU), and
+unchanged files are answered from a [cache](cli.md#speed) without being formatted
+at all. Neither changes what a run says: output, messages and exit codes are those of
+a serial run, in the same order, so a log is the same either way. The cache is
+on by default and keyed on the file's text, every setting and the versions, so it
+cannot answer with a stale result; `--no-cache` turns it off. `tools/benchmark.py`
+reports both, on the shapes the 1.7 field reports timed (many small procedure files,
+one file of thousands of one-line statements, one procedure of thousands of
+statements). A single huge file is not split across workers; the cache is what helps
+it on its second run.
 
 About 0.10 s of every run is Python startup plus importing sqlglot, so a
 one-file-per-invocation hook pays that each time. If you are wiring up a
@@ -458,10 +441,29 @@ sqlalign itself emits is prefixed `sqlalign: <file>:`.
 | `3` | More statements were declined than `--max-declines` allows (new in 1.7: it was `1`) |
 
 Declines do not affect the exit code unless you set `--max-declines`. A file
-consisting entirely of statements sqlalign cannot format is reported clean by
-`--check`, because it is: nothing would change. If CI should fail on a decline,
+consisting entirely of statements sqlalign cannot format and whose keywords are
+already in the style is reported clean by `--check`, because nothing would change.
+A declined statement that still needs its keywords recased (a layout it gave up on)
+is a change, and exits `1`. If CI should fail on a decline,
 `--check --max-declines 0` exits `3` for it, which tells a "cannot format" apart
-from the `1` of "needs formatting".
+from the `1` of "needs formatting". `--check` says so on stderr when it passed over
+a declined statement, and `--quiet` silences that line.
+
+## Why is a file I name not excluded, and why is the pre-commit hook not skipping `vendor/`?
+
+A file named on the command line is never excluded by `exclude` or `--exclude`: naming
+it is a clearer signal of intent than a pattern, and `exclude` stays relative to the
+directory you named. pre-commit passes every changed file by name, so for a hook add
+`--force-exclude` (`args: [--force-exclude]`), which applies the patterns to those files
+too.
+
+## Why does writing a file replace it instead of editing it in place?
+
+Each file is written to a temporary neighbour and renamed over the original, so a run
+that is interrupted leaves either the whole old file or the whole new one, never a short
+one. The cost is that a hard link to the file is no longer a link afterwards, and on
+Windows an alternate data stream or an explicit ACL entry on the file is not carried
+over. That trade is kept.
 
 ## See also
 

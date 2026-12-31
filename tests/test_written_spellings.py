@@ -24,12 +24,6 @@ def laid_out(sql, dialect, style=HOUSE):
     return result.text
 
 
-def stays_cased(sql, dialect, style=HOUSE):
-    result = format_sql(sql, dialect, style)
-    assert result.outcomes == ("cased",), (result.outcomes, result.warnings)
-    return result.text
-
-
 # ---- #217: DATE '...' literals ----------------------------------------------
 
 @pytest.mark.parametrize("dialect", ALL)
@@ -102,11 +96,11 @@ def test_a_function_name_keeps_the_lower_case_setting():
     assert out == "select len(a)\nfrom t;\n"
 
 
-def test_a_call_that_cannot_be_swapped_back_is_still_caught():
-    """`substr(a, 1)` prints as `SUBSTRING(a FROM 1)`: the name cannot be swapped
-    without changing the arguments, so the statement keeps its old behaviour."""
-    assert stays_cased("select substr(a, 1) from t;\n", "postgres") == (
-        "SELECT SUBSTR(a, 1) FROM t;\n")
+def test_a_call_read_as_a_value_is_laid_out_as_written():
+    """`curdate()` is read as the value `CURRENT_DATE` by a rule of its own, and by name
+    where that would print another word."""
+    assert laid_out("select curdate() from t;\n", "databricks") == (
+        "SELECT CURDATE()\nFROM t;\n")
 
 
 @pytest.mark.parametrize("dialect", ALL)
@@ -124,7 +118,7 @@ def test_a_negation_is_never_lost_from_a_like_operator(operator):
     sql = f"select a from t where b {operator} 'x';\n"
     for dialect in ("postgres", "redshift"):
         result = format_sql(sql, dialect)
-        assert not result.declines, [d.reason for d in result.declines]
+        assert all(d.kind == "layout" for d in result.declines), result.declines
         assert "NOT" in result.text.upper() or "!" in result.text
 
 
@@ -132,7 +126,7 @@ def test_a_negated_like_operator_in_a_procedure_body_keeps_its_spelling():
     sql = ("create procedure p() language plpgsql as $$ begin "
            "delete from t where b not ~~ 'x'; end; $$;\n")
     result = format_sql(sql, "postgres")
-    assert not result.declines, [d.reason for d in result.declines]
+    assert [d.reason for d in result.declines] == ["layout abandoned: ~~ would be respelt"]
     assert "DELETE FROM t WHERE b NOT ~~ 'x';" in result.text
 
 
@@ -189,76 +183,43 @@ def test_identity_with_arguments_is_unchanged():
     assert "IDENTITY(1, 1)" in out
 
 
-# ---- #240: neq_style = preserve ----------------------------------------------
+# ---- #240: `<>` and `!=` print as written (no setting since 1.8, #333) -------
 
 @pytest.mark.parametrize("dialect", [*ALL, "tsql"])
 @pytest.mark.parametrize("operator", ["<>", "!="])
-def test_neq_style_preserve_keeps_what_was_written(dialect, operator):
-    out = laid_out(f"select a from t where b {operator} 1;\n", dialect,
-                   Style(neq_style="preserve"))
+def test_neq_keeps_what_was_written(dialect, operator):
+    out = laid_out(f"select a from t where b {operator} 1;\n", dialect)
     assert out == f"SELECT a\nFROM t\nWHERE b {operator} 1;\n"
 
 
-def test_neq_style_preserve_reaches_an_expression_outside_the_layout():
-    out = laid_out("select case when a <> 1 then 'x' end as c from t;\n", "postgres",
-                   Style(neq_style="preserve"))
+def test_neq_reaches_an_expression_outside_the_layout():
+    out = laid_out("select case when a <> 1 then 'x' end as c from t;\n", "postgres")
     assert "a <> 1" in out
 
 
-def test_neq_style_preserve_inside_a_procedure_body():
+def test_neq_inside_a_procedure_body():
     sql = ("create procedure p() language plpgsql as $$ begin "
            "delete from t where a <> 1; update t set b = 1 where c != 2; end; $$;\n")
-    out = laid_out(sql, "postgres", Style(neq_style="preserve"))
+    out = laid_out(sql, "postgres")
     assert "a <> 1" in out and "c != 2" in out
 
 
 @pytest.mark.parametrize("dialect", [*ALL, "tsql"])
-def test_a_statement_writing_both_spellings_keeps_each_under_preserve(dialect):
+def test_a_statement_writing_both_spellings_keeps_each(dialect):
     sql = "select a from t where b <> 1 and c != 2 and (d != 3 or e <> 4);\n"
-    out = laid_out(sql, dialect, Style(neq_style="preserve"))
+    out = laid_out(sql, dialect)
     assert [op for op in out.split() if op in ("<>", "!=")] == ["<>", "!=", "!=", "<>"]
 
 
 def test_a_nested_not_equal_keeps_its_own_spelling():
-    out = laid_out("select case when a <> (b != c) then 1 end as x from t;\n", "postgres",
-                   Style(neq_style="preserve"))
+    out = laid_out("select case when a <> (b != c) then 1 end as x from t;\n", "postgres")
     assert "a <> (b != c)" in out
 
 
-def test_the_default_is_unchanged():
-    assert Style().neq_style == "!="
-    assert laid_out("select a from t where b <> 1;\n", "postgres").endswith("WHERE b != 1;\n")
-    assert laid_out("select a from t where b != 1;\n", "postgres", Style(neq_style="<>")
-                    ).endswith("WHERE b <> 1;\n")
-
-
-def test_neq_style_rejects_an_unknown_value():
-    with pytest.raises(ValueError, match="preserve"):
-        Style(neq_style="ne")
-
-
-def test_neq_style_preserve_from_the_command_line(tmp_path, capsys):
-    from sqlalign.cli import main
-
-    path = tmp_path / "q.sql"
-    path.write_text("select a from t where b <> 1;\n")
-    assert main(["--neq-style", "preserve", "--stdout", str(path)]) == 0
-    assert "WHERE b <> 1;" in capsys.readouterr().out
-
-
-def test_neq_style_preserve_from_a_config_file(tmp_path):
-    from sqlalign.configfile import build_style, load_settings
-
-    path = tmp_path / ".sqlalign.toml"
-    path.write_text('neq_style = "preserve"\n')
-    assert build_style(load_settings(path)[0]).neq_style == "preserve"
-
-
-def test_neq_style_preserve_reaches_the_sqlfluff_config():
+def test_the_sqlfluff_config_has_no_not_equal_rule():
     from sqlalign.sqlfluffconfig import sqlfluff_config
 
-    assert "preferred_not_equal_style = consistent" in sqlfluff_config(
-        Style(neq_style="preserve"), "postgres")
+    assert "not_equal" not in sqlfluff_config(Style(), "postgres")
 
 
 # ---- #255: column aliases keep their form ------------------------------------
@@ -269,10 +230,9 @@ def test_a_bare_column_alias_stays_bare_and_an_as_alias_keeps_its_as(dialect):
     assert out == "SELECT 1 x\n     , 2 AS y\n     , a z\nFROM t;\n"
 
 
-@pytest.mark.parametrize("style", [HOUSE, Style(table_alias_style="as")])
-def test_table_alias_style_does_not_touch_a_column_alias(style):
-    out = laid_out("select a x, b as y from t u;\n", "postgres", style)
-    assert "a x\n" in out and "b AS y\n" in out
+def test_a_table_alias_does_not_touch_a_column_alias():
+    out = laid_out("select a x, b as y from t u;\n", "postgres")
+    assert "a x\n" in out and "b AS y\n" in out and "FROM t u" in out
 
 
 def test_a_bare_alias_in_a_subquery_cte_and_insert_select():
@@ -288,13 +248,12 @@ def test_a_bare_alias_in_a_tsql_block():
 
 @pytest.mark.parametrize("dialect", ["tsql", "snowflake"])
 @pytest.mark.parametrize("written", ["p", "as p"])
-def test_a_pivot_alias_follows_table_alias_style(dialect, written):
+def test_a_pivot_alias_keeps_its_as(dialect, written):
     sql = f"select * from (select a, b, c from t) s pivot (sum(c) for b in (1, 2)) {written};\n"
-    assert laid_out(sql, dialect).endswith(") p;\n")
-    assert laid_out(sql, dialect, Style(table_alias_style="as")).endswith(") AS p;\n")
+    assert laid_out(sql, dialect).endswith(") AS p;\n" if written == "as p" else ") p;\n")
 
 
-def test_an_unpivot_alias_follows_table_alias_style():
-    sql = "select * from t unpivot (v for b in (x, y)) u;\n"
-    assert laid_out(sql, "tsql").endswith(") u;\n")
-    assert laid_out(sql, "tsql", Style(table_alias_style="as")).endswith(") AS u;\n")
+@pytest.mark.parametrize("written", ["u", "as u"])
+def test_an_unpivot_alias_keeps_its_as(written):
+    sql = f"select * from t unpivot (v for b in (x, y)) {written};\n"
+    assert laid_out(sql, "tsql").endswith(") AS u;\n" if written == "as u" else ") u;\n")

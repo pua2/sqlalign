@@ -32,15 +32,15 @@ from sqlalign.style import ALL_ALIGN_TARGETS, HOUSE_ALIGN_TARGETS, Style
 
 SEED = 20260810
 
-# Knobs that only move things around. `neq_style`/`decimal_style` are deliberately
-# excluded: they change the printed TOKENS (`!=` vs `<>`), so they cannot satisfy
-# property 5 and have their own tests. `format_dollar_bodies` is excluded for the
-# same reason -- switching it off leaves a procedure body unformatted.
+# Knobs that only move things around. `format_dollar_bodies` is excluded: switching it
+# off leaves a procedure body unformatted.
 LAYOUT_KNOBS = {
     "align": [True, False],
     "comma_position": ["leading", "trailing"],
     "boolean_operator_position": ["leading", "trailing"],
     "on_placement": ["inline", "own_line"],
+    "then_placement": ["inline", "own_line"],
+    "layout_style": ["hanging", "block"],
     "select_placement": ["inline", "own_line"],
     "select_indent": [4, 2, 6],
     "clause_keyword_align": ["left", "river"],
@@ -72,7 +72,8 @@ COMBO_IDS = [f"align={c['align']}+comma_position={c['comma_position']}#{i}"
              for i, c in enumerate(COMBOS)]
 
 
-def _tokens(text: str, dialect: str = "postgres") -> tuple[str, list[str]]:
+def _tokens(text: str, dialect: str = "postgres",
+            block: bool = False) -> tuple[str, list[str]]:
     """Content with all layout information erased: whitespace collapsed, and
     whitespace around commas removed so a leading comma and a trailing comma
     reduce to the same string. What remains is the token stream, which no layout
@@ -81,16 +82,17 @@ def _tokens(text: str, dialect: str = "postgres") -> tuple[str, list[str]]:
     Each comment is replaced by a marker, so where it sits is still compared,
     and its text is returned as a list. A trailing comma legitimately moves
     before a comment (`id // why\n, note` becomes `id, // why\n note`), so a
-    comma right after a marker is moved before it first."""
-    from sqlalign.layout.comments import scan_comments
-    from sqlalign.splitter import scan_rules
+    comma right after a run of markers is moved before the run first."""
+    from sqlalign.scan import scan_comments, scan_rules
 
     found = scan_comments(text, scan_rules(dialect))
     pieces, last = [], 0
     for c in found:
         pieces += [text[last:c.start], " \x00 "]
         last = c.end
-    code = re.sub(r"\x00\s*,", ", \x00", "".join([*pieces, text[last:]]))
+    code = re.sub(r"((?:\x00\s*)+),", r", \1", "".join([*pieces, text[last:]]))
+    if block:       # the rows a block layout puts inside brackets
+        code = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", code))
     return (re.sub(r"\s*,\s*", ",", re.sub(r"\s+", " ", code)).strip(),
             [c.verbatim for c in found])
 
@@ -118,7 +120,8 @@ def test_every_combination_holds_the_invariants(sid, combo):
 
     # 5. same tokens as the house rendering — layout knobs move, never mutate
     house = format_sql(inp, dialect, Style()).text
-    assert _tokens(out, dialect) == _tokens(house, dialect)
+    block = combo.get("layout_style") == "block"
+    assert _tokens(out, dialect, block) == _tokens(house, dialect, block)
 
 
 def test_the_combination_space_is_not_degenerate():
@@ -156,19 +159,11 @@ def test_combinations_are_stable_across_repeated_runs(sid):
 
 
 def test_ambient_style_does_not_leak_between_calls():
-    """Output-spelling knobs ride a contextvar; a call with a non-default style
-    must not affect the next call's defaults."""
+    """The style rides a contextvar; a call with a non-default style must not affect
+    the next call's defaults."""
     sql = "select a from t where x <> 1;"
-    format_sql(sql, "postgres", Style(neq_style="<>"))
-    assert "!=" in format_sql(sql, "postgres").text
-
-
-def test_defaults_are_still_the_house_style():
-    """A guard on the whole knob surface: adding a knob must not quietly change
-    what sqlalign does when nobody configures it."""
-    for sid in SAMPLES:
-        inp, expected = load_pair(sid)
-        assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected
+    format_sql(sql, "postgres", Style(keyword_case="lower"))
+    assert format_sql(sql, "postgres").text == "SELECT a\nFROM t\nWHERE x <> 1;"
 
 
 def test_the_token_invariant_sees_a_comment_move():

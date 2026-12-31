@@ -167,7 +167,7 @@ dl.meta dd { margin:0; }
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="../index.html">sqlalign</a>
-  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.7 (current)</option></select>
+  <select class="version" aria-label="Documentation version"><option value="v1" selected>1.8 (current)</option></select>
   <div class="search">
     <input id="q" type="search" placeholder="Search docs…" autocomplete="off"
            aria-label="Search documentation">
@@ -186,6 +186,7 @@ dl.meta dd { margin:0; }
 <a href="cli.html">CLI reference</a>
 <a href="dialects.html">Dialects</a>
 <a href="architecture.html">Architecture</a>
+<a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>
 <a href="faq.html">FAQ</a></nav>
   <main id="main"><p>Commit your team's style once instead of passing flags on every run. Put a
 <code>.sqlalign.toml</code> at the root of your repo, or a <code>[tool.sqlalign]</code> table in your
@@ -282,180 +283,110 @@ relevant lines of <code>sqlalign --preset dbt --show-config q.sql</code>:</p>
 <pre><code># /home/you/warehouse/.sqlalign.toml
 align = false
 comma_position = &quot;leading&quot;
-keyword_case = &quot;lower&quot;
 </code></pre>
 </li>
 </ul>
-<p>A flag you do not pass never overrides the config file. sqlalign distinguishes
+<p>leading_comma_space = true
+keyword_case = &quot;lower&quot;</p>
+<pre><code>
+A flag you do not pass never overrides the config file. sqlalign distinguishes
 &quot;not passed&quot; from &quot;passed the value that happens to be the default&quot;, so
-<code>--comma-position leading</code> forces leading commas even when the config says
-trailing, while omitting the flag leaves the config's choice alone.</p>
-<h2 id="key-reference">Key reference<a class="anchor" href="#key-reference" aria-label="Link to this section">#</a></h2>
-<p>These are the complete set of keys a config file accepts. Anything else is an
-error (see <a href="#unknown-keys-are-an-error">Unknown keys</a>).</p>
-<table>
-<thead>
-<tr>
-<th>Key</th>
-<th>Type</th>
-<th>Default</th>
-<th>What it does</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>preset</code></td>
-<td><code>&quot;house&quot;</code> | <code>&quot;compact&quot;</code> | <code>&quot;trailing&quot;</code> | <code>&quot;dbt&quot;</code></td>
-<td>none</td>
-<td>Named starting point. Every other key layers on top of it.</td>
-</tr>
-<tr>
-<td><code>width</code></td>
-<td>integer</td>
-<td><code>100</code></td>
-<td>Target line width for wrapping decisions. A target, not a hard cap (see below).</td>
-</tr>
-<tr>
-<td><code>align</code></td>
-<td>boolean</td>
-<td><code>true</code></td>
-<td>Master alignment switch. <code>false</code> emits one space between tokens and keeps the same line structure.</td>
-</tr>
-<tr>
-<td><code>align_targets</code></td>
-<td>list of strings</td>
-<td>all but <code>table_names</code></td>
-<td>Which alignment columns are padded: the nine names in the <a href="cli.html#alignment-targets">CLI reference's target table</a>. Anything omitted collapses to a single space.</td>
-</tr>
-<tr>
-<td><code>comma_position</code></td>
-<td><code>&quot;leading&quot;</code> | <code>&quot;trailing&quot;</code></td>
-<td><code>&quot;leading&quot;</code></td>
-<td>Where the separator comma sits in a stacked list.</td>
-</tr>
-<tr>
-<td><code>boolean_operator_position</code></td>
-<td><code>&quot;leading&quot;</code> | <code>&quot;trailing&quot;</code></td>
-<td><code>&quot;leading&quot;</code></td>
-<td>Where <code>AND</code>/<code>OR</code> sit when a predicate spans lines.</td>
-</tr>
-<tr>
-<td><code>on_placement</code></td>
-<td><code>&quot;inline&quot;</code> | <code>&quot;own_line&quot;</code></td>
-<td><code>&quot;inline&quot;</code></td>
-<td>Whether a JOIN's <code>ON</code> rides the table line or drops below it.</td>
-</tr>
-<tr>
-<td><code>select_placement</code></td>
-<td><code>&quot;inline&quot;</code> | <code>&quot;own_line&quot;</code></td>
-<td><code>&quot;inline&quot;</code></td>
-<td>Whether the first select item rides the <code>SELECT</code> line or the list starts below it.</td>
-</tr>
-<tr>
-<td><code>select_indent</code></td>
-<td>integer</td>
-<td><code>2</code></td>
-<td>Columns the select list indents when it starts below <code>SELECT</code>. Ignored when inline.</td>
-</tr>
-<tr>
-<td><code>clause_keyword_align</code></td>
-<td><code>&quot;left&quot;</code> | <code>&quot;river&quot;</code></td>
-<td><code>&quot;left&quot;</code></td>
-<td>Root clause keywords flush left, or right-aligned so their last character lands on the gutter.</td>
-</tr>
-<tr>
-<td><code>river_gutter</code></td>
-<td>integer</td>
-<td><code>6</code></td>
-<td>The column a river aligns them to. 6 is the width of <code>SELECT</code>.</td>
-</tr>
-<tr>
-<td><code>table_alias_style</code></td>
-<td><code>&quot;bare&quot;</code> | <code>&quot;as&quot;</code></td>
-<td><code>&quot;bare&quot;</code></td>
-<td><code>FROM orders o</code> or <code>FROM orders AS o</code>. sqlglot destroys the distinction at parse time, so sqlalign must pick one.</td>
-</tr>
-<tr>
-<td><code>keyword_case</code></td>
-<td><code>&quot;upper&quot;</code> | <code>&quot;lower&quot;</code></td>
-<td><code>&quot;upper&quot;</code></td>
-<td>Case for keywords, built-in function names and type names. Your own functions, identifiers and string literals are never touched.</td>
-</tr>
-<tr>
-<td><code>neq_style</code></td>
-<td><code>&quot;!=&quot;</code> | <code>&quot;&lt;&gt;&quot;</code> | <code>&quot;preserve&quot;</code></td>
-<td><code>&quot;!=&quot;</code></td>
-<td>Spelling for the not-equal operator: always one of the two, or as each statement wrote it.</td>
-</tr>
-<tr>
-<td><code>decimal_style</code></td>
-<td><code>&quot;preserve&quot;</code> | <code>&quot;NUMERIC&quot;</code> | <code>&quot;DECIMAL&quot;</code></td>
-<td><code>&quot;preserve&quot;</code></td>
-<td>Spelling for the <code>NUMERIC</code>/<code>DECIMAL</code> type: as written, or always one of the two.</td>
-</tr>
-<tr>
-<td><code>body_blank_lines</code></td>
-<td>integer</td>
-<td><code>1</code></td>
-<td>Blank lines between the elements of a dollar-quoted body (<code>DECLARE</code>, <code>BEGIN</code>, each statement, <code>END</code>). Separate from <code>blank_lines_between_statements</code>, which never reaches inside a body. <code>0</code> packs the body tight.</td>
-</tr>
-<tr>
-<td><code>format_dollar_bodies</code></td>
-<td>boolean</td>
-<td><code>true</code></td>
-<td>Format inside dollar-quoted (<code>$$</code>) procedure and function bodies. <code>false</code> passes the whole <code>CREATE FUNCTION</code> through byte-identical.</td>
-</tr>
-<tr>
-<td><code>protect_templating</code></td>
-<td>boolean</td>
-<td><code>true</code></td>
-<td>Mask Jinja/dbt template expressions (<code>{{ }}</code>, <code>{% %}</code>, <code>{# #}</code>) before formatting so a templated model can be formatted at all.</td>
-</tr>
-<tr>
-<td><code>blank_lines_between_statements</code></td>
-<td>integer, or unset</td>
-<td>unset</td>
-<td>Force N blank lines between every pair of statements. Unset means the house rule: one blank line between two multi-line statements, none otherwise.</td>
-</tr>
-<tr>
-<td><code>dialect</code></td>
-<td><code>&quot;databricks&quot;</code> | <code>&quot;postgres&quot;</code> | <code>&quot;redshift&quot;</code> | <code>&quot;snowflake&quot;</code> | <code>&quot;tsql&quot;</code></td>
-<td><code>postgres</code></td>
-<td>The engine the SQL will run on. Resolved per file from the config nearest it, so one command can span a Postgres tree and a Redshift one. <code>--dialect</code> overrides it.</td>
-</tr>
-<tr>
-<td><code>exclude</code></td>
-<td>list of glob strings (a bare string is also accepted)</td>
-<td>none</td>
-<td>Skip matching files when a directory is expanded. Selects files, not style. See <a href="#excluding-files">Excluding files</a>.</td>
-</tr>
-</tbody>
-</table>
-<p><code>neq_style</code> and <code>table_alias_style</code> exist because the parser collapses each of
-those pairs to a single node, so a spelling has to be chosen when printing;
-<code>neq_style = &quot;preserve&quot;</code> reads it from the statement instead.
-Type names are not among them: sqlglot collapses those too (<code>int</code> and <code>integer</code>,
-<code>decimal</code> and <code>numeric</code>), but the renderer puts back the spelling the statement
-used. <code>decimal_style</code> exists to make <code>decimal</code>/<code>numeric</code> uniform if you want it.</p>
-<h3 id="not-config-keys">Not config keys<a class="anchor" href="#not-config-keys" aria-label="Link to this section">#</a></h3>
-<p><code>--line-ending</code> is the only setting with no config key. <code>--dialect</code> has one
-(see the <code>dialect</code> row above), and the flag overrides it for a one-off run.</p>
-<h3 id="width-is-a-target-not-a-limit"><code>width</code> is a target, not a limit<a class="anchor" href="#width-is-a-target-not-a-limit" aria-label="Link to this section">#</a></h3>
-<p><code>width</code> drives wrapping decisions, but a construct anchored deep in an indent is
-allowed some room past it rather than being shredded. On the multi-join sample,
-<code>--width 60</code> produces output byte-identical to the default <code>--width 100</code>, whose
-longest line is 81 characters. Lower <code>width</code> when you want more aggressive
-wrapping; do not treat it as a hard maximum your lines cannot cross.</p>
-<h3 id="on-placement-quot-own-line-quot-retires-the-on-column"><code>on_placement = &quot;own_line&quot;</code> retires the <code>ON</code> column<a class="anchor" href="#on-placement-quot-own-line-quot-retires-the-on-column" aria-label="Link to this section">#</a></h3>
-<p>With <code>own_line</code>, the <code>ON</code> drops below the table reference (<code>FROM</code> block shown):</p>
-<pre><code class="language-sql">FROM customers               cust
+`--comma-position leading` forces leading commas even when the config says
+trailing, while omitting the flag leaves the config's choice alone.
+
+## Key reference
+
+These are the complete set of keys a config file accepts. Anything else is an
+error (see [Unknown keys](#unknown-keys-are-an-error)).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `preset` | `&quot;house&quot;` \| `&quot;compact&quot;` \| `&quot;trailing&quot;` \| `&quot;dbt&quot;` | none | Named starting point. Every other key layers on top of it. |
+| `width` | integer | `100` | Target line width for wrapping decisions. A target, not a hard cap (see below). |
+| `align` | boolean | `true` | Master alignment switch. `false` emits one space between tokens and keeps the same line structure. |
+| `align_targets` | list of strings | all but `table_names`, `trailing_comments` and `values` | Which alignment columns are padded: the eleven names in the [CLI reference's target table](cli.html#alignment-targets). Anything omitted collapses to a single space. |
+| `align_max_gap` | integer, or unset | unset | The most spaces a column may pad a row. The column is set by the largest set of rows whose positions are within this many columns of each other (ties: fewer pad spaces in all, then leftmost) and is the widest position in it; a row outside the set, wider or narrower, is an outlier, does not set the column, and sits one space after what comes before it. `0` pads nothing. Unset pads every row to the widest. See [align_max_gap](style.html#align-max-gap-do-not-let-one-wide-item-set-the-column). |
+| `align_within_width` | boolean | `true` | `true`: a scope padding would push past `width` is not padded. `false` pads every row to the widest whatever the width (1.7). Needs `align`. |
+| `leading_comma_space` | boolean | `true` | Whether a leading comma is followed by a space (`, b`) or written against its item (`,b`). Does nothing under `comma_position = &quot;trailing&quot;`. |
+| `blank_lines_between_clauses` | integer | `0` | Blank rows above each `FROM`, `WHERE`, `GROUP BY`, `ORDER BY`, ... of a query. Not more than `max_blank_lines`. |
+| `semicolon_placement` | `&quot;inline&quot;` \| `&quot;own_line&quot;` | `&quot;inline&quot;` | `own_line` puts the `;` of a multi-row statement on a row of its own. The generated `.sqlfluff` sets CV06 `multiline_newline`. |
+| `other_off_markers` | boolean | `false` | Also read Redgate SQL Prompt's, sql-formatter's and prettier-plugin-sql-cst's off/on comments as format-off regions. |
+| `body_tabs` | `&quot;spaces&quot;` \| `&quot;keep&quot;` | `&quot;spaces&quot;` | A leading tab on a line of a statement kept as written in a procedure body: spaces, or kept as a tab (1.7). |
+| `comma_position` | `&quot;leading&quot;` \| `&quot;trailing&quot;` | `&quot;leading&quot;` | Where the separator comma sits in a stacked list. |
+| `boolean_operator_position` | `&quot;leading&quot;` \| `&quot;trailing&quot;` | `&quot;leading&quot;` | Where `AND`/`OR` sit when a predicate spans lines. |
+| `layout_style` | `&quot;hanging&quot;` \| `&quot;block&quot;` | `&quot;hanging&quot;` | `block` puts clause keywords on their own row with their contents a step in, and indents subqueries and `CASE` rows. See [layout_style](style.html#layout-style-block-indentation). |
+| `operator_position` | `&quot;leading&quot;` \| `&quot;trailing&quot;` | `&quot;leading&quot;` | Where `\|\|`, `+` and `-` (and `*`, `/`, `%` in a select item) sit when a chain of them spans lines. |
+| `on_placement` | `&quot;inline&quot;` \| `&quot;own_line&quot;` | `&quot;inline&quot;` | Whether a JOIN's `ON` rides the table line or drops below it. |
+| `explain_placement` | `&quot;own_line&quot;` \| `&quot;inline&quot;` | `&quot;own_line&quot;` | Whether the query after `EXPLAIN` starts on the row below the words, or on their row with the rest indented to match. |
+| `body_query_placement` | `&quot;stepped&quot;` \| `&quot;inline&quot;` | `&quot;stepped&quot;` | Whether the query of a `$$` body's `FOR ... IN` or `RETURN QUERY` starts a step under those words, or on their row with the rest indented to match, where the query has more than one row and every row then fits the width. `SELECT ... INTO` starts on its own row either way. |
+| `blank_after_with` | `&quot;keep&quot;` \| `&quot;drop&quot;` \| `&quot;add&quot;` | `&quot;keep&quot;` | The blank line between the last CTE and its query. `keep`: one wherever a `WITH` precedes its query (top level or a subquery, `SELECT`, `UPDATE` or `DELETE`), none in `CREATE ... AS`, `INSERT INTO t WITH ... SELECT` and `WITH ... INSERT`. `drop`: none anywhere. `add`: one in all of them. |
+| `then_placement` | `&quot;inline&quot;` \| `&quot;own_line&quot;` | `&quot;inline&quot;` | Whether a `$$` body's `IF c THEN` and `ELSIF c THEN` keep `THEN` on the condition's row, the statements one step under it, or `THEN` drops to a row of its own with a lone statement after it (1.7's form). A condition too wide for `THEN` after it, or ending in a line comment, puts `THEN` on its own row either way. |
+| `select_placement` | `&quot;inline&quot;` \| `&quot;own_line&quot;` | `&quot;inline&quot;` | Whether the first select item rides the `SELECT` line or the list starts below it. |
+| `select_indent` | integer | `2` | Columns the select list indents when it starts below `SELECT`. Ignored when inline. Its own width: `indent_width` does not move it. |
+| `indent_width` | integer | `2` | How many columns one step of indentation is: a CTE or subquery body, a stacked list (`CREATE TABLE` columns, an `INSERT` column list, a long `IN (...)`), an own-line `ON`, a wrapped continuation, a `THEN` row, a procedure body's levels. A column that hangs from a word (the select list under `SELECT `, a leading comma, `AND` under `WHERE`) is alignment and does not move. 1 or more. |
+| `indent_style` | `&quot;spaces&quot;` \| `&quot;tabs&quot;` | `&quot;spaces&quot;` | How indentation is written. `tabs` writes each whole step that leads a line as one tab, counted as `indent_width` columns for `width` and for alignment; padding after the indent stays spaces. See [Indentation](style.html#indent-width-and-indent-style-step-width-and-tabs). |
+| `clause_keyword_align` | `&quot;left&quot;` \| `&quot;river&quot;` | `&quot;left&quot;` | Root clause keywords flush left, or right-aligned so their last character lands on the gutter. |
+| `river_gutter` | integer | `6` | The column a river aligns them to. 6 is the width of `SELECT`. |
+| `keyword_case` | `&quot;upper&quot;` \| `&quot;lower&quot;` \| `&quot;preserve&quot;` \| `&quot;capitalize&quot;` | `&quot;upper&quot;` | Case for keywords (`preserve`: as written; `capitalize`: `Select`), and for built-in function and type names unless `function_case` or `type_case` sets them. Your own functions, identifiers and string literals are never touched. |
+| `function_case` | `&quot;keyword&quot;` \| `&quot;upper&quot;` \| `&quot;lower&quot;` \| `&quot;preserve&quot;` \| `&quot;capitalize&quot;` | `&quot;keyword&quot;` | Case for the dialect's built-in function names (`SUM`, `COALESCE`, `CURRENT_DATE`). `keyword` follows `keyword_case`; `preserve` keeps the spelling you wrote. An explicit value wins even where sqlfluff reads the word as a keyword (T-SQL `COALESCE`, `CAST`): the generated `.sqlfluff` then lists those words in `ignore_words`. A function you defined, a schema-qualified name and a quoted name are names and never change. |
+| `type_case` | `&quot;keyword&quot;` \| `&quot;upper&quot;` \| `&quot;lower&quot;` \| `&quot;preserve&quot;` \| `&quot;capitalize&quot;` | `&quot;keyword&quot;` | Case for built-in type names (`int`, `varchar(10)`, `timestamp with time zone`). `keyword` follows `keyword_case`; `preserve` keeps the spelling you wrote. An explicit value wins for Redshift `interval '1 day'` too, which sqlfluff reads as a keyword. A type you defined is a name and never changes. |
+| `identifier_case` | `&quot;preserve&quot;` \| `&quot;upper&quot;` \| `&quot;lower&quot;` | `&quot;preserve&quot;` | Case for unquoted names, where the dialect folds them: `lower` for postgres and redshift, `upper` for snowflake. Any other value for the dialect, and any value but `preserve` for tsql and databricks, is an error. Quoted names, strings, comments and `$$` bodies are never touched. See [identifier_case](style.html#identifier-case-fold-the-names-the-dialect-folds). |
+| `literal_case` | `&quot;follow&quot;` \| `&quot;preserve&quot;` \| `&quot;upper&quot;` \| `&quot;lower&quot;` | `&quot;follow&quot;` | Case for the literals `TRUE`, `FALSE` and `NULL` (`follow`: as `keyword_case`; `preserve`: as written). The `NULL` of a column constraint is a keyword, not a literal. See [literal_case](style.html#literal_case-true-false-and-null). |
+| `extra_keywords` | list of words | `[]` | Words of your own to case as keywords, where a statement reads one as a bare value (`using hudi`), never where it is a name. See [your own words](style.html#extra_keywords-and-extra_functions-your-own-words). |
+| `extra_functions` | list of words | `[]` | Functions of your own to case as built-in ones are. See [your own words](style.html#extra_keywords-and-extra_functions-your-own-words). |
+| `line_ending` | `&quot;auto&quot;` \| `&quot;lf&quot;` \| `&quot;crlf&quot;` | `&quot;auto&quot;` | Which line break is written. `auto` keeps the file's own. `--line-ending` on the command line wins over the file. |
+| `body_blank_lines` | integer | `0` | Blank lines between the elements of a dollar-quoted body (`DECLARE`, `BEGIN`, each statement, `END`) and after its `AS $$` row. Separate from `blank_lines_between_statements`, which never reaches inside a body. `0` packs the body tight; `1` is 1.7's gap. |
+| `tsql_body_blank_lines` | integer, or unset | unset | Blank lines between the statements of a T-SQL procedure, function or trigger body (and of a script-level `BEGIN ... END`). Unset is the house rule: one blank line beside a multi-line statement, one where the source had one, none between one-liners. An integer puts exactly that many between every pair. A setting of its own, not `body_blank_lines`, because that one defaults to `0` and would pack every T-SQL body that has its blank lines today. |
+| `body_indent` | integer, or unset | unset | How far a procedure body's statements sit in from its `BEGIN` and `END`. Unset is one `indent_width`, in a `$$` body and a T-SQL body alike. An integer sets it for both. `0` is 1.7's flush `$$` body, where a lone declaration also rides its `DECLARE` row. Also the width of a leading tab on a line of a body that is kept as written (under `indent_style = &quot;tabs&quot;` that width is `indent_width`). |
+| `if_layout` | `&quot;fit&quot;` \| `&quot;expanded&quot;` | `&quot;fit&quot;` | Whether an `IF ... THEN stmt; END IF;` written on one line in a `$$` body stays on one row when it fits (`fit`), or is always laid out on rows (`expanded`). A T-SQL `IF` is always on rows. |
+| `column_list_layout` | `&quot;fit&quot;` \| `&quot;expanded&quot;` | `&quot;fit&quot;` | Whether a short bracketed column list stays on one line. See [the switches](style.html#the-_layout-switches-always-one-part-to-a-row). |
+| `case_layout` | `&quot;fit&quot;` \| `&quot;expanded&quot;` | `&quot;fit&quot;` | Whether a CASE that fits stays on one line. See [the switches](style.html#the-_layout-switches-always-one-part-to-a-row). |
+| `in_list_layout` | `&quot;fit&quot;` \| `&quot;expanded&quot;` | `&quot;fit&quot;` | Whether an IN list that fits stays on one line. See [the switches](style.html#the-_layout-switches-always-one-part-to-a-row). |
+| `between_layout` | `&quot;fit&quot;` \| `&quot;expanded&quot;` | `&quot;fit&quot;` | Whether BETWEEN and its AND share a line. See [the switches](style.html#the-_layout-switches-always-one-part-to-a-row). |
+| `boolean_layout` | `&quot;fit&quot;` \| `&quot;expanded&quot;` | `&quot;fit&quot;` | Whether an AND/OR chain that fits stays on one line. See [the switches](style.html#the-_layout-switches-always-one-part-to-a-row). |
+| `format_dollar_bodies` | boolean | `true` | Format inside dollar-quoted (`$$`) procedure and function bodies. `false` passes the whole `CREATE FUNCTION` through byte-identical. |
+| `format_script_bodies` | boolean | `false` | Also lay out the scripting bodies `format_dollar_bodies` does not reach: Snowflake Scripting (`CREATE PROCEDURE ... AS $$` in `LANGUAGE SQL`, `EXECUTE IMMEDIATE $$`), Databricks SQL scripting (a `BEGIN ... END` compound statement, alone or as a procedure's body) and Postgres `DO $$`, as a `$$` body is laid out. `false` passes them through as before; `format_dollar_bodies = false` still keeps a `DO` and a Snowflake `$$` body as written. See [Scripting bodies](dialects.html#scripting-bodies). |
+| `protect_templating` | boolean | `true` | Mask Jinja/dbt template expressions (`{{ }}`, `{% %}`, `{# #}`) before formatting so a templated model can be formatted at all. |
+| `blank_lines_between_statements` | integer, or unset | unset | Force N blank lines between every pair of statements. Unset means the house rule: exactly one blank line between two multi-line statements, whether or not either was laid out (a file with none and a file with four come out the same, so `--check` flags both), and otherwise the adjacency the input had. A line that holds only blanks counts as a blank line. A comment block between two statements goes with the gap: the blank lines before it follow this count, and with N set the ones between it and its statement are held to N as well (otherwise they are kept, up to `max_blank_lines`). The data after a `COPY ... FROM STDIN;`, up to its `\.` row, is never touched. |
+| `max_blank_lines` | integer, or unset | unset | The most blank lines in a row outside a string, a block comment and a statement left as written: between statements, in a T-SQL body, and at the top of the file (a file that begins with blank lines loses them). Unset leaves a run as long as it was written. The last blank lines of the file are `final_newline`'s. A `$$` body's count is `body_blank_lines`; setting a count above this one is an error. sqlfluff's LT13 and LT15. |
+| `keep_blank_lines_in_statement` | boolean | `false` | Keep a blank line written between two tokens of one statement (between select items, joins, predicates), at the row break where the layout put its token, up to `max_blank_lines`. A gap the layout writes on one row has no row break to hold the line and loses it. `false` drops them, as every release has. sqlfluff's LT15 (`maximum_empty_lines_inside_statements`). |
+| `keep_line_breaks` | boolean | `false` | Keep a line break you wrote between two items of a list or clause, even where they fit one line. See [keep_line_breaks](style.html#keep_line_breaks-your-breaks-stay). |
+| `strip_trailing_whitespace` | boolean | `true` | Remove whitespace after a `;`, on a line that holds nothing else, and after a comment. Never inside a string, a quoted name, a `$$` body or the lines of a block comment, and never inside a statement left as written (declined, `-- sqlalign: skip`, an off region): the blanks before it and after its `;` still go. `false` leaves all of it as written. sqlfluff's LT01. |
+| `final_newline` | `&quot;keep&quot;` \| `&quot;ensure&quot;` | `&quot;keep&quot;` | `keep` leaves the end of the file as written. `ensure` ends it with exactly one line break: a missing one is added and a run of blank lines at the end is cut. An empty file stays empty. sqlfluff's LT12. |
+| `dialect` | `&quot;databricks&quot;` \| `&quot;postgres&quot;` \| `&quot;redshift&quot;` \| `&quot;snowflake&quot;` \| `&quot;tsql&quot;` | `postgres` | The engine the SQL will run on. Resolved per file from the config nearest it, so one command can span a Postgres tree and a Redshift one. `--dialect` overrides it. |
+| `exclude` | list of glob strings (a bare string is also accepted) | none | Skip matching files when a directory is expanded. Selects files, not style. See [Excluding files](#excluding-files). |
+
+`neq_style`, `table_alias_style` and `decimal_style` were removed in 1.8: sqlalign never changes which words are written. A config key or flag that names one fails with a message naming the sqlfluff rule that owns the choice (CV01 for `&lt;&gt;` against `!=`, AL01 for `AS` on a table alias; sqlfluff has no rule for `NUMERIC` against `DECIMAL`), or warns under `--no-strict-config`.
+
+### Not config keys
+
+Every setting has a config key. `--dialect` has one too (see the `dialect` row above),
+and each flag overrides its key for a one-off run.
+
+### `width` limits padding and wraps long expressions
+
+`width` drives two things. A long expression (an operator chain, a call, a
+`CASE`, a window, a list, a subquery) wraps once its row passes the width, and an
+alignment scope is not padded at all if padding would put any of its rows past
+it. A row is held to the width, the statement's `;` included. The one allowance
+is a construct anchored deep in an indent: it gets `anchor + 60` columns, plus 5
+characters of grace, rather than being shredded into one token per row. Lowering
+`width` therefore wraps and unpads more of the file; the output changes with it.
+Text with no place to break (one long string literal or name) stays on its row.
+
+### `on_placement = &quot;own_line&quot;` retires the `ON` column
+
+With `own_line`, the `ON` drops below the table reference (`FROM` block shown):
+
+```sql
+FROM customers               cust
 INNER JOIN orders            ord
-   ON ord.customer_id     = cust.customer_id
+ ON ord.customer_id     = cust.customer_id
 LEFT JOIN order_line_items   line_items
-   ON line_items.order_id = ord.order_id
+ ON line_items.order_id = ord.order_id
 LEFT JOIN shipping_addresses addr
-   ON addr.order_id       = ord.order_id
-  AND addr.address_type   = 'shipping'
+ ON addr.order_id       = ord.order_id
+AND addr.address_type   = 'shipping'
 </code></pre>
 <p>There is no longer an <code>ON</code> sitting after each alias, so the <code>join_conditions</code>
 target has nothing to act on. Set <code>on_placement = &quot;own_line&quot;</code> and
@@ -589,7 +520,7 @@ nothing else.</p>
 <p>A key sqlalign does not recognise stops the run. The file is left untouched and
 the exit code is <code>2</code>:</p>
 <pre><code>$ sqlalign q.sql
-sqlalign: /home/you/warehouse/.sqlalign.toml: unknown setting(s) ['comma_postion']; valid: ['align', 'align_targets', 'blank_lines_between_statements', 'body_blank_lines', 'boolean_operator_position', 'clause_keyword_align', 'comma_position', 'decimal_style', 'dialect', 'exclude', 'format_dollar_bodies', 'keyword_case', 'neq_style', 'on_placement', 'preset', 'protect_templating', 'river_gutter', 'select_indent', 'select_placement', 'table_alias_style', 'width']
+sqlalign: /home/you/warehouse/.sqlalign.toml: unknown setting(s) ['comma_postion']; valid: ['align', 'align_max_gap', 'align_targets', 'align_within_width', 'between_layout', 'blank_after_with', 'blank_lines_between_clauses', 'blank_lines_between_statements', 'body_blank_lines', 'body_indent', 'body_query_placement', 'body_tabs', 'boolean_layout', 'boolean_operator_position', 'case_layout', 'clause_keyword_align', 'column_list_layout', 'comma_position', 'dialect', 'exclude', 'explain_placement', 'extra_functions', 'extra_keywords', 'final_newline', 'format_dollar_bodies', 'format_script_bodies', 'function_case', 'identifier_case', 'if_layout', 'in_list_layout', 'indent_style', 'indent_width', 'keep_blank_lines_in_statement', 'keep_line_breaks', 'keyword_case', 'layout_style', 'leading_comma_space', 'line_ending', 'literal_case', 'max_blank_lines', 'on_placement', 'operator_position', 'other_off_markers', 'preset', 'protect_templating', 'river_gutter', 'select_indent', 'select_placement', 'semicolon_placement', 'strip_trailing_whitespace', 'then_placement', 'tsql_body_blank_lines', 'type_case', 'width']
 </code></pre>
 <p>This is deliberate, and it is the opposite of what most tools do. A typo in a
 committed config that is silently ignored means a whole team believes it has a
@@ -615,8 +546,20 @@ exits <code>2</code> without touching a file:</p>
 <td><code>width must be an integer, got 'wide'</code></td>
 </tr>
 <tr>
+<td><code>width = -5</code> (or <code>--width -5</code>)</td>
+<td><code>width must be 0 (off) or more, got -5</code></td>
+</tr>
+<tr>
+<td><code>align = &quot;no&quot;</code></td>
+<td><code>align must be true or false, got 'no'</code></td>
+</tr>
+<tr>
+<td><code>select_indent = &quot;2&quot;</code></td>
+<td><code>select_indent must be an integer, got '2'</code></td>
+</tr>
+<tr>
 <td><code>align_targets = [&quot;aliases&quot;, &quot;typo&quot;]</code></td>
-<td><code>unknown align_targets ['typo']; valid: ['aliases', 'case_results', 'column_aliases', 'column_constraints', 'column_types', 'join_conditions', 'operators', 'table_aliases', 'table_names']</code></td>
+<td><code>unknown align_targets ['typo']; valid: ['aliases', 'case_results', 'column_aliases', 'column_constraints', 'column_types', 'join_conditions', 'operators', 'table_aliases', 'table_names', 'trailing_comments', 'values']</code></td>
 </tr>
 <tr>
 <td><code>preset = &quot;nice&quot;</code></td>
@@ -650,23 +593,58 @@ exits without formatting anything:</p>
 <pre><code>$ sqlalign --show-config models/orders.sql
 # /home/you/warehouse/.sqlalign.toml
 width = 100
+layout_style = &quot;hanging&quot;
 align = true
 align_targets = [&quot;aliases&quot;, &quot;join_conditions&quot;, &quot;operators&quot;]
+# align_max_gap is unset: every row is padded to the widest one.
+align_within_width = true
+if_layout = &quot;fit&quot;
+column_list_layout = &quot;fit&quot;
+case_layout = &quot;fit&quot;
+in_list_layout = &quot;fit&quot;
+between_layout = &quot;fit&quot;
+boolean_layout = &quot;fit&quot;
+explain_placement = &quot;own_line&quot;
+body_query_placement = &quot;stepped&quot;
+blank_after_with = &quot;keep&quot;
 comma_position = &quot;trailing&quot;
+leading_comma_space = true
 boolean_operator_position = &quot;trailing&quot;
+operator_position = &quot;leading&quot;
 on_placement = &quot;inline&quot;
+then_placement = &quot;inline&quot;
 select_placement = &quot;inline&quot;
 select_indent = 2
+indent_width = 2
+indent_style = &quot;spaces&quot;
 clause_keyword_align = &quot;left&quot;
 river_gutter = 6
+body_blank_lines = 0
+body_tabs = &quot;spaces&quot;
+blank_lines_between_clauses = 0
+semicolon_placement = &quot;inline&quot;
+other_off_markers = false
+strip_trailing_whitespace = true
+final_newline = &quot;keep&quot;
+keep_blank_lines_in_statement = false
+keep_line_breaks = false
 format_dollar_bodies = true
-neq_style = &quot;!=&quot;
-decimal_style = &quot;preserve&quot;
-table_alias_style = &quot;bare&quot;
+format_script_bodies = false
 keyword_case = &quot;upper&quot;
+function_case = &quot;keyword&quot;
+type_case = &quot;keyword&quot;
+identifier_case = &quot;preserve&quot;
+literal_case = &quot;follow&quot;
+extra_keywords = []
+extra_functions = []
+line_ending = &quot;auto&quot;
 protect_templating = true
 # blank_lines_between_statements is unset: one blank line between two
 # multi-line statements, none otherwise. Set an integer to force a count.
+# max_blank_lines is unset: a run of blank lines keeps the length it was written with.
+# tsql_body_blank_lines is unset: one blank line beside a multi-line statement in a
+# T-SQL body, none between one-liners. Set an integer to force a count.
+# body_indent is unset: 2 (indent_width) in a body.
 </code></pre>
 <p>The body is valid TOML you can paste straight into a <code>.sqlalign.toml</code>. That
 round trip is a tested guarantee, which is why an unset
@@ -734,12 +712,17 @@ path is <code>v.sql</code>, <code>vendor/*</code> does not match, and it gets fo
 root you wrote the patterns against.</li>
 <li><strong>A file named explicitly on the command line is never excluded.</strong> Asking for
 it by name is a clearer signal of intent than a pattern in a config, so
-<code>sqlalign vendor/v.sql</code> formats it regardless.</li>
+<code>sqlalign vendor/v.sql</code> formats it regardless. A caller that passes every
+changed file by name, as pre-commit does, adds <code>--force-exclude</code> to have the
+patterns apply to those too, matched against each file's path relative to the
+directory of the config that holds them.</li>
 <li><strong><code>--exclude GLOB</code> adds to the config's patterns</strong> rather than replacing them,
 and is repeatable.</li>
 <li><strong><code>--isolated</code> drops the config's patterns too</strong>, since it consults no config
 at all. Expect it to pick up files your normal runs skip.</li>
 </ul>
+<p><code>.git</code> and <code>node_modules</code> are skipped whatever <code>exclude</code> says, and <code>--no-strict-config</code>
+applies to the config read here, as it does everywhere else.</p>
 <p>A bare string is accepted where you would write a one-element list, so
 <code>exclude = &quot;*.gen.sql&quot;</code> works.</p>
 <h2 id="a-realistic-committed-config">A realistic committed config<a class="anchor" href="#a-realistic-committed-config" aria-label="Link to this section">#</a></h2>
@@ -764,23 +747,58 @@ exclude       = [&quot;vendor/*&quot;, &quot;*.gen.sql&quot;]
 <pre><code>$ sqlalign --show-config models/orders.sql
 # /home/you/warehouse/.sqlalign.toml
 width = 100
+layout_style = &quot;hanging&quot;
 align = true
 align_targets = [&quot;aliases&quot;, &quot;join_conditions&quot;, &quot;operators&quot;]
+# align_max_gap is unset: every row is padded to the widest one.
+align_within_width = true
+if_layout = &quot;fit&quot;
+column_list_layout = &quot;fit&quot;
+case_layout = &quot;fit&quot;
+in_list_layout = &quot;fit&quot;
+between_layout = &quot;fit&quot;
+boolean_layout = &quot;fit&quot;
+explain_placement = &quot;own_line&quot;
+body_query_placement = &quot;stepped&quot;
+blank_after_with = &quot;keep&quot;
 comma_position = &quot;trailing&quot;
+leading_comma_space = true
 boolean_operator_position = &quot;trailing&quot;
+operator_position = &quot;leading&quot;
 on_placement = &quot;inline&quot;
+then_placement = &quot;inline&quot;
 select_placement = &quot;inline&quot;
 select_indent = 2
+indent_width = 2
+indent_style = &quot;spaces&quot;
 clause_keyword_align = &quot;left&quot;
 river_gutter = 6
+body_blank_lines = 0
+body_tabs = &quot;spaces&quot;
+blank_lines_between_clauses = 0
+semicolon_placement = &quot;inline&quot;
+other_off_markers = false
+strip_trailing_whitespace = true
+final_newline = &quot;keep&quot;
+keep_blank_lines_in_statement = false
+keep_line_breaks = false
 format_dollar_bodies = true
-neq_style = &quot;!=&quot;
-decimal_style = &quot;preserve&quot;
-table_alias_style = &quot;bare&quot;
+format_script_bodies = false
 keyword_case = &quot;upper&quot;
+function_case = &quot;keyword&quot;
+type_case = &quot;keyword&quot;
+identifier_case = &quot;preserve&quot;
+literal_case = &quot;follow&quot;
+extra_keywords = []
+extra_functions = []
+line_ending = &quot;auto&quot;
 protect_templating = true
 # blank_lines_between_statements is unset: one blank line between two
 # multi-line statements, none otherwise. Set an integer to force a count.
+# max_blank_lines is unset: a run of blank lines keeps the length it was written with.
+# tsql_body_blank_lines is unset: one blank line beside a multi-line statement in a
+# T-SQL body, none between one-liners. Set an integer to force a count.
+# body_indent is unset: 2 (indent_width) in a body.
 </code></pre>
 <p>And what it produces:</p>
 <pre><code class="language-sql">-- #13: multi-character aliases (mixed lengths)
@@ -842,6 +860,21 @@ stderr, and exit <code>2</code>.</p>
 <td>Write it unquoted: <code>width = 100</code></td>
 </tr>
 <tr>
+<td><code>&lt;key&gt; must be true or false, got ...</code></td>
+<td><code>align</code>, <code>format_dollar_bodies</code> or <code>protect_templating</code> given a string or a number. A string is not read as a truth value: <code>align = &quot;no&quot;</code> would otherwise have turned alignment on</td>
+<td>Write <code>true</code> or <code>false</code>, unquoted</td>
+</tr>
+<tr>
+<td><code>&lt;key&gt; must be an integer, got ...</code></td>
+<td><code>select_indent</code>, <code>indent_width</code>, <code>river_gutter</code>, <code>body_blank_lines</code>, <code>body_indent</code>, <code>align_max_gap</code>, <code>max_blank_lines</code>, <code>tsql_body_blank_lines</code> or <code>blank_lines_between_statements</code> given a string or a boolean</td>
+<td>Write the number unquoted</td>
+</tr>
+<tr>
+<td><code>not valid UTF-8 (a UTF-16 file? save it as UTF-8)</code></td>
+<td>The config was saved as UTF-16 (Notepad's &quot;Unicode&quot;) or another encoding</td>
+<td>Save it as UTF-8. A UTF-8 byte-order mark is accepted</td>
+</tr>
+<tr>
 <td><code>align_targets must be a list, got ...</code></td>
 <td><code>align_targets</code> given a non-list</td>
 <td>Write it as a TOML array</td>
@@ -883,7 +916,7 @@ the directories you named, before any file is formatted, so a bad <code>exclude<
 aborts the whole run with an argparse-style <code>sqlalign: error: ...</code> and a usage
 banner rather than a per-file message.</p>
 </main>
-  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#where-sqlalign-looks">Where sqlalign looks</a><a class="lvl2" href="#precedence">Precedence</a><a class="lvl2" href="#key-reference">Key reference</a><a class="lvl3" href="#not-config-keys">Not config keys</a><a class="lvl3" href="#width-is-a-target-not-a-limit">width is a target, not a limit</a><a class="lvl3" href="#on-placement-quot-own-line-quot-retires-the-on-column">on_placement = &amp;quot;own_line&amp;quot; retires the ON column</a><a class="lvl2" href="#presets">Presets</a><a class="lvl3" href="#house">house</a><a class="lvl3" href="#compact">compact</a><a class="lvl3" href="#trailing">trailing</a><a class="lvl3" href="#dbt-and-its-one-deviation">dbt, and its one deviation</a><a class="lvl2" href="#unknown-keys-are-an-error">Unknown keys are an error</a><a class="lvl3" href="#no-strict-config">--no-strict-config</a><a class="lvl2" href="#inspecting-what-will-be-applied">Inspecting what will be applied</a><a class="lvl2" href="#overriding-discovery">Overriding discovery</a><a class="lvl2" href="#excluding-files">Excluding files</a><a class="lvl2" href="#a-realistic-committed-config">A realistic committed config</a><a class="lvl2" href="#staging-adoption-across-a-legacy-repo">Staging adoption across a legacy repo</a><a class="lvl2" href="#error-reference">Error reference</a></aside>
+  <aside class="toc" aria-label="On this page"><p class="side-h">On this page</p><a class="lvl2" href="#where-sqlalign-looks">Where sqlalign looks</a><a class="lvl2" href="#precedence">Precedence</a><a class="lvl2" href="#presets">Presets</a><a class="lvl3" href="#house">house</a><a class="lvl3" href="#compact">compact</a><a class="lvl3" href="#trailing">trailing</a><a class="lvl3" href="#dbt-and-its-one-deviation">dbt, and its one deviation</a><a class="lvl2" href="#unknown-keys-are-an-error">Unknown keys are an error</a><a class="lvl3" href="#no-strict-config">--no-strict-config</a><a class="lvl2" href="#inspecting-what-will-be-applied">Inspecting what will be applied</a><a class="lvl2" href="#overriding-discovery">Overriding discovery</a><a class="lvl2" href="#excluding-files">Excluding files</a><a class="lvl2" href="#a-realistic-committed-config">A realistic committed config</a><a class="lvl2" href="#staging-adoption-across-a-legacy-repo">Staging adoption across a legacy repo</a><a class="lvl2" href="#error-reference">Error reference</a></aside>
 </div>
 <script>// Docs chrome: theme toggle, version selector, on-this-page highlighting, and
 // search over the generated index. No dependencies -- the site is static files

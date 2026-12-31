@@ -17,9 +17,9 @@ changes the shape of the FROM block rather than refining it, and every golden
 would move. See `HOUSE_ALIGN_TARGETS`.
 """
 import pytest
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import DIALECTS, SAMPLES, fmt, load_pair
 
-from sqlalign.formatter import ast_equal, format_sql
+from sqlalign.formatter import ast_equal
 from sqlalign.style import HOUSE, HOUSE_ALIGN_TARGETS, Style
 
 ON = Style(align_targets=HOUSE_ALIGN_TARGETS | {"table_names"})
@@ -28,12 +28,6 @@ ONLY = Style(align_targets=frozenset({"table_names"}))
 BLOCK = ("select 1 from customers cust "
          "left join orders ord on ord.cid = cust.id "
          "inner join payments pay on pay.oid = ord.id;")
-
-
-def fmt(sql, style, dialect="postgres"):
-    result = format_sql(sql, dialect, style)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 def table_rows(text):

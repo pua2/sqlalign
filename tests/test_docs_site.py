@@ -103,16 +103,16 @@ def test_every_setting_example_is_generated_from_a_real_run():
     cannot disagree.
     """
     sys.path.insert(0, str(ROOT / "tools"))
-    from docs_settings import SETTINGS, style_for
+    from docs_settings import SETTINGS, style_for, visible_breaks
 
     from sqlalign.formatter import format_sql
 
     page = (SITE / "settings.html").read_text()
     for setting in SETTINGS:
         for value in setting.values:
-            result = format_sql(setting.sample, "postgres", style_for(setting, value))
-            expected = html.escape(result.text if not result.warnings
-                                   else result.text.strip())
+            result = format_sql(setting.sample, setting.dialect, style_for(setting, value))
+            expected = html.escape(visible_breaks(result.text if not result.warnings
+                                                  else result.text.strip()))
             assert expected in page, (
                 f"{setting.name} with {value!r}: the page does not show what the "
                 f"formatter produces")
@@ -129,7 +129,7 @@ def test_each_setting_shows_values_that_actually_differ():
     for setting in SETTINGS:
         seen = set()
         for value in setting.values:
-            result = format_sql(setting.sample, "postgres", style_for(setting, value))
+            result = format_sql(setting.sample, setting.dialect, style_for(setting, value))
             seen.add("DECLINED" if result.warnings else result.text)
         assert len(seen) == len(setting.values), (
             f"{setting.name}: its sample does not distinguish all of "

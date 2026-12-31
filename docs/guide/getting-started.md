@@ -130,6 +130,9 @@ sqlalign --diff revenue.sql
 +ORDER BY lifetime_value DESC;
 ```
 
+The diff is a patch git takes: `sqlalign --diff models/ | git apply -p0` applies it from
+the directory you ran it in.
+
 ## Formatting a directory
 
 Pass a directory and sqlalign walks it recursively for `*.sql`, in sorted order
@@ -214,6 +217,69 @@ SELECT c
 FROM u;
 ```
 
+## Skipping a region or a file
+
+`-- sqlalign: off` and `-- sqlalign: on` fence a region that comes back byte-identical,
+line endings included. `-- fmt: off` and `-- fmt: on` (sqlfmt's markers) work the same
+way. The statements before and after format as usual:
+
+```sql
+select a,b from t;
+-- sqlalign: off
+select   x,y
+   from   z;
+-- sqlalign: on
+select c, d from u;
+```
+
+```sql
+SELECT a
+     , b
+FROM t;
+-- sqlalign: off
+select   x,y
+   from   z;
+-- sqlalign: on
+SELECT c
+     , d
+FROM u;
+```
+
+A marker is a comment alone on its line (`--`, or `//` in Snowflake), case and spacing
+as you like, with nothing after it. A marker in a string or a block comment is not
+one. A region that is never closed runs to the end of the file; an `on` with no `off`,
+or a second `off`, does nothing.
+
+Each tool's markers are a family of their own: `sqlalign`, `fmt`, and each of the three
+read under [`other_off_markers`](style.md#other-off-markers-other-formatters-format-off-comments).
+Only an `on` of the same family closes a region, so a `-- fmt: on` inside
+`-- sqlalign: off` changes nothing. Regions of different families may overlap, and
+whatever any one of them holds is kept. A file that opens with one tool's marker and
+closes with another's (`-- sqlalign: off` ... `-- fmt: on`) is therefore kept as written
+to the end of the file: change the closing marker to the tool that opened the region
+(`-- sqlalign: on` here).
+
+**The unit is the statement.** A region that starts or ends inside a statement, or
+sits inside a `$$` function body or a T-SQL procedure, keeps that whole statement as
+written, because half a statement does not parse. Only a region that lies between
+statements leaves the statements around it untouched. A marker inside a `$$` body
+counts only in a body sqlalign formats as SQL (`LANGUAGE plpgsql` or `sql`, or a
+`DO` block); in a string, or in a Python or JavaScript body, it is text.
+In Snowflake, a marker in a `CREATE PROCEDURE` or `EXECUTE IMMEDIATE $$` body counts when
+`format_script_bodies` lays that body out; with it off the body is as written anyway.
+
+A statement kept whole counts under `skipped`, like `-- sqlalign: skip`, so
+`--max-declines 0` fails on a file with one (exit 3); so does `skip-file`. A region
+between statements counts nothing.
+
+`-- sqlalign: skip-file` in the comment block at the top of a file, before its first
+statement, leaves the whole file as written, with no parse and no warning, and
+`--check` passes it. It is counted as one skipped statement.
+
+Text in a region keeps its own line endings under every `--line-ending` value: `lf`
+and `crlf` convert only the text sqlalign formats. `--lint` reports no finding on a
+region's lines, or anywhere in a `skip-file` file.
+
 ## When sqlalign declines
 
 sqlalign would rather leave your SQL alone than render it wrong. A statement it
@@ -268,14 +334,22 @@ $ sqlalign --report --check models/
        3  parse        parse error
 ```
 
+A cause of kind `invalid` is input that is not valid SQL in the dialect (an outer
+join with no `ON` outside Snowflake and Databricks, a T-SQL `END without a BEGIN`):
+it is counted as a decline, and `--report` does not ask you to request support for
+it. Where sqlalign cannot tell that the input is invalid, the cause stays
+`unsupported`.
+
 Only statements the layout ran on count as formatted. `handled` is every statement
 except a decline (`--max-declines` measures the same thing), so a file of `GRANT`
 lines that need nothing reads 100% handled and 0% formatted. The other buckets appear
 when there is something in them:
 
 - **cased only**: the statement's keywords were recased and nothing else
-  changed, because sqlalign renders it from its own source (`SET ... TO`, or a
-  statement the layout would have respelt).
+  changed, because there was nothing to lay out (`SET ... TO`, `BEGIN`).
+  A statement the layout gave up on because it would have respelt something
+  (`a ^ 2`, `TOP 10`) is not in this bucket: it is cased from its own source
+  and counted as a decline, reason `layout abandoned: ^ would be respelt`.
 - **unchanged**: it came out exactly as it went in, usually because it was
   already formatted.
 - **verbatim**: left as written on purpose: a session or maintenance command
@@ -289,7 +363,7 @@ ratchet it down; it stops new unformattable SQL arriving unnoticed.
 
 The causes are ranked, so the list doubles as a priority order for what to
 implement next, measured on your SQL rather than guessed at. A
-`-- sqlalign: skip` counts too, under its own `skipped` kind, so a deliberate
+`-- sqlalign: skip`, an `off` region and `skip-file` count too, under their own `skipped` kind, so a deliberate
 opt-out is distinguishable from a gap in the tool.
 
 ## Linting inside `$$` bodies
@@ -349,46 +423,16 @@ Two things follow from how this works:
 
 ## Running sqlfluff alongside it
 
-sqlalign and sqlfluff overlap, and left alone they fight: `sqlfluff fix` will
-undo the alignment on every run:
+sqlalign formats (layout, spacing, letter case) and sqlfluff owns word conventions.
+Left alone the two fight: stock `sqlfluff fix` undoes the alignment on every run.
+`sqlalign --print-sqlfluff-config > .sqlfluff` prints the config that stops it, and
+`--merge .sqlfluff` adds those lines to a file you already have without overwriting it.
+The order that works is `sqlfluff fix`, then `sqlalign`, then `sqlfluff lint`, because
+a fix that changes a word moves the alignment columns.
 
-```sql
--- sqlalign's output                  -- after stock `sqlfluff fix`
-SELECT cust.customer_id               SELECT
-     , cust.email                         cust.customer_id,
-FROM customers    cust                    cust.email
-INNER JOIN orders ord ON …            FROM customers AS cust
-WHERE ord.total    > 0                INNER JOIN orders AS ord ON …
-  AND cust.segment = 'ent';           WHERE
-                                          ord.total > 0
-                                          AND cust.segment = 'ent';
-```
-
-The fix is the one Prettier and `eslint-config-prettier` settled on: the
-formatter owns layout, and the linter is told to stop having opinions about it.
-
-```console
-sqlalign --print-sqlfluff-config > .sqlfluff
-```
-
-With that in place `sqlfluff fix` leaves sqlalign's output byte-identical.
-
-The generated config does two things. It excludes sqlfluff's whole `layout`
-rule **group**, by group rather than by name, so a sqlfluff upgrade that adds a
-layout rule cannot start failing your formatted SQL. And it translates the
-settings where both tools have an opinion (`keyword_case`, `table_alias_style`,
-`neq_style`) into the matching sqlfluff rule config, so the two agree instead of
-contradicting each other.
-
-Every **semantic** rule stays on. Those lint your SQL rather than sqlalign's
-whitespace, and sqlalign preserves the choices they are about, and it would be the
-wrong trade to silence them for a formatting truce.
-
-It reads your effective settings, so run it where your config lives:
-
-```console
-sqlalign --print-sqlfluff-config models/orders.sql > .sqlfluff
-```
+The [sqlalign with sqlfluff and dbt](sqlfluff.md) page has the config lines and why each
+is there, the pre-commit hooks in order, CI, and the dbt templater. The rest of this
+section is `--lint`.
 
 ### One command instead of two
 
@@ -406,14 +450,17 @@ sqlfluff stays an **optional** dependency: sqlalign's own guarantee does not
 rest on a linter, so neither does its install.
 
 It lints what *would* be written, so `--lint --check` reports on the formatted
-result rather than on whatever is currently on disk. Exit codes are `0` clean,
-`1` findings (or `--check` changes), `2` an error.
+result rather than on whatever is currently on disk. With `--stdout` (or `-`) the
+findings go to stderr, so stdout stays the SQL. One sqlfluff run covers all the
+files. Exit codes are `0` clean, `1` findings (or `--check` changes), `2` an error,
+`4` sqlfluff itself failed.
 
 A committed `.sqlfluff` wins: your file is a decision someone made, and
 overriding it silently would be the wrong kind of helpful. The generated
 coexistence config is only the fallback when there is nothing to respect. If
-you write one by hand rather than generating it, expect `AL01` noise: sqlfluff
-defaults to requiring `AS` on table aliases, and sqlalign's default omits it.
+you write one by hand rather than generating it, expect `AL01` noise if your
+aliases are written without `AS`: sqlfluff defaults to requiring it, and sqlalign
+leaves each alias as written. Set `aliasing.table` to what your team writes.
 
 ### A shared sqlfluff config
 
@@ -435,8 +482,7 @@ config nobody reads would leave you believing your rules had run.
 **`--lint` reports; it never fixes.** `sqlfluff fix` rewrites SQL (qualifying
 joins, changing cast styles), which is the thing sqlalign does not do, and a
 flag that reads like a reporter is a poor place to hide a rewriter. Run it
-yourself as a second step if you want it; the generated `.sqlfluff` excludes the
-whole `layout` group, so `sqlfluff fix` will not undo the alignment.
+yourself as the step before sqlalign, never after it.
 
 ## The settings panel
 
@@ -445,7 +491,7 @@ whole `layout` group, so `sqlfluff fix` will not undo the alignment.
 > behaviour may change without a major version. The CLI and the config file are
 > the supported surface.
 
-Eighteen knobs is more than anyone wants to read about. `sqlalign --gui` opens a
+Fifty-one knobs is more than anyone wants to read about. `sqlalign --gui` opens a
 panel next to a live preview: every control re-runs the real engine on the text
 in the pane, so what you see is what the CLI would write:
 
@@ -549,25 +595,40 @@ the no-maintenance route:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.7.0
+    rev: v1.8.0
     hooks:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
+      # - id: sqlalign-lint   # or: report, and run sqlfluff over the formatted result
+        # args: [--dialect, tsql]
 ```
+
+No hook passes a dialect, because sqlalign never guesses one: name it in the
+`.sqlalign.toml` of the repository, or in `args` as above. Every hook sets
+`require_serial: true` (sqlalign has its own `--jobs` and a shared cache) and passes
+`--force-exclude`, so the config's `exclude` applies to the files pre-commit hands over
+by name.
 
 `sqlalign` rewrites and fails so you restage, which is the pre-commit convention for a
 formatter. `sqlalign-check` only reports, which is what a repository you do not
-own wants.
+own wants. `sqlalign-lint` is `--check --lint`. pre-commit runs hooks in the order they
+are listed: with sqlfluff's own hooks the order is `sqlfluff-fix`, `sqlalign`,
+`sqlfluff-lint` (see [sqlalign with sqlfluff and dbt](sqlfluff.md)).
 
 For CI there is a published action, which defaults to `--check` because an
 action that silently reformats a checkout is not what a gate is for:
 
 ```yaml
-- uses: pua2/sqlalign@v1.7.0
+- uses: pua2/sqlalign@v1.8.0
   # with:
   #   args: --diff          # show the change, not just the file names
   #   paths: models/
 ```
+
+The action installs the release its tag names, so `@v1.8.0` installs sqlalign 1.8.0;
+set `version:` to pin the formatter apart from the action, and a branch or a moving tag
+installs the latest. `--lint` in `args` installs `sqlalign[lint]`. `paths` is split on
+spaces on one line; put one path per line when a path has a space in it.
 
 Without the framework, a hand-rolled hook that formats staged SQL and re-stages
 what changed:
@@ -625,7 +686,7 @@ sqlalign --init --preset compact    # start from a published style guide
 
 Every setting is written **commented out**, showing the value currently in
 effect, so the file changes nothing until you uncomment something. That is
-deliberate: a starter that arrived pinning all eighteen settings would freeze
+deliberate: a starter that arrived pinning all twenty-seven settings would freeze
 you on whatever the defaults were the day you ran it and call that a decision.
 
 `--preset` is the exception and is written live, because choosing one is the
@@ -681,11 +742,12 @@ one: running `sqlfluff lint` in a neighbouring step is the intended setup.
 |---|---|
 | `0` | Success, including `--check`/`--diff` finding nothing to change, and including statements that passed through untouched with a warning. A file that only has parse errors exits `0` unless `--max-declines` says otherwise. |
 | `1` | `--check` or `--diff` found a file that would change, or `--lint` reported findings. |
-| `2` | A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, or sqlalign hit an internal error on a statement (`internal formatter error` on stderr: a bug, please report it). |
+| `2` | A file could not be processed (unreadable, not UTF-8, unwritable), the config or an argument is invalid, the installed sqlglot is a compiled build (`sqlglot[c]`) that sqlalign cannot load from its source, or sqlalign hit an internal error on a statement (`internal formatter error` on stderr: a bug, please report it). |
 | `3` | More statements were declined than `--max-declines` allows. New in 1.7: this was `1`. |
+| `4` | `--lint`: sqlfluff itself failed (a crash, an unknown dialect, a config it refused) and linted nothing. Findings are `1`; this is not a finding. New in 1.8. |
 | `141` | The reader closed the pipe (`sqlalign - \| head`). The shell's spelling of death-by-SIGPIPE; not an error. |
 
-When several apply the run returns `2`, then `3`, then `1`: a malfunction outranks a gate, and a decline gate outranks a file that would change.
+When several apply the run returns `2`, then `4`, then `3`, then `1`: a malfunction outranks a gate, and a gate outranks a file that would change.
 
 Exit `2` is per-file where it can be: an unreadable or misconfigured file is
 reported on stderr and skipped, and **the rest of the run still processes**. The
@@ -704,7 +766,7 @@ sqlalign nope.sql
 - **Committing a team style:** [`configuration.md`](configuration.md): config
   file discovery, presets, and precedence.
 - **What the output looks like, construct by construct:** [`style.md`](style.md).
-- **The style itself, in the repo:** `samples/queries.sql` is 33 hand-formatted
+- **The style itself, in the repo:** `samples/queries.sql` is 44 hand-formatted
   goldens that the test suite asserts byte-for-byte. It is the executable spec.
 - **Positioning, presets and the honest comparison against other formatters:**
   the [README](../../README.md).

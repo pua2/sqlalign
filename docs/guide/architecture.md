@@ -34,14 +34,16 @@ source text
        ├─ drop disabled align targets align.py
        ├─ resolve columns and render  align.py        (fixpoint, then pad)
        ├─ apply keyword case          keywordcase.py  (AST-driven, only when `lower`)
-       └─ re-parse and AST-compare    formatter.ast_equal
+       └─ re-parse and AST-compare    equality.ast_equal
                                         │
                                         ├─ equal    → keep the formatted text
                                         └─ differs  → keep the ORIGINAL bytes + warn
   │
   ├─ rejoin statements                formatter._join_statements
+  ├─ settle the whitespace            whitespace.tidy (trailing blanks, blank runs, the end)
   ├─ restore the template expressions  templating.py
-  └─ restore line endings, write       cli.py
+  ├─ restore line endings             lineendings.py
+  └─ write                            cli.py
 ```
 
 The safety check compares the **masked** input against the **masked** output, not
@@ -53,22 +55,87 @@ The modules:
 
 | Module | Responsibility |
 |---|---|
-| `cli.py` | argparse, file/directory expansion and excludes, line endings, writing, exit codes |
+| `command.py` | where the command starts, before anything imports sqlglot: on compiled sqlglot (`sqlglot[c]`) it has `sqlglot.*` imported from the `.py` files, in the command's process and in `--jobs` workers, never for the library |
+| `cli.py` | argparse, file/directory expansion and excludes, the worker pool (`--jobs`: each file is read, resolved and formatted by `_work`, which prints nothing, and the main process prints, writes and counts in input order), line endings, writing, exit codes |
+| `__main__.py` | `python -m sqlalign` |
+| `filecache.py` | the on-disk cache of a file's `FormatResult`, keyed on versions, installed code, dialect, every setting, line ranges, line ending and the text; plain JSON, never an entry for an internal error |
+| `deep.py` | a statement nested past Python's recursion limit is tried again in a thread with a large stack and a raised limit, which is put back afterwards |
 | `configfile.py` | `.sqlalign.toml` / `[tool.sqlalign]` discovery, precedence, strict unknown-key checking |
 | `style.py` | the `Style` dataclass (every knob), presets, `ALIGN_TARGETS`, `SUPPORTED_DIALECTS` |
 | `config.py` | `Width`: the `width` / `grace` / `floor` triple and the effective break limit |
+| `lineendings.py` | reads CRLF text as LF and puts each line break's ending back: literals and comments keep theirs, unchanged lines keep theirs, the rest take the file's |
+| `scan.py` | where the strings, quoted names, comments and dollar quotes of a text are, under each dialect's rules: the one reader of them; imports nothing from sqlalign |
 | `splitter.py` | cuts a file into statements; string-, comment-, dollar-quote- and `GO`-aware |
-| `formatter.py` | orchestration, the AST safety check, the decline handling, inter-statement blank lines |
-| `templating.py` | masks `{{ }}` / `{% %}` / `{# #}` with same-width placeholders |
+| `formatter.py` | orchestration, the decline handling, inter-statement blank lines |
+| `equality.py` | whether two texts say the same: the AST safety check, the comments and where each sits, the string literals and comments of a whole file, and the author's spelling |
+| `templating.py` | masks `{{ }}` / `{% %}` / `{# #}` with same-width placeholders; a block tag inside a statement is masked as a comment, and the token guard holds each tag to its place among the tokens; `alternatives` / `merge` lay out `{% if %}` branches that are whole clauses one at a time |
 | `plpgsql.py` | dollar-quoted body scanning, body statement splitting, the plpgsql body read statement by statement (`BEGIN`/`END`, `IF`/`ELSIF`/`ELSE`) |
+| `plpgsqltext.py` | reading a plpgsql clause's text: the control words glued to its front, its comments, quoted spans and whitespace, and the routine's language; imports nothing from `plpgsql.py` |
+| `bodycase.py` | which words of a `$$` body (and the frame of a T-SQL routine) are keywords, by each statement kind's grammar and never by spelling; the layout cases those words and the token guard allows a change at exactly those offsets |
+| `tsqlbody.py` | the T-SQL routine and script reader: `CREATE PROCEDURE`, `FUNCTION` and `TRIGGER` are not parsed whole; the header is read as a tree, the body as `IF`/`WHILE`/`BEGIN`/`TRY` blocks of statements that each go through the ordinary engine, and a script-level block is read the same way |
+| `sqlglotgaps.py` | names the valid T-SQL that sqlglot cannot parse (`+=`, `WITH XMLNAMESPACES`, `OPENXML ... WITH`, `!<`, `SPARSE`, ...), looked for only after sqlglot has failed, so the decline reads `valid T-SQL: sqlglot cannot parse <name>` instead of `parse error`; each name has a row in `dialects.md` |
 | `bodyindent.py` | moving a body statement under its structure without touching a line inside a literal; shared by the plpgsql and T-SQL bodies |
-| `layout/` | one module per node family (select, fromjoin, conditions, case, window, cte, subquery, setop, dml, ddl, expr, grouporder) plus the comment engine |
-| `ir.py` | `Seg`, `Line`, and the set of right-aligned kinds |
+| `layout/` | one module per node family (select, fromjoin, conditions, case, window, cte, subquery, setop, dml, ddl, expr, grouporder, wrap) plus the comment engine |
+| `ir.py` | `Seg`, `Line`, and the set of right-aligned kinds; `Col`, a column that remembers how many whole indent steps lead it (what `indent_style = "tabs"` writes as tabs) |
+| `indent.py` | `step`, `item_col`, `indent_text`: one step of `indent_width`, as the layout asks for it. A column that hangs from a word is added to an anchor with `+`; a nested indent goes through here |
 | `commas.py` | comma position, applied to the IR |
 | `align.py` | align-target filtering, the fixpoint column resolver, and `render` |
-| `casing.py` | `render_expr` and the ambient render style (`neq_style`, `decimal_style`) |
-| `written.py` | spellings sqlglot erases at parse time (typed literals, function names, `UNION DISTINCT`, `NULLS LAST`, bare `IDENTITY`, `s.p()`, bare aliases), stamped on the node and printed back |
+| `casing.py` | `render_expr` and the ambient render style (the `<>` / `!=` spelling the statement used) |
+| `written.py` | spellings sqlglot erases at parse time (typed literals, function names, `UNION DISTINCT`, `NULLS LAST`, bare `IDENTITY`, `s.p()`, bare aliases, calls sqlglot would print under another name, values written as one word, strings as aliases, `ADD` with or without `COLUMN`), stamped on the node and printed back |
+| `joinednumbers.py` | numbers sqlglot's tokenizer takes apart (Postgres `1_000` and `0o17`, and `0x`), read as one token by the layout's parse and the comparison parses |
+| `whitespace.py` | the file-level whitespace pass: trailing blanks, runs of blank lines, the final newline. It changes whitespace outside strings, quoted names, block comments and `$$` bodies, never inside a statement left as written (`_join_statements` records where those sit), and never in an `off` region or outside `--lines` |
+| `blanklines.py` | `keep_blank_lines_in_statement`: a blank line between two tokens of the source is written again at the row break where the layout put the same token pair, found by lining the two token streams up |
 | `keywordcase.py` | the `lower` keyword pass, driven by the parse tree rather than a word list |
+| `tokenguard.py` | the token guard: after layout the output's tokens must be the input's, one for one, but for the listed respellings; also the words a style may recase inside text kept as written |
+| `spelling.py` | the spellings sqlalign may change, derived from sqlglot rather than listed |
+| `sqlcache.py` | every call of sqlglot's parser, and tokens computed once per distinct text |
+| `sourcecase.py` | cases a statement's keywords in its own text, without rebuilding it from the tree |
+| `casetransfer.py` | `keyword_case = "preserve"` and `"capitalize"`: formats twice, in upper and lower case, and sets each word that differs |
+| `keywords.py` | the words of each dialect's grammar, generated by `tools/gen_keywords.py` |
+| `keywordvalues.py` | words that stand where a value goes but are the dialect's own keywords (`ENCODE az64`) |
+| `dateparts.py` | the unit of a date function (`month` in `DATEPART(month, d)`) is cased with the keywords, by where it stands |
+| `literalcase.py` | `literal_case`: the case of `TRUE`, `FALSE` and `NULL` |
+| `identifiercase.py` | `identifier_case`: folds the names a dialect folds |
+| `extrawords.py` | `extra_keywords` and `extra_functions`: a project's own words to case, by position |
+| `builtins.py` | which function names are built-in, per dialect |
+| `tsqlcalls.py` | which T-SQL calls are the author's own, where sqlglot has a rule for the name |
+| `quotedtypes.py` | a quoted type is a name, in the layout's parse and the comparison parses |
+| `grantwords.py` | which words of a `GRANT` or `REVOKE` read as raw text are the statement's own |
+| `grammarwords.py` | which words spelled like a name of the statement are keywords: where a plain name in the word's place does not parse, the word is the grammar's |
+| `carried.py` | clauses sqlglot cannot parse, carried as written around a laid-out core |
+| `scripting.py` | `DO` blocks, Snowflake Scripting and Databricks SQL scripting bodies, handed to the plpgsql reader |
+| `verbatim.py` | statements left as written, recognised by their opening words |
+| `verbatimcase.py` | `keyword_case` for the statements kept as written |
+| `offregions.py` | `-- sqlalign: off` regions and the `skip-file` marker |
+| `aliasguard.py` | declines a bare alias that is really the next statement's first word (T-SQL) |
+| `block.py` | `layout_style = "block"`: re-indents the laid-out rows by nesting |
+| `breaks.py` | the row breaks `keep_line_breaks` and the `*_layout = "expanded"` settings ask for |
+| `clausegaps.py` | `blank_lines_between_clauses` |
+| `notloop.py` | stops sqlglot 30.14 to 30.20 looping on a `NOT` that starts no column constraint |
+| `propertyloop.py` | stops sqlglot 30.14 and 30.15 looping on a function property that cannot finish |
+| `versioningloop.py` | stops sqlglot looping on an option inside `SYSTEM_VERSIONING (...)` or `DATA_DELETION (...)` |
+| `compiledsqlglot.py` | refuses compiled sqlglot (`sqlglot[c]`), and says so |
+| `__init__.py` | the two supported library functions, `format` and `format_result` |
+| `gui.py` | `sqlalign --gui`: a settings panel beside a live preview |
+| `lint.py` | `--lint`: runs sqlfluff over the formatted result |
+| `bodylint.py` | exposes the SQL inside a `$$` body to a linter |
+| `sqlfluffconfig.py` | writes the sqlfluff config that lets it run beside sqlalign |
+
+## Indentation: steps and hangs
+
+Two kinds of column look alike in the IR and must not be confused. A **step** is how
+far a nested construct sits in from the one that holds it (`indent.step`, one
+`indent_width`). A **hang** is a column that follows a word (`anchor + len("SELECT ")`,
+a leading comma two columns before its item). Only steps move with `indent_width`.
+
+`Line.indent` stays an `int`, but a column built by `step` is a `Col`: an `int` that
+also remembers how many whole steps lead it. A hang added with `+` keeps the count; a
+further step after a hang is not a step of the line's indentation, so it does not add
+to it. `render(tabs=True)` writes the leading steps of each row as tabs and the rest
+as spaces; any arithmetic that returns a plain `int` writes spaces, which is the
+safe direction. A row whose first segment is padded out to an alignment column is
+written with spaces whole. Tabs are only ever a row's first characters, and a tab is
+`indent_width` columns, so `width` and every column resolve as they do with spaces.
 
 ## Layout and alignment are two passes
 
@@ -128,21 +195,28 @@ resolved over the *rendered lines*, and the last line of a wrapped item is just
 another line.
 
 The ordering is one-way on purpose: breaking runs before
-alignment, and alignment is never sacrificed to fit the width limit. Padding that
-pushes a line past the limit is accepted rather than fed back into the breaker.
-Feeding it back is what makes an aligning formatter oscillate: pad, overflow,
-break, un-pad, fit, pad again.
+alignment, and padding is never fed back into the breaker. Instead, the renderer
+checks each scope once the columns are known: a scope with a padded row past the
+width releases its padding (all of it, so the rule has no partial states) and
+the columns are resolved again. A released scope only shrinks, so this ends, and
+it cannot oscillate the way pad, overflow, break, un-pad, fit, pad would.
+`layout/wrap.py` wraps what the layout left on one row past the width: operator
+chains, calls (one argument per line), `OVER (...)` clauses, nested `CASE`, and
+long name lists. It works on the row's tokens and changes only the whitespace
+between them.
 
-The width limit itself is a soft target, computed per construct:
+The width limit is the width, computed per construct:
 
 ```python
 def limit(self, anchor: int) -> int:
-    return max(self.width, anchor + self.floor) + self.grace
+    deep = anchor + self.floor > self.width
+    return self.reach(anchor) + (self.grace if deep else 0)
 ```
 
-with `width=100`, `grace=5`, `floor=60` by default. A construct anchored deep in a
-subquery still gets 60 columns of working room, and nothing breaks over five
-columns of overshoot.
+with `width=100`, `grace=5`, `floor=60` by default. A row anchored at an ordinary
+column is held to 100, the statement's `;` included. Only a construct anchored
+deep in a subquery gets 60 columns of working room (`anchor + 60`) and the five
+columns of grace on top of it, so it is not shredded.
 
 ### The second pass is genuinely separable
 
@@ -250,6 +324,23 @@ Two constructs get a structural comparison instead of a whole-text one:
   separately, and the separators themselves compared so a dropped or added `GO`
   is still caught.
 
+### The token guard allows letter case and whitespace, nothing else
+
+Beside the tree comparison, `tokenguard.py` compares the statement's tokens in
+order. Since 1.8 (#333) the only differences it allows are letter case and
+whitespace: `keyword_case`, `function_case` and `type_case` (a keyword, built-in function or built-in type changing case, each to the case its own setting names),
+`identifier_case` (a word the parse places as an unquoted identifier, folded to its dialect's
+case and nowhere else: never a quoted name, a `$$` body, a variable or a path key; the other
+checks compare the output with the input's names folded the same way),
+the case of a literal's prefix (`e'x'`, `x'ff'`; a national string's `N` is kept as written), and the spaces inside a
+multi-word keyword (`ORDER   BY`). A word or mark added, dropped, replaced or moved
+declines the statement, which comes back byte for byte. The allowances that were
+removed: `neq_style` (`<>` for `!=`), `decimal_style`, `table_alias_style` (an `AS`
+added or dropped), the added statement terminator `;`, the sorted compare of a
+`CREATE FUNCTION` header's properties, and the token census's `AS` and `;` ignores.
+A header comment is compared with its marker, so `--first` becoming `/* first */`
+declines too.
+
 ### What the guarantee does not cover
 
 Three limits. All three are real, and none of them can be closed by a better AST
@@ -303,8 +394,9 @@ enforceable rather than aspirational.
 **3. Some distinctions are destroyed before the comparison exists.** When
 sqlglot's parser collapses two spellings into one node, both sides of the
 comparison collapse identically and the difference is invisible. Where the two
-spellings are true synonyms this is harmless, and sqlalign picks one where it
-must: `!=` / `<>` and `AS` before a table alias, both configurable. Type names
+spellings are true synonyms this is harmless, but sqlalign changes no words, so it
+stamps what was written and prints it back: `!=` / `<>` and `AS` before a table
+alias, neither configurable (1.8, #333). Type names
 are the large class, and some are not synonyms at all: T-SQL `REAL` (FLOAT(24))
 and `FLOAT` (FLOAT(53)) are one node, as are `NTEXT` (Unicode) and `TEXT`. So the
 renderer prints each type as the source spelled it (`spelling.type_spellings`,
@@ -334,19 +426,22 @@ warning, so an expected decline is distinguishable from a bug in stderr:
 | Condition | Warning |
 |---|---|
 | sqlglot cannot parse the statement | `line N: parse error near 'token', passed through: …`, N being the line it failed on; under the default dialect, T-SQL's `[x]`, `TOP` or a `GO` line add a pointer to `--dialect tsql` |
+| sqlglot's parser crashes on the statement (any error that is not its own) | `line N: unsupported construct (sqlglot's parser failed on this statement: <error>), passed through: …`, or `sqlglot cannot read this call's arguments` for an `IndexError`, `ValueError` or `TypeError`. Every parser call goes through `sqlcache.parse` or `parse_one`, which raise such a crash as a `ParserCrash`, a kind of parse failure; an error raised by sqlalign's own code, a house parser rule included, is an internal error, and so is a crash of a house dialect on a text the stock dialect reads |
 | a layout handler raised `Unsupported` | `line N: unsupported construct (…), passed through: …`. A `CREATE` sqlglot kept as raw text is named `unparsed procedure`, `unparsed function` or `unparsed statement`, never `CREATE` |
 | the render would respell the statement, and casing it from source is not possible either | `formatting would respell this statement, passed through unformatted: …`. The first half is usually recoverable (see below); this is what is left |
 | the output would not AST-compare equal | `formatting would change semantics (a sqlalign bug, please report), passed through unformatted: …`. **A bug report**, not a decline: the renderer emitted something that means a different thing |
 | …and sqlglot cannot round-trip the input either | `sqlglot cannot round-trip this statement, passed through unformatted: …`. The fault is upstream, so no formatter built on sqlglot could satisfy the check |
 | any other exception | `internal formatter error, passed through (please report): …` |
 
-**A respelling is usually recovered rather than declined.** sqlglot's parser
+**A respelling that casing alone can repair is not declined, but it is not handled either.** sqlglot's parser
 collapses some pairs of spellings onto one node (`ALTER COLUMN x TYPE t` and
 `SET DATA TYPE t` are the same tree), so rendering from the node prints whichever
 the generator prefers. When the token census catches that, the statement is cased
 from its own source instead (`sourcecase.py`): the source text with keyword spans
 recased and every other byte untouched. Nothing is rebuilt, so nothing can be
-respelt, and the same three checks are re-run against the result.
+respelt, and the same three checks are re-run against the result. Since 1.8 that
+outcome is `abandoned`, a decline of kind `layout` named by the word that would have
+been respelt (`layout abandoned: ^ would be respelt`): it is not counted as handled.
 
 Keywords are told from identifiers by the parse tree, not by the keyword table.
 What the author wrote as a name or value is a node; the grammar around it lives
@@ -360,8 +455,11 @@ invocation commands among them (`SET ROLE`, `RESET`, `VACUUM`, `CALL`,
 warning, no decline, and `--report` counts them as **verbatim**. So are the
 statements recognised by their opening words (`sqlalign/verbatim.py`), because
 sqlglot cannot parse some of them on every version: `LOCK`, a Postgres `DO`
-block, `ALTER TABLE ... REPLICA IDENTITY`, Redshift's `CREATE EXTERNAL
-FUNCTION`, and T-SQL's `EXEC`, `WAITFOR` and `IF ... DROP` guard. Any other
+block, `ALTER TABLE ... REPLICA IDENTITY`, an `ALTER TABLE` list of two or more actions
+of which one has no `COLUMN` or `CONSTRAINT` word, a `SET` of a setting and its value
+(`SET x TO DEFAULT`, `SET TIME ZONE LOCAL`, T-SQL's `SET DATEFIRST 7`; cased from the
+text because sqlglot drops every value after the first), Redshift's `CREATE EXTERNAL
+FUNCTION`, and T-SQL's `EXEC`, `WAITFOR`, `PRINT`, `RAISERROR`, `THROW`, `SAVE TRAN`, `DENY` and `IF ... DROP` guard. Any other
 Command (`CREATE EXTENSION`) is a gap, and declines with a warning like any
 unsupported construct.
 
@@ -386,6 +484,15 @@ counts the statement. The library does not touch the logger:
 `sqlalign.format` runs inside someone else's program, where silencing a
 dependency is not a formatter's business.
 
+A block tag inside a statement (`{% if %}`, `{% for %}`, `{% set %}`, `{# #}`) is masked as a
+comment (a `--` one when it stands alone on its row, else `/* */`), so the comment engine
+places it. The comment placeholders are invisible to the AST and token guards, so
+`tokenguard.positions_change` holds them to their place: both texts are cut at the tags and the
+tokens between the same two tags must be the same, in the same order, with no comma crossing a tag.
+A `{% for %}` that does not format as part
+of the statement is masked whole as one name; branches that are whole clauses are laid out
+one variant at a time and put back between their tags.
+
 Declining is per statement, not per file, templates included: an expression no
 same-width placeholder can stand for stays in the text, and only the statement
 holding it passes through, with `templating not maskable, passed through: …`.
@@ -394,9 +501,9 @@ Every warning starts with the line it concerns (`line N: …`):
 
 ```console
 $ sqlalign --stdout mixed.sql
-sqlalign: mixed.sql: line 1: unsupported construct (CTE column list), passed through: -- a decline next to a formatted stateme
+sqlalign: mixed.sql: line 1: unsupported construct (table property: PARTITIONED BY), passed through: -- a decline next to a formatted stateme
 -- a decline next to a formatted statement
-with c(a, b) as (select 1, 2) select a from c;
+create table t (a int) partition by range (a);
 SELECT x
      , y
 FROM z
@@ -442,7 +549,12 @@ warning instead of being silently rewritten.
 Two escape hatches exist for SQL that parses fine but that you want left alone:
 `-- sqlalign: skip` on the line above a statement passes exactly that statement
 through, with no parse, no layout and deliberately no warning; `--no-format-bodies`
-does the same for every dollar-quoted procedure body.
+does the same for every dollar-quoted procedure body. For more than one statement,
+`-- sqlalign: off` / `-- sqlalign: on` (or `-- fmt: off` / `-- fmt: on`) fence a region
+and `-- sqlalign: skip-file` at the top of a file leaves it all as written
+(`sqlalign.offregions`). A region is cut from the splitter's statements: one that
+touches a statement's code keeps that statement whole, one that lies in its leading
+comments splits it there.
 
 ```console
 $ sqlalign --stdout skip.sql
@@ -461,7 +573,7 @@ enforces. Treat them as the executable specification: grow them, never weaken
 them.
 
 **29 byte-exact golden pairs** live in `tests/fixtures/input/NN.sql` and
-`tests/fixtures/expected/NN.sql`, generated from the 33 hand-formatted samples in
+`tests/fixtures/expected/NN.sql`, generated from the 44 hand-formatted samples in
 `samples/queries.sql` (24 postgres, one redshift, four T-SQL). Every pair is
 asserted three ways:
 

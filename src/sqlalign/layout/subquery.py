@@ -40,10 +40,14 @@ house convention -- see fromjoin.py's and select.py's module docstrings.
 from sqlglot import exp
 
 from sqlalign.casing import active_style, render_expr
+from sqlalign.commas import COMMA_KIND
+from sqlalign.indent import step
 from sqlalign.ir import Line, Seg
 from sqlalign.layout import (
     COMMA_ROW,
+    InvalidInput,
     Unsupported,
+    arg_phrase,
     clause_head,
     guard_args,
     row_keyword,
@@ -72,10 +76,10 @@ def guard_subquery(subquery: exp.Subquery, *, allow_alias: bool = False) -> None
         if value in (None, [], False):
             continue
         if name not in allowed:
-            raise Unsupported(f"subquery arg: {name}")
+            raise Unsupported(arg_phrase("subquery", name))
 
 
-def derived_parts(source, dialect):
+def derived_parts(source):
     """`(body, alias_holder, pivots)` of a derived table: a subquery, or an inline
     `(VALUES ...)` list, which is laid out the same way (rows stacked where a
     query's clauses would be, the closing paren on its own line before the alias).
@@ -97,8 +101,9 @@ def _close_tail(holder, pivots, dialect):
     tail = [Seg(")")]
     alias = table_alias(holder, dialect)
     if alias is None:
-        if not isinstance(holder, exp.Values):
-            raise Unsupported("derived table: missing alias")
+        if not isinstance(holder, (exp.Values, exp.Lateral)):    # a LATERAL needs no alias
+            kind = InvalidInput if dialect == "tsql" else Unsupported     # T-SQL requires one
+            raise kind("derived table: missing alias")
     else:
         tail.append(Seg(alias))
     return tail + [Seg(render_expr(pivot, dialect)) for pivot in pivots]
@@ -124,6 +129,9 @@ def _open_inline(select, dialect, width, inner_anchor):
     - `trailing_lines`: every remaining body `Line`, verbatim (already
       indented at `inner_anchor` by `layout_statement`).
 
+    A query with comments above its first row starts on the row below the paren, at the
+    same column, so that they have rows between the two.
+
     Callers close the `)` per their own shape: `subquery_body` glues it
     inline (scalar/IN/EXISTS); `derived_table_lines` puts it on a new line.
     """
@@ -131,6 +139,8 @@ def _open_inline(select, dialect, width, inner_anchor):
 
     body = layout_statement(select, dialect, width, anchor=inner_anchor)
     first, trailing = body[0], body[1:]
+    if first.above:
+        return [Seg("(")], body
     open_segs = [_prefixed(first.segs[0], "("), *first.segs[1:]]
     return open_segs, trailing
 
@@ -172,11 +182,11 @@ def derived_table_lines(join: exp.Join, anchor: int, dialect: str, width) -> lis
     lateral = subquery if isinstance(subquery, exp.Lateral) else None
     if lateral is not None:
         subquery = lateral.this
-    body, holder, pivots = derived_parts(subquery, dialect)
+    body, holder, pivots = derived_parts(subquery)
     if lateral is not None:
         holder = lateral
 
-    keyword = row_keyword(join)
+    keyword = row_keyword(join, dialect)
     if keyword is COMMA_ROW:
         # The legacy comma form, which is how `LATERAL` is most often written.
         # The comma hangs two columns before the FROM row's table column, the
@@ -190,7 +200,13 @@ def derived_table_lines(join: exp.Join, anchor: int, dialect: str, width) -> lis
     open_col = anchor + len(keyword) + 1              # column of the derived table's "("
     inner_anchor = open_col + 1                        # the subquery's own SELECT column
     open_segs, body_lines = _open_inline(body, dialect, width, inner_anchor)
-    first_line = Line(anchor, [_prefixed(open_segs[0], f"{keyword} "), *open_segs[1:]])
+    if keyword.startswith(","):
+        # The comma is its own segment, so `comma_position` can move it.
+        label = keyword[1:].strip()
+        first = _prefixed(open_segs[0], f"{label} ") if label else open_segs[0]
+        first_line = Line(anchor, [Seg(",", kind=COMMA_KIND), first, *open_segs[1:]])
+    else:
+        first_line = Line(anchor, [_prefixed(open_segs[0], f"{keyword} "), *open_segs[1:]])
 
     scope = f"dtjoin@{id(join)}"
     # The alias is untagged: excluded from the fj@ scope.
@@ -222,9 +238,9 @@ def derived_table_lines(join: exp.Join, anchor: int, dialect: str, width) -> lis
                     head = Seg(" " * max_kw)
                 else:
                     head = Seg(kw.rjust(max_kw))
-                segs, extra = on_condition(cond, scope, open_col + 2 + max_kw + 1,
-                                           open_col + 2, dialect, width)
-                close_lines.append(Line(open_col + 2, [head, *segs]))
+                under = step(open_col)
+                segs, extra = on_condition(cond, scope, under + max_kw + 1, under, dialect, width)
+                close_lines.append(Line(under, [head, *segs]))
                 close_lines.extend(extra)
         else:
             tail_col = open_col + len(" ".join(seg.text for seg in tail)) + len(" ON ")
@@ -260,7 +276,8 @@ def _prefixed(seg: Seg, prefix: str) -> Seg:
     return Seg(prefix + seg.text.lstrip(" "), scope=seg.scope, kind=seg.kind)
 
 
-def derived_from_lines(frm: exp.From, anchor: int, dialect: str, width) -> list[Line]:
+def derived_from_lines(frm: exp.From, anchor: int, dialect: str, width,
+                       keyword: str = "FROM") -> list[Line]:
     """`FROM (SELECT ...) d` -- a derived table in the FROM position (or an
     inline `FROM (VALUES ...) v(a, b)`, laid out the same way).
 
@@ -275,11 +292,13 @@ def derived_from_lines(frm: exp.From, anchor: int, dialect: str, width) -> list[
 
     The alias is untagged, exactly as it is for a derived-table JOIN:
     a derived table does not join the enclosing FROM block's alias column.
+
+    `keyword` is the clause's own word: a MERGE's `USING` takes the same shape.
     """
     subquery = frm.this
-    body, holder, pivots = derived_parts(subquery, dialect)
+    body, holder, pivots = derived_parts(subquery)
 
-    kw_anchor, kw_text = clause_head("FROM", anchor)
+    kw_anchor, kw_text = clause_head(keyword, anchor)
     open_col = kw_anchor + len(kw_text) + 1
     open_segs, body_lines = _open_inline(body, dialect, width, open_col + 1)
     first = Line(kw_anchor, [_prefixed(open_segs[0], f"{kw_text} "), *open_segs[1:]])

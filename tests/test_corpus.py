@@ -29,14 +29,20 @@ import pytest
 from sqlalign.formatter import format_sql
 
 CORPUS = pathlib.Path(__file__).resolve().parent / "corpus"
-FILES = sorted(CORPUS.rglob("*.sql"))
+# The three folders that mix dialects, run here in all five. The release corpora
+# beside them (T-SQL, Redshift and PostgreSQL scripts, one dialect each) are too
+# large for every pytest run and are held to the same rules, plus a comparison
+# with the last release, by `tools/differential.py` before a release.
+FOLDERS = ("dbt-expectations", "jaffle-shop", "sqlglot")
+FILES = sorted(f for folder in FOLDERS for f in (CORPUS / folder).rglob("*.sql"))
 DIALECTS = ("databricks", "postgres", "redshift", "snowflake", "tsql")
 
 # A decline whose cause is one of these means the layout produced output that
 # does not mean what the input meant. That is a bug in sqlalign, not a construct
 # nobody implemented, and `tests/test_no_silent_declines.py` says the same thing
 # about hand-written SQL.
-RENDERER_BUGS = ("output would differ semantically", "output would change a comment")
+RENDERER_BUGS = ("output would differ semantically", "output would change a comment",
+                 "output would change a comment after a clause keyword")
 
 
 def _cases():
@@ -92,7 +98,7 @@ def test_every_comment_survives(case):
     """
     from sqlglot.errors import TokenError
 
-    from sqlalign.formatter import comment_text
+    from sqlalign.equality import comment_text
 
     path, dialect = case
     source = path.read_text(errors="replace")

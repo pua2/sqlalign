@@ -28,15 +28,16 @@ def _format(sql, dialect, style=HOUSE):
 def test_literal_keeps_its_quotes(dialect, literal, style):
     r = _format(f"select {literal} as g, a from t;\n", dialect, style)
     assert r.outcomes == ("formatted",)
+    if literal[0] in "rR":                    # the raw prefix follows keyword_case
+        literal = (literal[0].upper() if style is HOUSE else literal[0].lower()) + literal[1:]
     assert f" {literal} " in r.text
 
 
-def test_a_value_written_two_ways_is_not_respelt():
-    """Either spelling would respell the other, so the generator's stands and
-    the checks decline the statement."""
+def test_a_value_written_two_ways_keeps_both():
+    """Each literal is printed in its own quotes, not one looked up by the value."""
     r = _format("select \"a\", 'a' from t;\n", "databricks")
-    assert r.text == "select \"a\", 'a' from t;\n"
-    assert not r.outcomes
+    assert r.outcomes == ("formatted",)
+    assert '"a"' in r.text and "'a'" in r.text
 
 
 def test_lower_keyword_case_leaves_a_snowflake_dollar_string_alone():
@@ -52,7 +53,7 @@ def test_lower_keyword_case_still_cases_a_postgres_body():
 def test_postgres_strings_are_untouched_by_the_mixin():
     r = _format("select e'a\\nb', 'x' from t;\n", "postgres")
     assert r.outcomes == ("formatted",)
-    assert "e'a\\nb'" in r.text
+    assert "E'a\\nb'" in r.text         # the prefix follows keyword_case
 
 
 def test_quoted_spellings_offers_only_unambiguous_values():

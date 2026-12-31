@@ -2,8 +2,11 @@
 
 The semantic check compares trees, so anything sqlglot reads the same way on both
 sides slips through it. These tests feed the guard the output a faulty renderer
-would produce and check it names the first token that changed, and that each
-difference a setting or a documented behaviour asks for is allowed.
+would produce and check it names the first token that changed. The one difference it
+allows is letter case (`keyword_case`); every word and punctuation mark is compared as
+written, so no rewrite sqlalign once made on a setting's request (`!=` for `<>`, `AS` before a table
+alias, `NUMERIC` for `DECIMAL`, a `;` the author did not write, a reordered `$$`
+header) passes it.
 """
 import dataclasses
 
@@ -34,30 +37,11 @@ def with_style(**kwargs):
      "postgres", with_style(keyword_case="lower")),
     ("select upper(a), cast(b as varchar(3)) from t",
      "SELECT UPPER(a), CAST(b AS VARCHAR(3)) FROM t", "tsql", HOUSE),
-    # keyword_case, for a literal's prefix letter
-    ("select n'x' from t", "SELECT N'x' FROM t", "tsql", HOUSE),
-    # neq_style, both ways
-    ("select a from t where b <> 1", "select a from t where b != 1", "postgres", HOUSE),
-    ("select a from t where b != 1", "select a from t where b <> 1", "postgres",
-     with_style(neq_style="<>")),
-    # decimal_style
-    ("create table t (a numeric(3, 1))", "create table t (a DECIMAL(3, 1))", "postgres",
-     with_style(decimal_style="DECIMAL")),
-    # table_alias_style, both ways
-    ("select a from t as x", "select a from t x", "postgres", HOUSE),
-    ("select a from t x join u as y on 1 = 1", "select a from t as x join u as y on 1 = 1",
-     "postgres", with_style(table_alias_style="as")),
-    # the statement terminator
-    ("select a from t", "select a from t;", "postgres", HOUSE),
-    # moved_negation: the NOT moves onto its operator
-    ("select a from t where not b is null", "select a from t where b is not null", "tsql", HOUSE),
-    ("select a from t where not b in (1)", "select a from t where b not in (1)", "postgres", HOUSE),
+    # keyword_case, for a literal's prefix letter (a national string's `N` is not one: #393)
+    ("select e'x' from t", "SELECT E'x' FROM t", "postgres", HOUSE),
     # whitespace inside a multi-word keyword
     ("select a from t group  by a order\nby a", "select a from t group by a order by a",
      "postgres", HOUSE),
-    # dollar_header: a `$$` function's properties are written in a fixed order
-    ("create function f() returns int as $$ select 1 $$ language sql;",
-     "create function f() returns int language sql as $$ select 1 $$;", "postgres", HOUSE),
 ])
 def test_an_allowed_difference_is_accepted(before, after, dialect, style):
     assert change(before, after, dialect, style) is None
@@ -145,28 +129,37 @@ def test_an_as_removed_from_a_column_alias_is_not_allowed():
     assert change("select a as x from t", "select a x from t") is not None
 
 
-def test_a_table_alias_as_is_not_removed_when_the_style_asks_for_it():
-    assert change("select a from t AS x", "select a from t x",
-                  style=with_style(table_alias_style="as")) is not None
+# ---- the rewrites that were allowances before 1.8 are changes now ----------
+
+@pytest.mark.parametrize(("before", "after", "dialect", "message"), [
+    ("select a from t where b <> 1", "select a from t where b != 1", "postgres",
+     "token changed: '<>' -> '!='"),
+    ("select a from t where b != 1", "select a from t where b <> 1", "postgres",
+     "token changed: '!=' -> '<>'"),
+    ("create table t (a numeric(3, 1))", "create table t (a DECIMAL(3, 1))", "postgres",
+     "token changed: 'numeric' -> 'DECIMAL'"),
+    ("create table t (a decimal)", "create table t (a NUMERIC)", "postgres",
+     "token changed: 'decimal' -> 'NUMERIC'"),
+    ("select a from t as x", "select a from t x", "postgres", "token changed: 'as' -> 'x'"),
+    ("select a from t x", "select a from t as x", "postgres", "token changed: 'x' -> 'as'"),
+    ("select a from t x join u as y on 1 = 1", "select a from t as x join u as y on 1 = 1",
+     "postgres", "token changed: 'x' -> 'as'"),
+    ("select a from t", "select a from t;", "postgres", "token added: ';'"),
+    ("create function f() returns int as $$ select 1 $$ language sql;",
+     "create function f() returns int language sql as $$ select 1 $$;", "postgres",
+     "token changed: 'as' -> 'language'"),
+    ("create function f() returns int as $$ select 1 $$ language sql",
+     "create function f() returns int as $$ select 1 $$ language sql;", "postgres",
+     "token added: ';'"),
+])
+def test_a_rewrite_that_was_once_allowed_is_a_change(before, after, dialect, message):
+    assert change(before, after, dialect) == message
 
 
-def test_decimal_is_not_numeric_unless_the_setting_says_so():
-    before, after = "create table t (a numeric)", "create table t (a DECIMAL)"
-    assert change(before, after) == "token changed: 'numeric' -> 'DECIMAL'"
-
-
-def test_neq_follows_the_setting_only():
-    assert change("select 1 where a <> b", "select 1 where a != b",
-                  style=with_style(neq_style="<>")) == "token changed: '<>' -> '!='"
-
-
-def test_neq_preserve_allows_no_respelling_either_way():
-    style = with_style(neq_style="preserve")
-    assert change("select 1 where a <> b", "select 1 where a != b", style=style) \
-        == "token changed: '<>' -> '!='"
-    assert change("select 1 where a != b", "select 1 where a <> b", style=style) \
-        == "token changed: '!=' -> '<>'"
-    assert change("select 1 where a <> b", "select 1 where a <> b", style=style) is None
+def test_the_allowances_are_letter_case_only():
+    assert set(tokenguard.PAIR_ALLOWANCES) == {
+        "keyword_case", "keyword_case (literal prefix)", "identifier_case", "literal_case",
+        "extra_keywords and extra_functions"}
 
 
 def test_a_not_that_moves_further_than_its_operator_is_not_allowed():
@@ -262,7 +255,9 @@ def test_casing_inside_a_body_follows_the_authors_own_calls():
     sql = ("create function f() returns int language plpgsql as $$ begin perform CUBE(1); "
            "insert into r select a, count(*) from t group by cube (a); return 1; end; $$;")
     result = format_sql(sql, "postgres", Style(keyword_case="lower"))
-    assert not result.declines, [d.reason for d in result.declines]
+    # sqlglot cannot read `select CUBE(1)`, so the statement is kept as written; `CUBE(` is
+    # a call, a name and not a keyword, and `perform` is already lower: nothing to say.
+    assert not result.declines
     assert "perform CUBE(1);" in result.text
     assert "group by cube (a);" in result.text
 
@@ -290,9 +285,21 @@ def test_an_as_elsewhere_in_a_dollar_body_still_declines():
 
 # ---- the allowances are as narrow as their names ----------------------------
 
-def test_a_terminator_is_added_only_where_there_was_none():
+def test_a_terminator_is_never_added():
     assert change("select a from t;", "select a from t;;") == "token added: ';'"
-    assert change("select a from t", "select a from t;") is None
+    assert change("select a from t", "select a from t;") == "token added: ';'"
+    assert change("select a from t;", "select a from t;") is None
+
+
+@pytest.mark.parametrize("before", [
+    "select a from t\n--where b = 1;\n",
+    "select a from t -- note;\n",
+    "select a from t /* note; */",
+])
+def test_a_semicolon_in_a_trailing_comment_is_not_a_terminator_the_layout_gave(before):
+    after = "select a from t;" + before[len("select a from t"):]
+    assert change(before, after) == "token added: ';'"
+    assert change(before, before) is None
 
 
 def test_a_terminator_is_not_added_inside_a_function_header():
@@ -304,8 +311,7 @@ def test_a_terminator_is_not_added_inside_a_function_header():
 
 def test_an_as_is_not_doubled():
     assert change("select a as x from t", "select a as as x from t") is not None
-    assert change("select a from t as x", "select a from t as as x",
-                  style=with_style(table_alias_style="as")) is not None
+    assert change("select a from t as x", "select a from t as as x") is not None
 
 
 def test_an_as_in_a_body_is_not_added_before_a_select_list_alias():
@@ -319,9 +325,13 @@ def test_an_as_in_a_body_is_not_added_before_a_select_list_alias():
                   head + "insert into r select cast(b foo) from t;" + tail) is not None
 
 
-def test_a_not_is_moved_across_one_operand_only():
+def test_a_moved_not_is_a_change():
+    """No allowance remains for a NOT moved onto its operator: the layout prints
+    the form that was written, and a statement whose NOT moved is declined."""
     assert change("select 1 where not a = b in (1)", "select 1 where a = b not in (1)") is not None
-    assert change("select 1 where not a in (1)", "select 1 where a not in (1)") is None
+    assert change("select 1 where not a in (1)", "select 1 where a not in (1)") is not None
+    assert change("select 1 where not a is null", "select 1 where a is not null") is not None
+    assert change("select 1 where not a like 'x'", "select 1 where a not like 'x'") is not None
 
 
 @pytest.mark.parametrize(("before", "after", "dialect"), [
@@ -354,3 +364,32 @@ def test_a_bare_values_alias_stays_bare_and_formats():
     result = format_sql("select * from (values (1, 2)) v (a, b);", "postgres")
     assert result.text == "SELECT *\nFROM (VALUES (1, 2)) v(a, b);"
     assert not result.declines
+
+
+# ---- a stage path is a name -------------------------------------------------
+
+@pytest.mark.parametrize("keyword_case", ["upper", "lower"])
+@pytest.mark.parametrize("identifier_case", ["preserve", "upper"])
+@pytest.mark.parametrize(("before", "after"), [
+    ("select a from @My_Stage/Path t", "select a from @My_Stage/path t"),
+    ("select a from @My_Stage/Path t", "select a from @My_Stage/PATH t"),
+    ("select a from @my_stage/path t", "select a from @my_stage/Path t"),
+    ("select a from @My_Stage/Select t", "select a from @My_Stage/select t"),
+    ("select a from @My_Stage/select t", "select a from @My_Stage/SELECT t"),
+    ("select $1 from @My_Stage/Path/Sub t", "select $1 from @My_Stage/path/Sub t"),
+    ("select $1 from @My_Stage/Path/Sub t", "select $1 from @My_Stage/Path/SUB t"),
+    ("select a from @My_Stage/Path t", "select a from @MY_STAGE/Path t"),
+    ("copy into t from @My_Stage/Path", "copy into t from @My_Stage/path"),
+])
+def test_the_guard_alone_refuses_a_case_change_inside_a_stage_path(
+        before, after, keyword_case, identifier_case):
+    style = with_style(keyword_case=keyword_case, identifier_case=identifier_case)
+    assert change(before, after, "snowflake", style) is not None
+
+
+@pytest.mark.parametrize("keyword_case", ["upper", "lower"])
+def test_a_keyword_beside_a_stage_path_is_still_cased(keyword_case):
+    before = "select a from @My_Stage/Path t where a = 1"
+    after = before.replace("select", "SELECT").replace("from", "FROM").replace("where", "WHERE")
+    style = with_style(keyword_case="upper")
+    assert change(before, after, "snowflake", style) is None

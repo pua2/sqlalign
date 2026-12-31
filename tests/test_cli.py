@@ -127,7 +127,7 @@ def test_the_package_carries_release_metadata():
 
 # ---- files sqlalign cannot decode -----------------------------------------
 #
-# The read is `path.open()`, which is UTF-8. A file in any other encoding raised
+# A file is read as UTF-8, or as UTF-16 when it has that byte-order mark. Any other raised
 # UnicodeDecodeError -- a ValueError, so it slipped past the OSError handler and
 # aborted the whole run with a traceback.
 
@@ -139,7 +139,6 @@ def _bytes_file(tmp_path, name, raw):
 
 @pytest.mark.parametrize("name,raw", [
     ("latin1.sql", 'select "café" from t;\n'.encode("latin-1")),
-    ("utf16.sql", "select a from t;\n".encode("utf-16")),
     ("binary.sql", bytes(range(256))),
 ])
 def test_a_file_that_is_not_utf8_is_reported_and_left_alone(tmp_path, capsys, name, raw):

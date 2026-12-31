@@ -33,6 +33,9 @@ exclude_rules =
     # (positional `GROUP BY 1, 2` in #6, named elsewhere) — it does not
     # normalize one query's choice to match another's.
     ambiguous.column_references,
+    # AL01: sqlalign leaves a table alias as written, with or without `AS`, so
+    # both forms appear in the goldens.
+    aliasing.table,
     # AL03: house does not force an alias onto every expression; INSERT ... SELECT
     # source columns (#11) are legitimately unaliased.
     aliasing.expression,
@@ -80,9 +83,6 @@ align_scope = bracketed
 [sqlfluff:layout:type:comma]
 spacing_before = touch
 line_position = leading
-
-[sqlfluff:rules:aliasing.table]
-aliasing = implicit
 
 [sqlfluff:rules:capitalisation.literals]
 # Null & Boolean Literals

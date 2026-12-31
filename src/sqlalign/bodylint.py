@@ -7,8 +7,8 @@ a position the linter reports is a position in the original file.
 
 Blanking rather than deleting is what preserves the columns. The cost is that
 the view carries whitespace the source did not, so whitespace rules fire on
-padding lines; `artifact_lines` identifies those. sqlalign's own coexistence
-config excludes the whole `layout` group, which covers them.
+padding lines. sqlalign's own coexistence config excludes the whole `layout`
+group, which covers them.
 """
 from __future__ import annotations
 
@@ -35,16 +35,6 @@ def lint_view(source: str, dialect: str = "postgres") -> str:
         for keep_start, keep_end in _sql_spans(source, start, end, dialect):
             out[keep_start:keep_end] = list(source[keep_start:keep_end])
     return "".join(out)
-
-
-def artifact_lines(source: str, dialect: str = "postgres") -> set[int]:
-    """1-based line numbers that carry no real content in the view.
-
-    A finding on one of these is about padding this module introduced, not
-    about the author's SQL.
-    """
-    view = lint_view(source, dialect)
-    return {i for i, line in enumerate(view.split("\n"), 1) if not line.strip()}
 
 
 def body_lines(source: str, dialect: str = "postgres") -> set[int]:

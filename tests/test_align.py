@@ -57,8 +57,12 @@ def test_an_empty_TAGGED_segment_still_holds_its_column():
 
 
 def test_house_width_limit_at_column_zero():
-    # 100 target + 5 grace (the floor only binds for an indented anchor).
-    assert HOUSE.width.limit(0) == 105
+    # The width itself: the grace belongs to a construct anchored deep in an indent.
+    assert HOUSE.width.limit(0) == 100
+
+
+def test_house_width_limit_for_a_deep_anchor_has_its_grace():
+    assert HOUSE.width.limit(50) == 50 + 60 + 5
 
 
 # --- Dependency-aware composition (two chained tagged columns on one line) ---

@@ -84,17 +84,18 @@ everywhere else.
 """
 from sqlglot import exp
 
-from sqlalign.casing import render_expr
+from sqlalign.casing import active_style, render_expr
+from sqlalign.indent import step
 from sqlalign.ir import Line, Seg, comment_seg
 from sqlalign.layout import Unsupported, select_item_col
 from sqlalign.layout.conditions import (
+    Tail,
     _render_condition,
     joiner_head,
+    make_room,
     predicate_segs,
     split_conjunction,
 )
-
-_WHEN_OFFSET = len("CASE ")     # 5: WHEN sits one space after CASE, both forms
 
 
 def case_lines(case_node: exp.Case, anchor: int, dialect: str, width) -> list[Line]:
@@ -207,7 +208,7 @@ def long_form_case_lines(case_node, ifs, default, anchor, when_col, dialect, *,
         val_text = render_expr(iff.args["true"], dialect)
         lines.extend(cond_lines)
         rows[("when", i)] = cond_lines[0]
-        rows[("then", i)] = Line(when_col + 2, [Seg("THEN"), Seg(val_text)])
+        rows[("then", i)] = Line(step(when_col), [Seg("THEN"), Seg(val_text)])
         lines.append(rows[("then", i)])
     if default is not None:
         rows[("else",)] = Line(when_col, [Seg("ELSE"), Seg(render_expr(default, dialect))])
@@ -261,9 +262,20 @@ def _when_condition_lines(cond, scope, when_col, dialect, width=None) -> list[Li
             # the generator it was one long line, however long the query. A
             # subquery the layout declines keeps that one line, as before,
             # rather than declining the whole statement.
+            joiner_after = (
+                joiner if i < len(conditions) - 1
+                and active_style().boolean_operator_position == "trailing" else None)
+
+            counter = [0]
+
+            def lay_out(c=c, counter=counter):
+                counter[0] = 0
+                return _render_condition(c, scope, when_col + max_kw + 1, counter, dialect, width)
+
             try:
-                segs, extra = _render_condition(c, scope, when_col + max_kw + 1, [0],
-                                                dialect, width)
+                segs, extra = make_room(c, lay_out, counter, when_col,
+                                        [Seg(kw.rjust(max_kw))], Tail(joiner_after),
+                                        dialect, width)
             except Unsupported:
                 segs = [Seg(render_expr(c, dialect))]
         else:

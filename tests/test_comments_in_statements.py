@@ -108,10 +108,7 @@ def test_a_comment_on_the_line_of_ctas_as_trails_it():
 
 
 @pytest.mark.parametrize("sql,reason", [
-    ("update a -- why\nset b = 1 where c = 2;", "comment outside a modelled clause"),
     ("update a set b = 1 -- why\nwhere c = 2 returning b;", "comments outside a plain SELECT"),
-    ("update a set b = 1\nfrom z -- why\nwhere z.i = a.i;", "comment outside a modelled clause"),
-    ("delete from a -- why\nwhere c = 2;", "comment outside a modelled clause"),
     ("insert into a.t -- why\n(x)\nselect 1;", "comment outside a modelled clause"),
     ("insert into a.t (x, -- why\ny)\nselect 1, 2;", "comment outside a modelled clause"),
     ("create table a.t -- why\nas select 1 as x;", "comment outside a modelled clause"),
@@ -150,9 +147,16 @@ def test_an_own_line_comment_opens_a_cte_body():
     "select case\n -- first\n when b = 1 then 2 end as c from t;",
     "select case when b = 1 then case when d = 2 then 3 -- why\n end end as c from t;",
     "select coalesce(case when b = 1 then 2 -- why\n end, 0) as c from t;",
+    "select coalesce(a /* mid */, 0) from t;",
+    "update a -- why\nset b = 1 where c = 2;",
+    "update a set b = 1\nfrom z -- why\nwhere z.i = a.i;",
+    "delete from a -- why\nwhere c = 2;",
 ])
-def test_a_comment_inside_a_branch_expression_declines_by_name(sql):
-    declined(sql, "comment buried in expression")
+def test_a_comment_buried_in_a_branch_or_a_clause_is_kept_where_it_was_written(sql):
+    """Once declined; now each comment keeps its row: a branch expression is
+    kept as written and a clause comment trails its clause keyword's row."""
+    for style in STYLES.values():
+        fixed_point(sql, style)
 
 
 # ---- #271: a comment on the line after a clause keyword -----------------------
@@ -193,8 +197,9 @@ def test_the_river_keeps_a_comment_at_its_keyword_column():
     assert "  -- note\n  FROM t" in out and " -- note2\n WHERE x = 1" in out
 
 
-def test_a_comment_after_select_distinct_is_declined_by_name():
-    declined("select distinct\n-- why\na from t;", "comment after DISTINCT")
+def test_a_comment_after_select_distinct_is_part_of_the_keyword():
+    assert fixed_point("select distinct\n-- why\na from t;", Style()) == (
+        "-- why\nSELECT DISTINCT a\nFROM t;")
 
 
 # ---- #272: a comment before the comma -----------------------------------------

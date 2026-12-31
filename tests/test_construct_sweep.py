@@ -24,7 +24,7 @@ and a mixed-kind `ALTER TABLE t ADD COLUMN c INT, DROP COLUMN d` are both
 """
 import pytest
 import sqlglot
-from conftest import DIALECTS, SAMPLES, load_pair
+from conftest import fmt
 
 from sqlalign.formatter import ast_equal, format_sql
 from sqlalign.style import Style, preset_style
@@ -34,12 +34,6 @@ from sqlalign.style import Style, preset_style
 ROLLUP_ORDER_LOST = pytest.mark.xfail(
     tuple(int(n) for n in sqlglot.__version__.split(".")[:2]) < (30, 36),
     reason="sqlglot before 30.36 loses ROLLUP/CUBE order; the token guard declines")
-
-
-def fmt(sql, style=None, dialect="postgres"):
-    result = format_sql(sql, dialect, style) if style else format_sql(sql, dialect)
-    assert result.warnings == [], f"declined: {result.warnings}"
-    return result.text
 
 
 # ---- the two that were bugs ----------------------------------------------
@@ -182,7 +176,7 @@ def test_comment_on(sql, expect):
 # ---- alias column lists ---------------------------------------------------
 
 @pytest.mark.parametrize("sql,expect", [
-    ("select * from generate_series(1, 10) as g(n);", "FROM GENERATE_SERIES(1, 10) g(n);"),
+    ("select * from generate_series(1, 10) g(n);", "FROM GENERATE_SERIES(1, 10) g(n);"),
     ("select a from (select 1 as x) d(y);", ") d(y);"),
 ])
 def test_alias_column_lists(sql, expect):
@@ -192,7 +186,7 @@ def test_alias_column_lists(sql, expect):
 
 
 def test_values_in_the_from_position():
-    assert fmt("select * from (values (1, 2), (3, 4)) as v(a, b);") == (
+    assert fmt("select * from (values (1, 2), (3, 4)) v(a, b);") == (
         "SELECT *\nFROM (VALUES (1, 2)\n           , (3, 4)\n     ) v(a, b);")
 
 
@@ -202,7 +196,7 @@ def test_values_in_from_keeps_its_parens_beside_a_join():
     `ast_equal` cannot see it: sqlglot reads its own lenient output back without
     complaint, the same blind spot the legacy comma join sits in.
     """
-    out = fmt("select * from (values (1, 2)) as v(a, b) join t on t.i = v.a;")
+    out = fmt("select * from (values (1, 2)) v(a, b) join t on t.i = v.a;")
     assert "FROM (VALUES (1, 2)) v(a, b)" in out, out
 
 
@@ -253,7 +247,7 @@ SHAPES = [
     "drop table if exists t cascade;",
     "create schema s;",
     "comment on table t is 'x';",
-    "select * from generate_series(1, 10) as g(n);",
+    "select * from generate_series(1, 10) g(n);",
     "select * from (values (1, 2)) as v(a, b);",
 ]
 
@@ -280,9 +274,3 @@ def test_keyword_case_reaches_the_new_statements():
     assert fmt("comment on table t is 'x';", lower) == "comment on table t is 'x';"
     assert fmt("select a from t where b similar to 'x';", lower).endswith(
         "where b similar to 'x';")
-
-
-@pytest.mark.parametrize("sid", SAMPLES)
-def test_goldens_unchanged(sid):
-    inp, expected = load_pair(sid)
-    assert format_sql(inp, DIALECTS.get(sid, "postgres")).text == expected

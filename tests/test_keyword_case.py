@@ -119,7 +119,7 @@ def test_plpgsql_body_lowers_and_keeps_its_variables():
     """A dollar-quoted body parses as ONE opaque string, so its identifiers are
     invisible to the outer tree and must be collected separately."""
     out = format_sql(load_pair("19")[0], "postgres", LOWER).text
-    assert "declare v_ltv numeric;" in out
+    assert "declare\n  v_ltv numeric;" in out
     assert "select sum(total) into v_ltv" in out
     assert "end if;" in out
 
@@ -141,7 +141,7 @@ def test_default_is_upper():
     assert Style().keyword_case == "upper"
 
 
-@pytest.mark.parametrize("bad", ["Upper", "preserve", "capitalize", ""])
+@pytest.mark.parametrize("bad", ["Upper", "UPPER", "keep", ""])
 def test_invalid_value_rejected(bad):
     with pytest.raises(ValueError):
         Style(keyword_case=bad)

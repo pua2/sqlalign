@@ -19,7 +19,8 @@ second is what makes it a guarantee rather than a helper function.
 import pytest
 
 from sqlalign import formatter
-from sqlalign.formatter import ast_equal, comment_text, comments_equal, format_sql
+from sqlalign.equality import comment_text
+from sqlalign.formatter import ast_equal, comments_equal, format_sql
 
 # ---- the gap this exists to close -----------------------------------------
 
@@ -35,11 +36,11 @@ def test_the_ast_check_cannot_see_comments():
 
 def test_comments_are_extracted_in_source_order():
     text = comment_text("-- one\nSELECT a, b -- two\nFROM t; -- three", "postgres")
-    assert text == ["one", "two", "three"]
+    assert text == ["-- one", "-- two", "-- three"]
 
 
 def test_block_and_line_comments_are_both_seen():
-    assert comment_text("SELECT /* b */ a -- l", "postgres") == ["b", "l"]
+    assert comment_text("SELECT /* b */ a -- l", "postgres") == ["/* b */", "-- l"]
 
 
 @pytest.mark.parametrize("before,after,equal", [
@@ -50,6 +51,13 @@ def test_block_and_line_comments_are_both_seen():
     ("SELECT a -- note", "SELECT a", False),                    # dropped
     ("SELECT a -- note", "SELECT a -- note\n-- note", False),   # duplicated
     ("SELECT a -- note", "SELECT a -- other", False),           # rewritten
+    # A comment is compared by its bytes, marker and inner spacing included (#333).
+    ("SELECT a --note", "SELECT a /* note */", False),
+    ("SELECT a /*note*/", "SELECT a /* note */", False),
+    ("SELECT a /* note */", "SELECT a -- note", False),
+    ("SELECT a /*  note */", "SELECT a /* note */", False),
+    ("SELECT a /* two\n   lines */", "SELECT a /* two\n lines */", False),
+    ("SELECT a --note   ", "SELECT a --note", True),            # blanks that end a row
     ("SELECT a -- one\n, b -- two", "SELECT a -- two\n, b -- one", False),  # reordered
 ])
 def test_what_the_oracle_treats_as_equal(before, after, equal):
