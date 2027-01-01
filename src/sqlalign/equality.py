@@ -10,6 +10,9 @@ and decides what a failure declines.
 
 import contextlib
 import textwrap
+from collections.abc import Mapping
+from functools import lru_cache
+from types import MappingProxyType
 from typing import NamedTuple
 
 import sqlglot
@@ -34,6 +37,7 @@ from sqlalign import (
 from sqlalign.casing import (
     LOOSER_THAN_CAST,
     active_style,
+    house_trees,
     is_builtin_function,
     is_partition_method,
     is_table_hint,
@@ -41,6 +45,7 @@ from sqlalign.casing import (
 )
 from sqlalign.layout import comments as _comments
 from sqlalign.scan import (
+    opens_body,
     scan_comments,
     scan_rules,
     split_prefix,
@@ -380,7 +385,7 @@ def _is_limit_all(limit: exp.Limit) -> bool:
             and isinstance(column.this.this, str) and column.this.this.casefold() == "all")
 
 
-def _statements(sql: str, dialect: str, options_exact: bool = False):
+def _statements(sql: str, dialect: str, options_exact: bool = False) -> tuple:
     """The normalized statements of `sql`, for comparison.
 
     `exp.Semicolon` is dropped. It is what sqlglot yields for an empty statement
@@ -391,9 +396,17 @@ def _statements(sql: str, dialect: str, options_exact: bool = False):
     the terminator. Since a terminator has to precede a line comment (a `;` after
     one is INSIDE it), that difference is unavoidable and it is not semantics.
     """
-    return [_normalize(e, dialect, options_exact)
-            for e in sqlcache.parse(_with_own_words_upper(sql, dialect), read=dialect)
-            if e is not None and not isinstance(e, exp.Semicolon)]
+    return _normalized(_with_own_words_upper(sql, dialect), dialect, options_exact)
+
+
+@lru_cache(maxsize=16)
+def _normalized(sql: str, dialect: str, options_exact: bool) -> tuple:
+    """`_statements` of a text whose own words are in upper case already. The answer is
+    kept, so the input and an output that differs from it only in those words are read
+    once: `same_trees`, their one reader, changes nothing."""
+    return tuple(_normalize(e, dialect, options_exact)
+                 for e in sqlcache.parse(sql, read=dialect)
+                 if e is not None and not isinstance(e, exp.Semicolon))
 
 
 def _with_own_words_upper(sql: str, dialect: str) -> str:
@@ -480,17 +493,18 @@ def _leaf_lines(value, as_written: bool) -> list[str]:
     return textwrap.dedent(str(value).strip("\n")).splitlines()
 
 
-def _call_spellings(sql: str, dialect: str) -> dict[str, list[str]]:
+@lru_cache(maxsize=64)
+def _call_spellings(sql: str, dialect: str) -> Mapping[str, tuple[str, ...]]:
     """Each call name in `sql` that is not a T-SQL built-in, by casefolded name,
     with the spellings it is written in. Read with the house T-SQL parse, which
     keeps such a call as a call by name; the stock parse turns `Split(a, b)`
     into a node that has lost its spelling."""
     spellings: dict[str, list[str]] = {}
-    for tree in sqlcache.parse(sql, read=parse_dialect(dialect)):
+    for tree in house_trees(sql, dialect):
         for call in tree.find_all(exp.Anonymous) if tree is not None else ():
             if isinstance(call.this, str) and not _respelt_call(call, dialect):
                 spellings.setdefault(call.this.casefold(), []).append(call.this)
-    return {name: sorted(found) for name, found in spellings.items()}
+    return MappingProxyType({name: tuple(sorted(found)) for name, found in spellings.items()})
 
 
 def _call_spellings_agree(a: str, b: str) -> bool:
@@ -657,8 +671,12 @@ def case_literal_prefixes(text: str, keyword_case: str, dialect: str) -> str:
     (`N'x'`, `n'x'`): sqlfluff reads a lower case `n'x'` as a column `n` and a string."""
     fold = str.upper if keyword_case == "upper" else str.lower
     edits: list[tuple[int, int, str]] = []        # (start, end, text) of each prefix to case
-    for token in sqlcache.guard_tokens(text, dialect):
+    found = sqlcache.guard_tokens(text, dialect)
+    for k, token in enumerate(found):
         if _body_token(token, text, dialect):
+            if token.token_type is TokenType.HEREDOC_STRING and not opens_body(
+                    [text[t.start:t.end + 1].upper() for t in found[max(0, k - 3):k]]):
+                continue                      # a string: nothing inside it is cased
             # A `$$` body is one token; its statements hold literals of their own.
             body_at = text.find(token.text, token.start)
             if body_at < 0:

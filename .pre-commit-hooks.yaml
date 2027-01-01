@@ -2,7 +2,7 @@
 # .pre-commit-config.yaml and picks one:
 #
 #   - repo: https://github.com/pua2/sqlalign
-#     rev: v1.8.0
+#     rev: v1.8.1
 #     hooks:
 #       - id: sqlalign
 #         # args: [--dialect, tsql]   # unless a .sqlalign.toml names the dialect

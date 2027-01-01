@@ -6,6 +6,8 @@ report names what it found. The end-to-end run uses this checkout as its own
 baseline, which needs neither the network nor a release.
 """
 import importlib.util
+import io
+import json
 import pathlib
 import subprocess
 import sys
@@ -20,7 +22,7 @@ spec.loader.exec_module(differential)
 
 def row(**kwargs):
     base = {"output": "SELECT 1;\n", "again": "SELECT 1;\n", "statements": 1, "declines": [],
-            "seconds": 0.1}
+            "seconds": 0.1, "cpu": 0.1}
     return {"id": "x/a.sql", **base, **kwargs}
 
 
@@ -69,6 +71,34 @@ def test_a_changed_token_is_found():
 def test_a_moved_golden_fails_the_gate():
     assert differential.failures(run("select 1;\n", row()), False) == [
         "a golden fixture moved (tests/test_golden.py fails)"]
+
+
+@pytest.mark.parametrize("base, cand, fails", [
+    (10.0, 14.9, False), (10.0, 15.1, True),
+    (1.0, 3.0, False),               # too little time to judge
+])
+def test_a_candidate_much_slower_than_the_baseline_fails_the_gate(base, cand, fails):
+    results = run("select a from t;\n", row(cpu=cand), row(cpu=base))
+    gate = differential.failures(results, True)
+    assert bool(gate) is fails, gate
+    assert f"ratio {cand / base:.2f}" in differential.report(results, "a", "b", "ok", gate)
+
+
+@pytest.mark.parametrize("timed", ["neither", "baseline", "candidate"])
+def test_finished_files_that_were_not_timed_fail_the_gate(timed):
+    bare = {key: value for key, value in row().items() if key != "cpu"}
+    results = run("select a from t;\n", row() if timed == "candidate" else bare,
+                  row() if timed == "baseline" else bare)
+    assert differential.failures(results, True) == [
+        "speed not judged: both sides finished files and none was timed on both"]
+
+
+def test_the_worker_times_each_file_it_finishes(tmp_path):
+    path = tmp_path / "a.sql"
+    path.write_text("select a from t;\n")
+    out = io.StringIO()
+    differential.work([("a.sql", "postgres", str(path), None)], out)
+    assert json.loads(out.getvalue())["cpu"] >= 0
 
 
 def test_declines_and_differences_are_reported_but_do_not_fail():

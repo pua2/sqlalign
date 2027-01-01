@@ -486,6 +486,9 @@ def test_the_old_settings_reproduce_1_7_on_the_corpus(preset):
     `transactions.sql` under every preset, re-hashed for #500: 1.7 left the type of an argument
     with no name as written beside upper case keywords (`inverse(int)`), and it now follows
     the case settings; the letters are the only change.
+    `amazon-redshift-utils/AdminViews__v_generate_external_tbl_ddl.sql` under every preset,
+    re-hashed for #570: 1.7 passed through its view, which holds a `$$...$$` string; it is
+    laid out now.
     """
     if sqlglot.__version__ != RECORDED["sqlglot"]:
         pytest.skip(f"hashes were taken under sqlglot {RECORDED['sqlglot']}")

@@ -1,17 +1,20 @@
 """Every call of sqlglot's parser, and tokens computed once per distinct text.
 
 A statement is tokenized many times on its way through: the layout reads its
-tokens for source spellings, and each guard tokenizes it again. sqlglot does each
-from scratch, and tokenizing is most of what parsing costs, so the same text was
-tokenized about ten times.
+tokens for source spellings, the parse reads them, and each guard reads them again.
+sqlglot does each from scratch, and tokenizing is most of what parsing costs.
 
-Keyed by the text and the dialect (or tokenizer class), so a hit is exactly what
-a fresh call would have returned. Tokens come back as a tuple and are read only.
+One cache holds the streams. It is keyed by the text and by how the tokenizer is set
+up, not by its name: two tokenizers whose settings are equal give one stream
+(`_alike`), so the parse, `tokens`, `class_tokens` and, for a text with no command
+keyword in it, `guard_tokens` share an entry. A hit is exactly what a fresh call would
+have returned. Cached tokens are read only and come back as a tuple; the parser,
+which rewrites its list and moves comments between tokens, is given copies.
 
-Parse trees are deliberately not cached here. Callers stamp, normalize and respell
-the trees they get, so a cache would have to hand out a copy, and copying a tree
-costs about as much as parsing it for a text that is parsed only once or twice:
-measured on a plpgsql body it was slower than not caching.
+Parse trees are not cached here. Callers stamp, normalize and respell the trees they
+get, so a cache would have to hand out a copy, and copying a tree costs about as much
+as parsing it. A caller that only reads its trees may keep the answer it drew from
+them (`equality`).
 
 `parse` and `parse_one` are the only calls of sqlglot's parser in the package. It can
 fail on a text with any exception, not only its own `ParseError` (`date_trunc(a)` in
@@ -20,9 +23,11 @@ Snowflake raises an `AttributeError` on 30.14), and these turn such a crash into
 nothing: it raises `TokenError` for whatever goes wrong inside it.
 """
 import traceback
+from copy import copy
 from functools import cache, lru_cache
 
 import sqlglot
+from sqlglot.dialects.dialect import Dialect
 from sqlglot.tokens import Token, TokenType
 
 from sqlalign import (  # noqa: F401  (each installs a sqlglot stop on import)
@@ -77,7 +82,7 @@ def _house_fault(parser, sql: str, options: dict) -> bool:
         house = type(options.get(key))
         if house.__module__.partition(".")[0] == "sqlalign":
             try:
-                parser(sql, **{**options, key: house.__mro__[1]})
+                parser(sql, **_reading_cached({**options, key: house.__mro__[1]}))
             except MemoryError:
                 raise
             except Exception:
@@ -88,7 +93,7 @@ def _house_fault(parser, sql: str, options: dict) -> bool:
 
 def _guard_crash(parser, sql: str, options: dict):
     try:
-        return parser(sql, **options)
+        return parser(sql, **_reading_cached(options))
     except (*_OWN_ERRORS, RecursionError, MemoryError):
         raise                               # a deep statement is retried, not declined here
     except Exception as exc:
@@ -107,6 +112,22 @@ def _reading(options: dict) -> dict:
             for key, value in options.items()}
 
 
+def _reading_cached(options: dict) -> dict:
+    """`options` for sqlglot, its dialect one whose tokenizing goes through the cache.
+    The dialect is a copy: the caller's may be shared."""
+    options = dict(options)
+    read, dialect = options.pop("read", None), options.pop("dialect", None)
+    reader = copy(Dialect.get_or_raise(read or dialect))
+    tokenizer_class, dialect_class = reader.tokenizer_class, type(reader)
+
+    def tokenize(sql: str, dialect=None) -> list:
+        return [Token(t.token_type, t.text, t.line, t.col, t.start, t.end, t.comments.copy())
+                for t in _tokens_of(sql, tokenizer_class, dialect_class)]
+
+    reader.tokenize = tokenize
+    return {**options, "read": reader}
+
+
 def parse(sql: str, **options) -> list:
     """`sqlglot.parse(sql, **options)`, a crash in it raised as `ParserCrash`."""
     return _guard_crash(sqlglot.parse, sql, _reading(options))
@@ -118,18 +139,71 @@ def parse_one(sql: str, **options):
 
 _SIZE = 512
 
+# The escape sets of a tokenizer's settings, each of which may hold a backslash.
+_ESCAPES = ("string_escapes", "byte_string_escapes", "identifier_escapes")
+
+
+def _settings(tokenizer, backslash: bool) -> dict:
+    """What decides the stream `tokenizer` makes: everything its scanner is built from.
+    For a text with no backslash in it, what only a backslash can reach is left out:
+    the sequences it may unescape, and whether it is one of the escape characters."""
+    core = tokenizer._core
+    found = {name: getattr(core, name) for name in type(core).__slots__
+             if not name.startswith("_") and name not in ("sql", "size", "tokens")}
+    if not backslash:
+        if all(key.startswith("\\") for key in found["unescaped_sequences"]):
+            del found["unescaped_sequences"]
+        for name in _ESCAPES:
+            found[name] = set(found[name]) - {"\\"}
+    found["tokenize"] = type(tokenizer).tokenize
+    return found
+
+
+_SEEN: list = []    # (settings, backslash, tokenizer class, dialect class), one per setup
+
+
+@cache
+def _alike(tokenizer_class, dialect_class, backslash: bool) -> tuple:
+    """The first `(tokenizer class, dialect class)` seen that is set up as this one is."""
+    settings = _settings(tokenizer_class(dialect=dialect_class()), backslash)
+    for seen, with_backslash, *kind in _SEEN:
+        if with_backslash is backslash and seen == settings:
+            return tuple(kind)
+    _SEEN.append((settings, backslash, tokenizer_class, dialect_class))
+    return tokenizer_class, dialect_class
+
 
 @lru_cache(maxsize=_SIZE)
+def _tokenized(sql: str, tokenizer_class, dialect_class) -> tuple:
+    return tuple(tokenizer_class(dialect=dialect_class()).tokenize(sql))
+
+
+def _tokens_of(sql: str, tokenizer_class, dialect_class) -> tuple:
+    """`tokenizer_class(dialect=dialect_class()).tokenize(sql)`, once per text and setup."""
+    return _tokenized(sql, *_alike(tokenizer_class, dialect_class, "\\" in sql))
+
+
+@cache
+def _classes(dialect: str) -> tuple:
+    named = Dialect.get_or_raise(dialect)
+    return named.tokenizer_class, type(named)
+
+
 def tokens(sql: str, dialect) -> tuple:
     """`sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)`."""
-    return tuple(sqlglot.Dialect.get_or_raise(dialect).tokenize(sql))
+    if isinstance(dialect, str):
+        return _tokens_of(sql, *_classes(dialect))
+    named = Dialect.get_or_raise(dialect)
+    return _tokens_of(sql, named.tokenizer_class, type(named))
 
 
-@lru_cache(maxsize=_SIZE)
 def class_tokens(sql: str, tokenizer_class) -> tuple:
     """`tokenizer_class().tokenize(sql)`: a dialect's tokenizer class, or the
     guard tokenizer built from it."""
-    return tuple(tokenizer_class().tokenize(sql))
+    base = tokenizer_class.__dict__.get("GUARDED")
+    if base is None:
+        return _tokens_of(sql, tokenizer_class, Dialect)
+    return _guarded(sql, base, tokenizer_class)
 
 
 @cache
@@ -142,12 +216,54 @@ def guard_tokenizer(dialect: str):
     T-SQL job step's `N'...'` lives. Without commands, those words are ordinary
     tokens and everything after them is tokenized like any other SQL.
     """
-    base = sqlglot.Dialect.get_or_raise(dialect).tokenizer_class
+    base = Dialect.get_or_raise(dialect).tokenizer_class
 
     def tokenize(self, sql: str) -> list:
         return _split_loop_variable(base.tokenize(self, sql), sql)
 
-    return type(f"Guard{base.__name__}", (base,), {"COMMANDS": set(), "tokenize": tokenize})
+    # `BYTE_STRING_ESCAPES` is named because sqlglot 30.14 resets it in a subclass that
+    # does not, to `STRING_ESCAPES`, which in Postgres has no backslash.
+    return type(f"Guard{base.__name__}", (base,),
+                {"BYTE_STRING_ESCAPES": base.BYTE_STRING_ESCAPES, "COMMANDS": set(),
+                 "GUARDED": base, "tokenize": tokenize})
+
+
+@cache
+def _differs_in_commands_only(guard, base, backslash: bool) -> bool:
+    """Whether `guard` reads as `base` does wherever `base` meets no command."""
+    mine, theirs = (_settings(cls(), backslash) for cls in (guard, base))
+    for settings in (mine, theirs):
+        del settings["commands"], settings["tokenize"]
+    return mine == theirs
+
+
+def _meets_command(found: tuple, base) -> bool:
+    """Whether COMMANDS can have made the stream `found` of `base` differ from one read
+    without them. The scanner of `base` takes the rest of a statement as one string at a
+    command that opens the text or follows one of COMMAND_PREFIX_TOKENS, and newer sqlglot
+    releases join the two words of a keyword across a comment unless the first is a
+    command. The tokens either is decided by all stay in the stream."""
+    return any(
+        token.token_type in base.COMMANDS and (
+            k == 0 or found[k - 1].token_type in base.COMMAND_PREFIX_TOKENS
+            or token.comments or (k + 1 < len(found) and found[k + 1].comments))
+        for k, token in enumerate(found))
+
+
+@lru_cache(maxsize=_SIZE)
+def _guarded(sql: str, base, guard) -> tuple:
+    """`guard().tokenize(sql)`. Where COMMANDS can have made no difference to the stream
+    of `base` (`_meets_command`), it is the guard's too, before `_split_loop_variable`, and
+    the text is not read twice."""
+    if _differs_in_commands_only(guard, base, "\\" in sql):
+        try:
+            found = _tokens_of(sql, base, Dialect)
+        except sqlglot.errors.TokenError:
+            pass                            # the guard's own reading says what it raises
+        else:
+            if not _meets_command(found, base):
+                return tuple(_split_loop_variable(found, sql))
+    return tuple(guard().tokenize(sql))
 
 
 def _split_loop_variable(tokens: list, sql: str) -> list:

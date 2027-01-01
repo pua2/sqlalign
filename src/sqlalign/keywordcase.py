@@ -24,6 +24,7 @@ identifier is never touched, whatever it is called).
 Casing never changes a string's width, so no alignment column moves.
 """
 import re
+from collections import deque
 from typing import NamedTuple
 
 from sqlglot import exp
@@ -31,7 +32,7 @@ from sqlglot.tokens import TokenType
 
 from sqlalign import dateparts, grantwords, keywordvalues, spelling, sqlcache
 from sqlalign.casing import LISTED_NAME, parse_dialect
-from sqlalign.scan import DOLLAR_TAG, regions, scan_rules
+from sqlalign.scan import DOLLAR_TAG, opens_body, regions, scan_rules
 from sqlalign.sourcecase import (
     listed_name_spans,
     misparsed_table_names,
@@ -284,7 +285,9 @@ def apply(text: str, names: set[str], case: str, dialect: str,
     out: list[str] = []
     opaque = regions(text, rules)
     i, n = 0, len(text)
-    open_tag: str | None = None          # the delimiter of the `$$` body the scan is in
+    open_tags: list[str] = []            # delimiters of the `$$` bodies around the scan
+    # The last code words, as many as `opens_body` reads: empty only at the start.
+    said: deque[str] = deque(maxlen=3)
     while i < n:
         ch = text[i]
         if ch == "$" and rules.dollar != "bare" and (m := DOLLAR_TAG.match(text, i)):
@@ -303,25 +306,38 @@ def apply(text: str, names: set[str], case: str, dialect: str,
             # Only the delimiter is skipped, not the region: a `$$` body's own
             # statements are SQL and are cased like any other. That is why this
             # is checked before the regions, which would skip the whole body.
-            out.append(m.group(0))
-            open_tag = None if open_tag == m.group(0) else open_tag or m.group(0)
-            i = m.end()
+            # A dollar quote that is no body is a string, copied whole.
+            end = m.end()
+            if open_tags[-1:] == [m.group(0)]:
+                open_tags.pop()
+            elif opens_body(list(said)):
+                open_tags.append(m.group(0))
+            else:
+                close = text.find(m.group(0), end)
+                end = n if close < 0 else close + len(m.group(0))
+            out.append(text[i:end])
+            said.append(m.group(0))
+            i = end
         elif (end := opaque.get(i)) is not None:
             # A string, quoted identifier (`"..."`, T-SQL `[...]`) or comment:
             # copied as written. A T-SQL `[Order Id]` is one Identifier, so its
             # inner words must not be cased one by one either.
             out.append(text[i:end])
+            if not text.startswith(("--", "/*", "//"), i):
+                said.append(ch)
             i = end
         elif ch.isdigit() and (
                 i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_@#$")) and (
                 number := _LETTERED_NUMBER.match(text, i)):
             out.append(number.group(0))
+            said.append(number.group(0))
             i = number.end()
         elif ch.isalpha() or ch == "_":
             word = _WORD.match(text, i).group(0)
+            said.append(word.upper())
             # A word right after `@` is a variable (T-SQL `@Date`): a name the
             # author spelled, not a keyword, so it keeps its case.
-            out.append(word if word in names or (open_tag and word in body_names)
+            out.append(word if word in names or (open_tags and word in body_names)
                        or (i, i + len(word)) in calls.spans
                        or (i > 0 and text[i - 1] == "@")
                        or _is_body_call(text, i, word, calls)
@@ -329,6 +345,8 @@ def apply(text: str, names: set[str], case: str, dialect: str,
             i += len(word)
         else:
             out.append(ch)
+            if not ch.isspace():
+                said.append(ch)
             i += 1
     return "".join(out)
 

@@ -170,10 +170,10 @@ def user_call_spans(sql: str, dialect: str) -> set[tuple[int, int]]:
     (start, end) offsets. Position, not spelling, is what protects a name: a
     call to `dbo.Left(a)` must not shield a `LEFT JOIN`, nor `KEY(1)` a
     `primary key`."""
-    from sqlalign.casing import parse_dialect
+    from sqlalign.casing import house_trees
 
     try:
-        trees = sqlcache.parse(sql, read=parse_dialect(dialect))
+        trees = house_trees(sql, dialect)
     except sqlcache.PARSE_FAILURES:
         return set()
     return {call.meta["sqlalign_name_span"]
@@ -184,10 +184,10 @@ def user_call_spans(sql: str, dialect: str) -> set[tuple[int, int]]:
 def listed_name_spans(sql: str, dialect: str) -> set[tuple[int, int]]:
     """Where `sql` writes each of its listed names (`casing.LISTED_NAME`), as (start, end)
     offsets."""
-    from sqlalign.casing import LISTED_NAME, parse_dialect
+    from sqlalign.casing import LISTED_NAME, house_trees
 
     try:
-        trees = sqlcache.parse(sql, read=parse_dialect(dialect))
+        trees = house_trees(sql, dialect)
     except sqlcache.PARSE_FAILURES:
         return set()
     return {(name.meta["start"], name.meta["end"] + 1)

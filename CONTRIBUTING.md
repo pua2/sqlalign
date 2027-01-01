@@ -9,16 +9,17 @@ To report a bug or ask for a style, use the [issue forms](https://github.com/pua
 
 ```sh
 uv sync                 # Python 3.10+
-uv run pytest -q        # ~43,500 tests
+uv run pytest -q -n 4   # ~47,000 tests, across 4 processes (over an hour in one)
 uv run ruff check .
 ```
 
 Both must be clean before a pull request. CI runs the same two checks on Python
-3.10 through 3.13, and then five more jobs, each separate so a red build says
+3.10 through 3.13, and then the jobs below, each separate so a red build says
 which thing broke:
 
 | Job | What it protects |
 |---|---|
+| `test-complete` | the suite runs in three parts on separate machines (`pytest --part 1/3`); every test collected ran in exactly one |
 | `goldens` | the style, byte for byte, which is what makes the stability policy true |
 | `docs` | the committed site still matches its generator |
 | `lint-clean` | the slow half of `tests/test_lint_clean_349.py` (`pytest -m slow`): output lints clean under the generated `.sqlfluff` for every golden in every dialect and every field input; the fast half runs in `test` |
@@ -32,12 +33,17 @@ put it over the locked one for that run only:
 
 ```sh
 uv run --with 'sqlglot==30.40.0' python -c "import sqlglot; print(sqlglot.__version__)"
-uv run --with 'sqlglot==30.40.0' pytest -q
+uv run --with 'sqlglot==30.40.0' python -m pytest -q
 ```
 
-`--with` leaves the lock and `.venv` as they are, so there is nothing to restore. Check
+`python -m pytest`, not `pytest`: the `pytest` script runs `.venv`'s Python, so it tests the
+locked version. `--with` leaves the lock and `.venv` as they are, so there is nothing to restore. Check
 the printed version every time: a run on the locked sqlglot says nothing about the other
 one, and once gave a false green here. This was checked with uv 0.12.1.
+
+Tests run in any order and beside each other, so one may not rely on what another left
+behind, and the names of parametrized cases must be the same in every process (no iterating
+a `set` to make them).
 
 ## The goldens are the specification
 
@@ -108,7 +114,7 @@ lines against the input.
 
 ```sh
 uv run python tools/differential.py --report differential.md     # baseline: latest on PyPI
-uv run python tools/differential.py --baseline 1.7.0             # or a version, or a source tree
+uv run python tools/differential.py --baseline 1.8.0             # or a version, or a source tree
 uv run python tools/differential.py --sqlglot newest             # both sides on the newest sqlglot
 uv run python tools/differential.py --preset all                 # every preset, each file once per preset
 uv run python tools/differential.py --baseline ../main --preset all   # a branch against main, every preset
@@ -123,8 +129,11 @@ reports each file as `preset:file`, so a change that moves only one preset's out
 `--release` runs every preset, and so does the branch-against-main run before a pull request
 that touches layout: a change that moved three presets' output and not the house style once
 passed every gate (#359). The release does not go out while the gate is red, and the exit status says so:
-any internal error, any token or string change, any second-run change, or a
-golden that moved. Each is a bug to fix or to file, never a line to allow. The
+any internal error, any token or string change, any second-run change, a
+golden that moved, or formatting that takes over 1.5 times the baseline's CPU
+time. Each is a bug to fix or to file, never a line to allow. The two sides run one
+after the other, so a change in the machine's load can push the ratio over the limit:
+repeat a red speed result on a quiet machine before believing it. The
 report is attached to the release pull request (`--comment` posts it). The
 baseline is installed from PyPI into a throwaway virtualenv, so the run needs the
 network; it takes about two minutes.

@@ -18,8 +18,11 @@ permissions:
   contents: read
 
 jobs:
+  # The suite is split across machines (`part`) and, on each, across its cores (`-n auto`):
+  # in one process it takes over an hour. `test-complete` proves the parts add up to it.
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +33,7 @@ jobs:
         # free, on every release PR and weekly; the private dev repository, where
         # they are billed, runs the oldest and newest.
         python: ${{ github.repository == 'pua2/sqlalign' && fromJSON('["3.10", "3.11", "3.12", "3.13"]') || fromJSON('["3.10", "3.13"]') }}
+        part: [1, 2, 3]
     # UV_PYTHON is what makes the matrix real: without it every leg resolves the
     # same default interpreter, and four green jobs prove one version. That is
     # not hypothetical -- it shipped, and "3.10 passes CI" was untrue for as
@@ -57,11 +61,19 @@ jobs:
           print(sys.version)"
 
       - name: Lint
+        if: matrix.part == 1
         run: uv run ruff check .
 
       # The slow part of the output-lints-clean test has its own job below.
       - name: Test
-        run: uv run pytest -q -m "not slow"
+        run: >
+          uv run pytest -q -m "not slow" -n auto --dist worksteal
+          --part ${{ matrix.part }}/3 --ids "$RUNNER_TEMP/ran.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ran-${{ matrix.python }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/ran.json
+          retention-days: 7
 
   # The formatter's own output is the product, so a golden that no longer
   # matches is a release blocker rather than a test failure among others. This
@@ -69,6 +81,7 @@ jobs:
   # build is red is visible from the job list.
   goldens:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -84,6 +97,7 @@ jobs:
   # dialect and every string of the field tests, which takes a few minutes of sqlfluff.
   lint-clean:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -91,7 +105,7 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --all-extras
       - name: Every golden in every dialect and every field input lint clean
-        run: uv run pytest -q -m slow
+        run: uv run pytest -q -m slow -n auto --dist worksteal
 
   # `--lint` supports a RANGE of sqlfluff, but the matrix above only ever runs
   # the top of it. The rule names and config keys the coexistence config emits
@@ -101,6 +115,7 @@ jobs:
   # Nothing but this job would notice.
   sqlfluff-floor:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -125,6 +140,7 @@ jobs:
   # parses, the inputs thread through, and a failing check actually fails the step.
   action:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -161,6 +177,11 @@ jobs:
   # goes red, tests/test_sqlglot_conformance.py names the shape that moved.
   sqlglot-newest:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -174,12 +195,39 @@ jobs:
       - name: The whole suite, not just the shape assertions
         run: |
           uv run --no-sync python -c "import sqlglot; print(sqlglot.__version__)"
-          uv run --no-sync pytest -q -m "not slow"
+          uv run --no-sync pytest -q -m "not slow" -n auto --dist worksteal \
+              --part ${{ matrix.part }}/3 --ids "$RUNNER_TEMP/ran.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ran-newest-${{ matrix.part }}
+          path: ${{ runner.temp }}/ran.json
+          retention-days: 7
+
+  # A part that ran the wrong tests, or none, is green on its own. This adds them up: every
+  # test collected ran in exactly one part, for each Python and for the newest sqlglot.
+  test-complete:
+    needs: [test, sqlglot-newest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONS: ${{ github.repository == 'pua2/sqlalign' && '3.10 3.11 3.12 3.13' || '3.10 3.13' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ran-*
+      - name: The parts of each run add up to the whole suite
+        run: |
+          for run in $PYTHONS newest; do
+            echo "$run"
+            python3 tools/check_parts.py ran-"$run"-*/ran.json
+          done
 
   # With compiled sqlglot installed the command loads sqlglot's source (`sqlalign/command.py`)
   # and the library refuses. Only a real sqlglotc proves that.
   compiled-sqlglot:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -200,6 +248,7 @@ jobs:
   # proves the committed site matches its generator.
   docs:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5

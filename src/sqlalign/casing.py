@@ -606,7 +606,7 @@ def _identifier_tokens(body: str) -> dict[tuple[int, int], tuple[str, str]]:
     """The quoted identifiers `body` writes: (start, end) of the token, which is
     the span the parser stamps on its node, -> (source text, unescaped name)."""
     return {(t.start, t.end): (body[t.start:t.end + 1], t.text)
-            for t in TSQL().tokenize(body) if t.token_type is TokenType.IDENTIFIER}
+            for t in sqlcache.tokens(body, "tsql") if t.token_type is TokenType.IDENTIFIER}
 
 
 def _written_identifier(node: exp.Identifier) -> str | None:
@@ -1029,20 +1029,27 @@ class _HouseDatabricksParser(_WrittenTypesMixin, QuotedTypesMixin, _DatabricksLe
         return self._with_name_list(super()._parse_transform)
 
 
+# Each names the stock tokenizer class. Left unnamed, sqlglot gives a dialect subclass a
+# tokenizer subclass of its own, and on 30.14 a subclass of Postgres's does not keep the
+# backslash escape of an E-string.
 class _HousePostgresParseDialect(Postgres):
     Parser = _HousePostgresParser
+    Tokenizer = Postgres.Tokenizer
 
 
 class _HouseSnowflakeParseDialect(Snowflake):
     Parser = _HouseSnowflakeParser
+    Tokenizer = Snowflake.Tokenizer
 
 
 class _HouseDatabricksParseDialect(Databricks):
     Parser = _HouseDatabricksParser
+    Tokenizer = Databricks.Tokenizer
 
 
 class _HouseRedshiftParseDialect(Redshift):
     Parser = _HouseRedshiftParser
+    Tokenizer = Redshift.Tokenizer
 
 
 def _is_string(node) -> bool:
@@ -1190,6 +1197,7 @@ class _HouseTSQLParser(ReturnsTypeMixin, OwnCallsMixin, _WrittenTypesMixin, Quot
 
 class _HouseTSQLParseDialect(TSQL):
     Parser = _HouseTSQLParser
+    Tokenizer = TSQL.Tokenizer
 
 
 # dialect name (lowercase) -> house Dialect class carrying parse-time overrides
@@ -1212,6 +1220,14 @@ def parse_dialect(dialect: str):
     """
     cls = _HOUSE_PARSE_DIALECTS.get(dialect.lower())
     return cls() if cls is not None else dialect
+
+
+@lru_cache(maxsize=8)
+def house_trees(sql: str, dialect: str) -> tuple:
+    """The house parse of `sql`, for a caller that only reads the trees: they are kept and
+    given to the next one, as the guards and the casing ask for one statement's again and
+    again. The layout's parse is its own, since it writes in the trees it gets."""
+    return tuple(sqlcache.parse(sql, read=parse_dialect(dialect)))
 
 
 # Generator settings both render paths below must share: function names upper,

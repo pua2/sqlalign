@@ -595,7 +595,7 @@ the no-maintenance route:
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.8.0
+    rev: v1.8.1
     hooks:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
@@ -619,13 +619,13 @@ For CI there is a published action, which defaults to `--check` because an
 action that silently reformats a checkout is not what a gate is for:
 
 ```yaml
-- uses: pua2/sqlalign@v1.8.0
+- uses: pua2/sqlalign@v1.8.1
   # with:
   #   args: --diff          # show the change, not just the file names
   #   paths: models/
 ```
 
-The action installs the release its tag names, so `@v1.8.0` installs sqlalign 1.8.0;
+The action installs the release its tag names, so `@v1.8.1` installs sqlalign 1.8.1;
 set `version:` to pin the formatter apart from the action, and a branch or a moving tag
 installs the latest. `--lint` in `args` installs `sqlalign[lint]`. `paths` is split on
 spaces on one line; put one path per line when a path has a space in it.

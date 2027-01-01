@@ -92,6 +92,7 @@ from dataclasses import dataclass, replace
 import sqlglot
 from sqlglot import exp
 
+from sqlalign import sqlcache
 from sqlalign.ir import is_line_comment
 from sqlalign.layout import Unsupported, _is_verbatim, altered_view_query
 from sqlalign.scan import Comment, ScanRules, regions, scan_comments, scan_rules
@@ -167,7 +168,7 @@ def process(node: exp.Expression, source: str, dialect: str) -> None:
     # drops a comment before `WHEN`, after `(` and in other places it has no
     # node for, though the text is there to be placed.
     try:
-        read = [c for token in sqlglot.Dialect.get_or_raise(dialect).tokenize(source)
+        read = [c for token in sqlcache.tokens(source, dialect)
                 for c in token.comments or ()]
     except sqlglot.errors.TokenError:
         raise Unsupported("comment recovery mismatch") from None
