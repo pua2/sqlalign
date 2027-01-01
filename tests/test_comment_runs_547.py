@@ -1,10 +1,10 @@
 """Several comments on one row, and a comment before a body's statement, are laid out where
 1.7.0 laid them out (#547)."""
 import dataclasses
-import time
 
 import pytest
 import sqlglot
+from conftest import cpu_under
 
 from sqlalign import tokenguard
 from sqlalign.formatter import comments_equal, format_sql
@@ -109,9 +109,8 @@ def test_a_nested_comment_keeps_a_cte_with_its_query():
 
 
 def test_nested_comments_are_read_in_no_time():
-    start = time.perf_counter()
-    format_sql("with " + "/* a /* b */ c */ " * 60 + "-" * 80 + "\nx y;", "tsql")
-    assert time.perf_counter() - start < 5
+    with cpu_under(5):
+        format_sql("with " + "/* a /* b */ c */ " * 60 + "-" * 80 + "\nx y;", "tsql")
 
 
 @pytest.mark.parametrize("first", ["add c int", "drop df_x", "drop Search"])

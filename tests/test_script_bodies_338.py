@@ -11,10 +11,9 @@ import json
 import re
 import subprocess
 import sys
-import time
 
 import pytest
-from conftest import DIALECTS, FIXTURES, SAMPLES
+from conftest import DIALECTS, FIXTURES, SAMPLES, cpu_under
 
 from sqlalign import scripting
 from sqlalign.formatter import format_sql
@@ -420,9 +419,8 @@ def test_first_change_names_a_dropped_a_changed_and_an_added_token():
     "EXECUTE IMMEDIATE $$" + " " * 20000 + "x $$",
 ])
 def test_the_detection_is_linear_on_a_long_input(statement):
-    start = time.perf_counter()
-    scripting.split(statement, "snowflake")
-    assert time.perf_counter() - start < 2
+    with cpu_under(2):
+        scripting.split(statement, "snowflake")
 
 
 @pytest.mark.parametrize("statement", [
@@ -431,16 +429,14 @@ def test_the_detection_is_linear_on_a_long_input(statement):
     "DO $$ begin $$ " + "LANGUAGE " * 5000,
 ])
 def test_the_do_detection_is_linear_on_a_long_input(statement):
-    start = time.perf_counter()
-    scripting.split(statement, "postgres")
-    assert time.perf_counter() - start < 2
+    with cpu_under(2):
+        scripting.split(statement, "postgres")
 
 
 def test_the_compound_split_is_linear_on_a_long_input():
-    start = time.perf_counter()
-    parts = split_statements("BEGIN\n" + "select 1;\n" * 4000 + "END;\n", "databricks")
-    compound_statements(parts, "databricks")
-    assert time.perf_counter() - start < 5
+    with cpu_under(5):
+        parts = split_statements("BEGIN\n" + "select 1;\n" * 4000 + "END;\n", "databricks")
+        compound_statements(parts, "databricks")
 
 
 # ---- config, command line and the rest ---------------------------------------------------
@@ -540,9 +536,8 @@ def test_a_backstop_reads_a_real_snowflake_body_only_when_the_setting_is_on():
 ])
 def test_the_compound_split_is_linear_with_blocks_that_never_close(script):
     parts = split_statements(script, "databricks")
-    start = time.perf_counter()
-    compound_statements(parts, "databricks")
-    assert time.perf_counter() - start < 5
+    with cpu_under(5):
+        compound_statements(parts, "databricks")
 
 
 def test_an_unclosed_begin_leaves_a_block_after_it_that_closes():

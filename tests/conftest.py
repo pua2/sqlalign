@@ -1,7 +1,10 @@
+import gc
 import json
 import os
 import re
 import sys
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 # tomllib is stdlib only from 3.11. Registering tomli under that name here --
@@ -34,6 +37,25 @@ def _nothing_parsed_before():
 
     for kept in (casing.house_trees, equality._normalized, equality._call_spellings):
         kept.cache_clear()
+
+
+@contextmanager
+def cpu_under(seconds: float):
+    """What is inside takes less than `seconds` of this process's own processor time.
+
+    Not of the clock: CI runs a test per core on a shared machine, which can stop any of them
+    for a second. Nor of garbage collection, which costs more the more earlier tests left. Set
+    the limit well above today's cost and well below that of the fault it is there for.
+    """
+    gc.collect()
+    gc.disable()
+    start = time.process_time()
+    try:
+        yield
+        spent = time.process_time() - start
+    finally:
+        gc.enable()
+    assert spent < seconds, f"took {spent:.2f} s of processor time, limit {seconds}"
 
 
 # ---- a run split into parts (CI runs them on separate machines) ----
