@@ -144,6 +144,13 @@ URL, list it in `tests/corpus/NOTICE`, and add its folder and dialect to
 `FOLDER_DIALECTS` in the tool. Never add SQL from a real system: the corpus is
 published.
 
+## Pinned actions and release tools
+
+The workflows and `action.yml` use every action by commit, with its version in a comment: a tag
+can be moved to other code. `tools/release/build.txt` and `tools/release/twine.txt` pin what
+builds and checks the package, with hashes; the head of each says how to update it. Update them
+on their own, never in a release.
+
 ## Style
 
 Match the surrounding code. Comments explain what the code is and why it has to
