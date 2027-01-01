@@ -148,8 +148,11 @@ published.
 
 The workflows and `action.yml` use every action by commit, with its version in a comment: a tag
 can be moved to other code. `tools/release/build.txt` and `tools/release/twine.txt` pin what
-builds and checks the package, with hashes; the head of each says how to update it. Update them
-on their own, never in a release.
+builds and checks the package, with hashes; the head of each says how to update it. For an action,
+`git ls-remote https://github.com/OWNER/NAME 'refs/tags/vX.Y.Z*'` prints the commit: take the
+line ending in `^{}` when there is one. `release.yml` also pins uv: change `version` and
+`checksum` together, with the `.sha256` file beside uv's Linux x86_64 download. Update pins on
+their own, never in a release.
 
 ## Style
 
