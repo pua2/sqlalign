@@ -21,7 +21,8 @@ name: Release
 # Every action here is pinned to a commit, because a tag or branch can be moved and these jobs
 # build and publish the package. uv, the build backend and twine are pinned the same way, with
 # their hashes (tools/release). Only `build` can decide what ships: it hands the SHA-256 of each
-# file to `testpypi`, which refuses anything else.
+# file to `testpypi`, which refuses anything else. Not fixed: the runner's own Python and pip,
+# and the image the publish action runs, which its authors name by commit and not by digest.
 
 on:
   push:
