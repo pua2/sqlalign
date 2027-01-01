@@ -97,7 +97,7 @@ repos:
       - id: sqlfluff-fix
         additional_dependencies: [dbt-<your-adapter>, sqlfluff-templater-dbt]
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.8.0
+    rev: v1.8.1
     hooks:
       - id: sqlalign
         args: [--dialect, postgres]
@@ -112,7 +112,7 @@ Or lint through sqlalign, which formats first and lints what would be written, i
 
 ```yaml
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.8.0
+    rev: v1.8.1
     hooks:
       - id: sqlalign-lint
         args: [--dialect, postgres]

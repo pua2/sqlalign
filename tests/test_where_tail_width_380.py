@@ -1,7 +1,7 @@
 """A condition's row counts what follows it: a trailing AND/OR, comments, the `;`."""
-import time
 
 import pytest
+from conftest import cpu_under
 
 from sqlalign import formatter
 from sqlalign.config import Width
@@ -181,10 +181,9 @@ def test_nested_conditions_are_not_tried_again_at_every_depth():
     condition = "b = 1"
     for _ in range(12):
         condition = f"exists (select 1 from s where {condition} and b = '{'p' * 60}')"
-    start = time.monotonic()
-    _format(f"select a from t where {condition};\n", width=100,
-            boolean_operator_position="trailing")
-    assert time.monotonic() - start < 20          # a minute and more when tried again
+    with cpu_under(20):  # a minute and more when tried again
+        _format(f"select a from t where {condition};\n", width=100,
+                boolean_operator_position="trailing")
 
 
 NOTE = "-- only the active and pending ones, since all of the others were archived by the ops"
@@ -202,10 +201,9 @@ def test_a_cte_of_each_nested_condition_is_not_tried_again_at_every_depth():
     for _ in range(12):
         condition = (f"exists (with c as (select 1 as q) select 1 from c where {condition} "
                      f"and b = '{'p' * 70}')")
-    start = time.monotonic()
-    _format(f"select a from t where {condition};\n", width=100,
-            boolean_operator_position="trailing")
-    assert time.monotonic() - start < 30          # minutes when every copy is tried again
+    with cpu_under(30):  # minutes when every copy is tried again
+        _format(f"select a from t where {condition};\n", width=100,
+                boolean_operator_position="trailing")
 
 
 @pytest.mark.parametrize("condition", [

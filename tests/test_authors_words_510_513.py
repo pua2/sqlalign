@@ -6,10 +6,10 @@ its hint, where a `MERGE` target writes the hint first. The token guard declined
 each statement whole.
 """
 import re
-import time
 
 import pytest
 import sqlglot
+from conftest import cpu_under
 
 from sqlalign import sqlcache, tokenguard
 from sqlalign.casing import parse_dialect, render_expr
@@ -196,10 +196,9 @@ def test_nested_calls_do_not_cost_two_to_the_depth(call, dialect, depth):
     nested = "a"
     for _ in range(depth):
         nested = call.format(nested)
-    started = time.monotonic()
-    format_sql(f"select {nested} as c from t;\n", dialect)
-    # Under 0.2 s; printing each level's arguments again takes from seconds to minutes.
-    assert time.monotonic() - started < 5
+    with cpu_under(5):
+        format_sql(f"select {nested} as c from t;\n", dialect)
+        # Under 0.2 s; printing each level's arguments again takes from seconds to minutes.
 
 
 @pytest.mark.parametrize("call,dialect", [

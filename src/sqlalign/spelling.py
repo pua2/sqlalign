@@ -171,9 +171,10 @@ def quoted_spellings(sql: str, dialect: str) -> dict[str, str]:
     their value, each mapped to its exact source text.
 
     Snowflake and Databricks: a literal written in a quote other than `'`.
-    Redshift: a `'...'` literal holding a doubled quote (`'it''s'`), which its
-    generator prints with a backslash (`'it\\'s'`), or a backslash (`'\\d+'`), which
-    newer sqlglot reads as an escape and prints without. A value the statement writes
+    Snowflake and Redshift: a `'...'` literal holding a doubled quote (`'it''s'`), which
+    their generators print with a backslash (`'it\\'s'`).
+    All three: a `'...'` literal holding a backslash (`'\\d+'`), a newline or a tab,
+    which their generators read as an escape or print as one. A value the statement writes
     two ways (`"a"` and `'a'`, or `N'a'`) is left out: either spelling would
     respell the other. Only those three read this (`casing._HouseQuotesMixin`);
     other dialects get an empty map without a tokenizing pass.
@@ -191,8 +192,9 @@ def quoted_spellings(sql: str, dialect: str) -> dict[str, str]:
 def respells_string(dialect: str, raw: str) -> bool:
     """Whether sqlglot's generator would print the string literal written `raw` otherwise:
     what `quoted_spellings` puts back."""
-    if dialect == "redshift":
-        return raw.startswith("'") and ("''" in raw or "\\" in raw)
+    if dialect in ("redshift", "snowflake", "databricks") and raw.startswith("'"):
+        # A doubled quote is Databricks's to keep as it is: it may be two joined strings.
+        return (dialect != "databricks" and "''" in raw) or any(c in raw for c in "\\\n\t")
     return dialect in ("snowflake", "databricks") and raw.startswith(_OTHER_QUOTES)
 
 

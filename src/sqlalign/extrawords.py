@@ -17,7 +17,7 @@ from sqlglot.tokens import TokenType
 from sqlalign import sqlcache
 from sqlalign.casing import is_hinted_table, parse_dialect
 from sqlalign.literalcase import NAME_BEFORE
-from sqlalign.scan import DOLLAR_TAG
+from sqlalign.scan import DOLLAR_TAG, opens_body
 from sqlalign.sourcecase import user_call_spans
 from sqlalign.splitter import split_statements
 from sqlalign.style import Style, recased_only
@@ -129,8 +129,9 @@ def apply(sql: str, dialect: str, style: Style, bodies: bool,
         tokens = sqlcache.guard_tokens(sql, dialect)
     except TokenError:
         return sql
-    for token in reversed(tokens):
-        if token.token_type is not TokenType.HEREDOC_STRING or any(
+    for k, token in reversed(list(enumerate(tokens))):
+        if token.token_type is not TokenType.HEREDOC_STRING or not opens_body(
+                [sql[t.start:t.end + 1].upper() for t in tokens[max(0, k - 3):k]]) or any(
                 a <= token.start < b for a, b in kept):
             continue
         written = sql[token.start:token.end + 1]

@@ -1,4 +1,10 @@
+import gc
+import json
+import os
+import re
 import sys
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 # tomllib is stdlib only from 3.11. Registering tomli under that name here --
@@ -21,6 +27,97 @@ def _private_cache(tmp_path_factory, monkeypatch):
     tests would answer one test's run from another's."""
     monkeypatch.setenv("SQLALIGN_CACHE_DIR", str(tmp_path_factory.mktemp("cache")))
     monkeypatch.setenv("SQLALIGN_CACHE_SECRET", "test-secret-" + "x" * 32)
+
+
+@pytest.fixture(autouse=True)
+def _nothing_parsed_before():
+    """What the engine keeps of a parse is forgotten before each test, so a test that
+    makes the parser fail or counts its calls is not answered from an earlier one."""
+    from sqlalign import casing, equality
+
+    for kept in (casing.house_trees, equality._normalized, equality._call_spellings):
+        kept.cache_clear()
+
+
+@contextmanager
+def cpu_under(seconds: float):
+    """What is inside takes less than `seconds` of this process's own processor time.
+
+    Not of the clock: CI runs a test per core on a shared machine, which can stop any of them
+    for a second. Nor of garbage collection, which costs more the more earlier tests left. Set
+    the limit well above today's cost and well below that of the fault it is there for.
+    """
+    gc.collect()
+    gc.disable()
+    start = time.process_time()
+    try:
+        yield
+        spent = time.process_time() - start
+    finally:
+        gc.enable()
+    assert spent < seconds, f"took {spent:.2f} s of processor time, limit {seconds}"
+
+
+# ---- a run split into parts (CI runs them on separate machines) ----
+
+def pytest_addoption(parser):
+    parser.addoption("--part", metavar="K/N", default="1/1",
+                     help="run every Nth collected test, starting at the Kth")
+    parser.addoption("--ids", metavar="FILE", default=None,
+                     help="write the tests collected and finished, for tools/check_parts.py")
+
+
+def _part(config):
+    text = config.getoption("--part")
+    match = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", text)
+    if not match or int(match[1]) > int(match[2]):
+        raise pytest.UsageError(f"--part needs K/N with K from 1 to N, got: {text!r}")
+    return int(match[1]), int(match[2])
+
+
+def pytest_configure(config):
+    _part(config)
+    if config.getoption("--ids") and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(_Finished(config), "finished-tests")
+
+
+@pytest.hookimpl(trylast=True)   # after -k and -m have taken out what they deselect
+def pytest_collection_modifyitems(config, items):
+    """Keep this part's tests. Every Nth, not N blocks: the slow tests are neighbours, the
+    parameters of a few functions, so blocks would leave one part most of the work."""
+    part, of = _part(config)
+    ids = config.getoption("--ids")
+    # Under pytest-xdist each worker collects and the main process does not.
+    if ids and os.environ.get("PYTEST_XDIST_WORKER", "gw0") == "gw0":
+        Path(ids + ".collected").write_text(
+            json.dumps([item.nodeid for item in items]), encoding="utf-8")
+    if of > 1:
+        dropped = [item for i, item in enumerate(items) if i % of != part - 1]
+        items[:] = items[part - 1::of]
+        config.hook.pytest_deselected(items=dropped)
+
+
+class _Finished:
+    """The tests that reached their teardown, in the process that hears of all of them."""
+
+    def __init__(self, config):
+        self.config, self.tests = config, []
+        self.collected = Path(config.getoption("--ids") + ".collected")
+        self.collected.unlink(missing_ok=True)   # an earlier run's is not this run's
+
+    def pytest_runtest_logreport(self, report):
+        if report.when == "teardown":
+            self.tests.append(report.nodeid)
+
+    def pytest_sessionfinish(self):
+        if not self.collected.exists():
+            return   # collection failed, and the exit code says so
+        part, of = _part(self.config)
+        Path(self.config.getoption("--ids")).write_text(json.dumps({
+            "part": part, "of": of, "finished": self.tests,
+            "collected": json.loads(self.collected.read_text(encoding="utf-8")),
+        }), encoding="utf-8")
+        self.collected.unlink()
 
 
 FIXTURES = Path(__file__).parent / "fixtures"

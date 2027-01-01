@@ -8,9 +8,9 @@ a fixed point, no decline, and the same under both keyword cases, every preset a
 All SQL is generic.
 """
 import re
-import time
 
 import pytest
+from conftest import cpu_under
 
 from sqlalign import bodycase, plpgsql, plpgsqltext
 from sqlalign.config import Width
@@ -524,9 +524,8 @@ def test_operator_starts_reads_the_top_level_operators_only():
 
 # ---- a regular expression that reads text of any length -------------------------------
 
-@pytest.mark.parametrize("text", ["<<" + " " * 20000, "<<" + "a" * 20000, '<<"' + '""' * 10000,
-                                  "<< " * 7000, "<<\t" + "x" * 20000 + " >"])
+@pytest.mark.parametrize("text", ["<<" + " " * 80000, "<<" + "a" * 80000, '<<"' + '""' * 40000,
+                                  "<< " * 28000, "<<\t" + "x" * 80000 + " >"])
 def test_label_scanning_is_linear_on_adversarial_text(text):
-    start = time.perf_counter()
-    plpgsqltext.heads(text)
-    assert time.perf_counter() - start < 1.0
+    with cpu_under(1.0):
+        plpgsqltext.heads(text)

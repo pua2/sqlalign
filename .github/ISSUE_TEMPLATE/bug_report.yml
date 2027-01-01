@@ -29,7 +29,7 @@ body:
     attributes:
       label: sqlalign version
       description: Output of `sqlalign --version`.
-      placeholder: sqlalign 1.8.0
+      placeholder: sqlalign 1.8.1
     validations:
       required: true
   - type: input

@@ -102,11 +102,11 @@ def test_a_non_ascii_tag_makes_the_region_opaque():
     open, so the file was cut at the `;` inside it and `<>` became `!=` inside a
     string literal -- with the warnings still saying "passthrough"."""
     source = "INSERT INTO docs (body) VALUES ($ñ$x;\nSELECT a <> b FROM t;\n$ñ$);\n"
-    result = format_sql(source, "postgres")
-    assert result.text == source, "content inside a dollar-quoted literal was rewritten"
-    ascii_control = source.replace("$ñ$", "$q$")
-    assert format_sql(ascii_control, "postgres").text == ascii_control
-    assert "!=" not in result.text
+    for text in (source, source.replace("$ñ$", "$q$")):
+        literal = text[text.index("$"):text.rindex("$") + 1]
+        result = format_sql(text, "postgres")
+        assert literal in result.text, "content inside a dollar-quoted literal was rewritten"
+        assert "!=" not in result.text
 
 
 def test_the_tag_pattern_has_one_definition():

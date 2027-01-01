@@ -274,7 +274,7 @@ project_dir = .
       - id: sqlfluff-fix
         additional_dependencies: [dbt-&lt;your-adapter&gt;, sqlfluff-templater-dbt]
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.8.0
+    rev: v1.8.1
     hooks:
       - id: sqlalign
         args: [--dialect, postgres]
@@ -286,7 +286,7 @@ project_dir = .
 </code></pre>
 <p>Or lint through sqlalign, which formats first and lints what would be written, in one run for all the files:</p>
 <pre><code class="language-yaml">  - repo: https://github.com/pua2/sqlalign
-    rev: v1.8.0
+    rev: v1.8.1
     hooks:
       - id: sqlalign-lint
         args: [--dialect, postgres]

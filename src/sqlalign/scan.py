@@ -31,6 +31,16 @@ import sqlglot
 # from ever being read as a quote opener.
 DOLLAR_TAG = re.compile(r"\$(?:[^\W\d]\w*)?\$")
 
+
+def opens_body(before: list[str]) -> bool:
+    """Whether a dollar quote that follows the code `before` (words and signs, upper case,
+    comments left out) is a body of SQL: after `AS`, `DO`, `DO LANGUAGE plpgsql` or
+    `EXECUTE IMMEDIATE`, or at the start of a statement (a Snowflake block). Any other is
+    a string, and nothing inside a string is cased."""
+    words = " ".join(before).split()
+    return (not words or words[-1] in ("AS", "DO") or words[-3:-1] == ["DO", "LANGUAGE"]
+            or words[-2:] == ["EXECUTE", "IMMEDIATE"])
+
 _IDENT_CHARS = re.compile(r"[A-Za-z0-9_]")
 
 

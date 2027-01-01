@@ -12,7 +12,7 @@ from sqlglot.errors import TokenError
 from sqlglot.tokens import TokenType
 
 from sqlalign import sqlcache
-from sqlalign.scan import DOLLAR_TAG
+from sqlalign.scan import DOLLAR_TAG, opens_body
 from sqlalign.style import recased_only
 
 LITERAL_KINDS = frozenset({TokenType.NULL, TokenType.TRUE, TokenType.FALSE})
@@ -48,6 +48,8 @@ def _words(sql: str, dialect: str, bodies: bool, base: int = 0) -> list[tuple[in
     for i, token in enumerate(tokens):
         if bodies and token.token_type is TokenType.HEREDOC_STRING \
                 and (tag := DOLLAR_TAG.match(text[i])):
+            if not opens_body([t.upper() for t in text[max(0, i - 3):i]]):
+                continue                  # a string: nothing inside it is cased
             cut = len(tag.group())
             found += _words(text[i][cut:-cut], dialect, bodies, base + token.start + cut)
             continue

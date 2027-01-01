@@ -7,9 +7,9 @@ warning, and formatting it again gives the same text.
 import dataclasses
 import itertools
 import re
-import time
 
 import pytest
+from conftest import cpu_under
 
 from sqlalign import written
 from sqlalign.equality import ast_equal
@@ -221,9 +221,8 @@ def test_what_sqlglot_already_printed_is_unchanged(sql):
 @pytest.mark.parametrize("call", ["date(", "array(", "charindex(a, "])
 def test_nested_calls_are_tried_once(dialect, call):
     sql = "select " + call * 8 + "b" + ")" * 8 + " from t;"
-    start = time.perf_counter()
-    format_sql(sql, dialect, preset_style("compact"))
-    assert time.perf_counter() - start < 10
+    with cpu_under(10):
+        format_sql(sql, dialect, preset_style("compact"))
 
 
 # The two statements of the corpus that were cased, not laid out, with their aliases kept:
@@ -367,9 +366,8 @@ def test_a_call_printed_inside_itself_is_not_tried_without_end(sql):
     """sqlglot prints T-SQL's `JSON_QUERY(x)` as `ISNULL(JSON_QUERY(x), JSON_VALUE(x))`,
     which holds the call again, longer."""
     written._prints_only_by_name.cache_clear()
-    start = time.monotonic()
-    out = laid_out(sql, "tsql")
-    assert time.monotonic() - start < 10
+    with cpu_under(10):
+        out = laid_out(sql, "tsql")
     assert words(out) == words(sql)
 
 

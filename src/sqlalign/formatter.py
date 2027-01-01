@@ -43,6 +43,7 @@ from sqlalign import (
 from sqlalign.align import apply_align_targets, display_width, render, tag_trailing_comments
 from sqlalign.bodyindent import dedented, inside_lines, under
 from sqlalign.casing import (
+    house_trees,
     parse_dialect,
     render_style,
     reset_source,
@@ -392,7 +393,7 @@ def _guard_parse(stmt: str, dialect: str, parsed):
     answered with the stock trees, which would be a weaker guard."""
     if not isinstance(parse_dialect(dialect), str):
         try:
-            return sqlcache.parse(stmt, read=parse_dialect(dialect))
+            return list(house_trees(stmt, dialect))
         except sqlcache.ParserCrash:
             raise
         except (sqlglot.errors.ParseError, sqlglot.errors.TokenError):
@@ -666,7 +667,10 @@ def format_sql(text: str, dialect: str = "postgres", style: Style = HOUSE,
     if source is None:
         return FormatResult(text, [lineendings.LONE_CR])
     result = _format_lf(source.text, dialect, style, lines)
-    result = result._replace(text=source.restore(result.text, line_ending, result.kept))
+    restored = source.restore(result.text, line_ending, result.kept)
+    if not source.strings_kept(restored):
+        return FormatResult(text, [lineendings.CHANGED_ENDING])
+    result = result._replace(text=restored)
     return _doubted(result, source.text, dialect)
 
 

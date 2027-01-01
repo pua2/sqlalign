@@ -22,8 +22,8 @@ inputs:
     default: "."
   version:
     description: >-
-      Version to install, e.g. 1.8.0. Defaults to the release the action itself
-      is pinned to (`uses: pua2/sqlalign@v1.8.0` installs 1.8.0), and to the
+      Version to install, e.g. 1.8.1. Defaults to the release the action itself
+      is pinned to (`uses: pua2/sqlalign@v1.8.1` installs 1.8.1), and to the
       latest release when the action is used by a branch or a moving tag such as
       `v1`. Set it to pin the formatter independently of the action.
     required: false
@@ -36,7 +36,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
       with:
         python-version: ${{ inputs.python-version }}
 
@@ -51,7 +51,7 @@ runs:
         ARGS: ${{ inputs.args }}
       run: |
         # An action pinned to a release tag installs that release, so
-        # `uses: pua2/sqlalign@v1.8.0` fixes the formatter too and not only
+        # `uses: pua2/sqlalign@v1.8.1` fixes the formatter too and not only
         # this file. A branch or a moving tag such as `v1` names no release.
         if [ -z "$VERSION" ] && [[ "$ACTION_REF" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
           VERSION="${BASH_REMATCH[1]}"

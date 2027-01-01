@@ -46,8 +46,8 @@ def test_lower_keyword_case_leaves_a_snowflake_dollar_string_alone():
 
 
 def test_lower_keyword_case_still_cases_a_postgres_body():
-    out = keywordcase.apply("SELECT $$ SELECT 1 $$", set(), "lower", "postgres")
-    assert out == "select $$ select 1 $$"
+    out = keywordcase.apply("DO $$ SELECT 1 $$", set(), "lower", "postgres")
+    assert out == "do $$ select 1 $$"
 
 
 def test_postgres_strings_are_untouched_by_the_mixin():

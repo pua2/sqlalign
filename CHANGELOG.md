@@ -1,5 +1,67 @@
 # Changelog
 
+## 1.8.1
+
+1.8.1 fixes strings, line endings and speed. The layout rules, settings and defaults are those of 1.8.0.
+
+**If your files have Windows line endings inside strings, upgrade.** 1.8.0 could change such a line ending with no warning: in a Databricks `r'...'` string, in two `$$` bodies holding the same string, and, with `line_ending` set to `lf` or `crlf`, in a string inside a template.
+
+### Output changes
+
+- A string keeps its line endings in the cases above (#571, #572).
+- Statements that 1.8.0 left as written because of a string they hold are now formatted (#568, #570). 1.7 left most of them as written too, so this goes further than a patch release normally does (see [Stability](docs/guide/style.md#stability)). If `--check` gates your CI, run `sqlalign --diff .` before you upgrade.
+
+### Fixed: two more ways a line ending inside a string could change (#572)
+
+With no warning, these could happen:
+
+- Two `$$` bodies holding the same string with different line endings could swap them.
+- With `line_ending` set to `lf` or `crlf`, a line ending inside a string in a template, such as `{{ x('...') }}`, was converted.
+
+Both strings now stay as written. Such a string also no longer counts when `auto` picks the file's line ending.
+
+### Fixed: a Databricks raw string lost its carriage return (#571)
+
+In a file with LF lines, changing the case of the `R` in `r'...'` rewrote a `\r\n` inside the string as `\n`, with no warning. The string now keeps its line endings, and a file in which any quoted string would change its line endings is left as written.
+
+### Fixed: strings in Snowflake, Redshift, Databricks and `$$` (#570)
+
+Statements holding these strings were left as written. They are now formatted, and each string keeps its own spelling:
+
+- A doubled quote (`'it''s'`) in Snowflake, and `N'it''s'` in Redshift and Snowflake.
+- A backslash in Snowflake, such as a regular expression: `regexp_replace(a, '\\d+', '')`, `'\d+'`, `like '%\_%' escape '\\'`. Also `'\x41'` and `N'\d+'`.
+- A newline or a tab inside a string in Snowflake and Redshift, and with sqlglot 30.14.0 in Databricks (there a `'\d+'` too).
+- A `$$...$$` or `$tag$...$tag$` string in Postgres and Redshift.
+
+Nothing inside a `$$` string that is not a body of SQL takes your keyword case or `literal_case`.
+
+### Fixed: E-strings and U&-strings (#568)
+
+A Postgres or Redshift statement with an `E'...'` or `U&'...'` string could be left as written:
+
+- `e'it\'s'` on Postgres: an internal error on sqlglot 30.14.0, a changed token on newer releases.
+- `e'it''s'` and `e''` on Redshift, and any E-string holding a backslash there.
+- `U&'it''s'`: an internal error on sqlglot 30.14.0.
+- `U&'d\0061'` on Redshift with newer releases.
+
+Such a string is now printed as you wrote it, and the statement is formatted. The case of its prefix follows your keyword case, as before.
+
+### Faster: many comments in a row (#579)
+
+No output changes. The time for comments in a row in one statement grew with the square of their number, because each was read against all the others. It now grows in step with them. For 1,000 such comments, CPU time went from 2.4 s to 0.09 s after a condition, and from 4.6 s to 0.16 s inside an expression.
+
+### Faster: each text is read once (#564)
+
+No output changes. A statement is tokenized once for the parse, the layout and the checks wherever their tokenizers are set up alike, and a parse whose trees are only read is made once.
+
+Measured on the vendored corpus against 1.8.0, sqlglot 30.14.0:
+
+- CPU time, best of 3: eight T-SQL files (125,049 characters) 1.62 s to 1.38 s, five Postgres files (104,658 characters) 1.57 s to 1.29 s. 1.7.0 takes 0.84 s and 0.87 s, and leaves more statements as written.
+- Over those T-SQL files, characters tokenized went from 1,555,248 to 930,660 and characters parsed from 667,280 to 502,357.
+- Peak memory over all 385 corpus files formatted twice in one process: 157 MB to 141 MB.
+
+The release differential (`tools/differential.py`) now times both sides and fails when the checkout takes more than 1.5 times the baseline's CPU time.
+
 ## 1.8.0
 
 1.8 changes output. It is the last release to change default layout outside the yearly style release (see [Stability](docs/guide/style.md#stability)). Run `sqlalign --diff .` on a repository before you commit the upgrade, and commit the reformat on its own.

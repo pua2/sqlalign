@@ -23,7 +23,7 @@ from contextvars import ContextVar
 import sqlglot
 from sqlglot import exp
 
-from sqlalign import verbatimcase
+from sqlalign import sqlcache, verbatimcase
 from sqlalign.align import _width
 from sqlalign.casing import active_style, render_expr, source_sql
 from sqlalign.commas import COMMA_KIND
@@ -115,10 +115,10 @@ def _is_drop_guard(node: exp.Expression) -> bool:
             and all(isinstance(e, exp.Drop) for e in branch.expressions))
 
 
-@functools.cache
+@functools.lru_cache(maxsize=512)
 def _tokens_of(sql: str, dialect: str) -> tuple[tuple[str, str], ...]:
     try:
-        tokens = sqlglot.Dialect.get_or_raise(dialect).tokenize(sql)
+        tokens = sqlcache.tokens(sql, dialect)
     except sqlglot.errors.TokenError:
         return ()
     return tuple((t.token_type.name, t.text.upper()) for t in tokens)

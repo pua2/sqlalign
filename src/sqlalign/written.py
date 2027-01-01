@@ -57,7 +57,7 @@ HINTS_BEFORE_ALIAS = "sqlalign_hints_before_alias"  # WithTableHint: written bef
 BARE_WORD = "sqlalign_bare_word"           # a function without parentheses: (name, offset)
 STRING_NAME = "sqlalign_string_name"       # Identifier: written as a string literal
 ADD_WORDS = "sqlalign_add_words"           # ColumnDef of an ALTER: `ADD COLUMN`, `ADD` or ""
-WRITTEN_STRING = "sqlalign_written_string"  # Literal, HexString: (value, source text)
+WRITTEN_STRING = "sqlalign_written_string"  # a literal node: (value, source text)
 
 _BARE_CONSTRAINTS = frozenset({"IDENTITY", "AUTO_INCREMENT", "AUTOINCREMENT"})
 _TRIMS = frozenset({"LTRIM", "RTRIM", "BTRIM"})
@@ -158,6 +158,7 @@ _PLAIN_TOKENS = frozenset({
     TokenType.VAR, TokenType.IDENTIFIER, TokenType.STRING, TokenType.NUMBER, TokenType.DOT,
     TokenType.COMMA, TokenType.L_PAREN, TokenType.R_PAREN})
 _QUOTED_TOKENS = LITERAL_TOKENS | {TokenType.IDENTIFIER, TokenType.HEREDOC_STRING}
+_STAMPED_TOKENS = LITERAL_TOKENS | {TokenType.HEREDOC_STRING}
 _ACTIONS = "\x00actions"   # where an ALTER's columns go while the generator prints around them
 
 
@@ -223,10 +224,22 @@ def _stamp_written_string(parse):
     `'x'`) has no one spelling to look up, so each literal keeps its own."""
     def stamped(self, token):
         node = parse(self, token)
+        raw = self.sql[token.start:token.end + 1]
         if isinstance(node, exp.Literal) and node.is_string and node.this == token.text:
-            raw = self.sql[token.start:token.end + 1]
             if respells_string(getattr(self, "DIALECT_NAME", ""), raw):
                 node.meta[WRITTEN_STRING] = (node.this, raw)
+        elif isinstance(node, exp.UnicodeString) or (
+                isinstance(node, exp.ByteString) and raw[:2].lower() == "e'"):
+            # Every `E'...'` and `U&'...'`: the generator can respell what is inside (`\'`
+            # as `''`), and on sqlglot 30.14 drops a backslash or the double of a quote.
+            node.meta[WRITTEN_STRING] = (node.this, raw)
+        elif isinstance(node, exp.National):
+            if respells_string(getattr(self, "DIALECT_NAME", ""), raw[1:]):
+                node.meta[WRITTEN_STRING] = (node.this, raw)
+        elif (isinstance(node, exp.RawString) and raw.startswith("$")
+                and getattr(self, "DIALECT_NAME", "") in ("postgres", "redshift", "snowflake")):
+            # Their generators print `$$ab$$` as `'ab'`, which reads back as another node.
+            node.meta[WRITTEN_STRING] = (node.this, raw)
         return node
     return stamped
 
@@ -243,7 +256,7 @@ def _stamp_hex(parse):
     return stamped
 
 
-def written_string(literal: exp.Literal | exp.HexString) -> str | None:
+def written_string(literal: exp.Expr) -> str | None:
     """The source text the parser stamped on `literal`, while it still holds that value."""
     value, raw = literal.meta.get(WRITTEN_STRING) or (None, None)
     return raw if value == literal.this else None
@@ -259,7 +272,7 @@ class WrittenParser:
             if parsers:
                 setattr(cls, table, {
                     **parsers, **{kind: _stamp_written_string(parsers[kind])
-                                  for kind in LITERAL_TOKENS if kind in parsers}})
+                                  for kind in _STAMPED_TOKENS if kind in parsers}})
         for table in ("PRIMARY_PARSERS", "NUMERIC_PARSERS"):
             parsers = getattr(cls, table, None)
             if parsers and TokenType.HEX_STRING in parsers:
@@ -614,6 +627,22 @@ class WrittenGenerator:
 
     def hexstring_sql(self, expression, *args, **kwargs):
         return written_string(expression) or super().hexstring_sql(expression, *args, **kwargs)
+
+    def bytestring_sql(self, expression):
+        return written_string(expression) or super().bytestring_sql(expression)
+
+    def unicodestring_sql(self, expression):
+        raw = written_string(expression)
+        if not raw:
+            return super().unicodestring_sql(expression)
+        escape = self.sql(expression, "escape")
+        return f"{raw} UESCAPE {escape}" if escape else raw
+
+    def national_sql(self, expression, *args, **kwargs):
+        return written_string(expression) or super().national_sql(expression, *args, **kwargs)
+
+    def rawstring_sql(self, expression):
+        return written_string(expression) or super().rawstring_sql(expression)
 
     def _sql_as_written(self, expression, key, comment):
         if key is None and isinstance(expression, exp.Expr) and expression.meta.get(BARE_WORD):

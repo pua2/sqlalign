@@ -15,13 +15,14 @@ The gate fails, and the exit status is 1, when the candidate has:
   * a string literal, comment or token that is not the input's (the token guard,
     run over the whole file as a backstop to the per-statement run);
   * a second run that changes its own output;
-  * or a golden fixture that moved (`tests/test_golden.py` fails).
+  * a golden fixture that moved (`tests/test_golden.py` fails);
+  * or CPU time spent formatting above `SLOWER_LIMIT` times the baseline's.
 
 Reported but not gating: files whose output differs from the baseline's, the
 statements declined by each side, and the output lines made longer than the
 width than the input had (`tools/overwidth.py`'s rule).
 
-    --baseline 1.7.0                that release from PyPI
+    --baseline 1.8.0                that release from PyPI
     --baseline path/to/checkout     a source tree, built and installed
     --baseline-python PATH          an interpreter that already has the baseline
     --sqlglot locked|newest         both sides on this checkout's locked sqlglot (default),
@@ -69,6 +70,13 @@ FOLDER_DIALECTS = {
 
 WIDTH = 100
 
+# The speed gate. Each side is timed by the CPU time of its own formatting, over the
+# files both finished, so a busy machine's waiting is not counted; CPU time still moves
+# by tens of percent with what else the machine runs, which the limit leaves room for.
+# Below `MIN_TIMED` seconds of the baseline's time there is too little to judge.
+SLOWER_LIMIT = 1.5
+MIN_TIMED = 5.0
+
 
 # ---- the worker: runs under the baseline's or the candidate's sqlalign ------
 
@@ -84,7 +92,7 @@ def work(files: list[tuple[str, str, str, str | None]], out,
     for ident, dialect, path, preset in files:
         text = pathlib.Path(path).read_bytes().decode("utf-8", errors="replace")
         row: dict = {"id": ident}
-        started = time.monotonic()
+        started, spent = time.monotonic(), time.process_time()
         try:
             style = HOUSE
             if preset is not None:
@@ -92,6 +100,7 @@ def work(files: list[tuple[str, str, str, str | None]], out,
                 style = preset_style(preset)
             first = format_sql(text, dialect, style)
             second = format_sql(first.text, dialect, style)
+            row["cpu"] = round(time.process_time() - spent, 3)    # the token check aside
             row.update(
                 output=first.text,
                 again=second.text,
@@ -742,6 +751,8 @@ def compare(inputs: dict[str, tuple[str, str]], base: dict[str, dict],
             row["base_overwidth"] = len(overwidth.made_over(text, b["output"], width))
             row["differs"] = "output" in c and b["output"] != c["output"]
             row["base_again_differs"] = b["again"] != b["output"]
+            if "cpu" in b and "cpu" in c:
+                row["base_cpu"], row["cpu"] = b["cpu"], c["cpu"]
         else:
             row["base_crash"] = b.get("crash", "no baseline result")
         results.append(row)
@@ -758,11 +769,43 @@ def golden() -> tuple[bool, str]:
     return done.returncode == 0, tail
 
 
+def cpu_times(results: list[dict]) -> tuple[float, float]:
+    """The baseline's and the candidate's CPU seconds over the files both timed."""
+    timed = [r for r in results if "base_cpu" in r]
+    return sum(r["base_cpu"] for r in timed), sum(r["cpu"] for r in timed)
+
+
+def untimed(results: list[dict]) -> bool:
+    """Whether both sides finished files and none of them was timed on both, which leaves
+    the speed gate nothing to judge. Both sides run this file's `work`, which times every
+    file it finishes, so this is the tool's own fault and not an old baseline."""
+    finished = [r for r in results if "base_declined" in r and "declined" in r]
+    return bool(finished) and not any("base_cpu" in r for r in finished)
+
+
+def speed_note(results: list[dict]) -> str:
+    base, cand = cpu_times(results)
+    if not base:
+        return "not timed"
+    judged = f"fails above {SLOWER_LIMIT}" if base >= MIN_TIMED else "too little to judge"
+    return (f"baseline {base:.1f}s, candidate {cand:.1f}s of CPU, "
+            f"ratio {cand / base:.2f} ({judged})")
+
+
+def too_slow(results: list[dict]) -> bool:
+    base, cand = cpu_times(results)
+    return base >= MIN_TIMED and cand > base * SLOWER_LIMIT
+
+
 def failures(results: list[dict], golden_ok: bool | None) -> list[str]:
     """The gate: every reason the release must not go out."""
     found = [f"{r['id']}: {p}" for r in results for p in r["problems"]]
     if golden_ok is False:
         found.append("a golden fixture moved (tests/test_golden.py fails)")
+    if untimed(results):
+        found.append("speed not judged: both sides finished files and none was timed on both")
+    if too_slow(results):
+        found.append(f"slower than the baseline: {speed_note(results)}")
     return found
 
 
@@ -816,7 +859,8 @@ def report(results: list[dict], base_version: str, cand_version: str,
             f"| {count('internal error')} | {count('token or string')} "
             f"| {count('second run')} | {total('base_overwidth', rows)} / "
             f"{total('overwidth', rows)} |")
-    lines += ["", f"Golden fixtures: {golden_note}", ""]
+    lines += ["", f"Golden fixtures: {golden_note}", "",
+              f"Speed: {speed_note(results)}", ""]
     notable = [r for r in results
                if r["problems"] or r.get("differs") or "base_crash" in r
                or r.get("declined", 0) != r.get("base_declined", 0)

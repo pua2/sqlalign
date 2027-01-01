@@ -2,16 +2,27 @@ name: Release
 
 # Publishing runs in two steps, deliberately.
 #
-#   1. Every push of a `v*` tag builds the artifacts and publishes them to
-#      TestPyPI, which can be re-uploaded under a fresh version and is where a
-#      broken README render or a bad classifier should be found.
-#   2. Publishing to PyPI proper is a manual run of this workflow. A version
-#      number on PyPI can never be reused, so that step asks first.
+#   1. Every push of a `v*` tag runs the whole of CI, builds the artifacts and
+#      publishes them to TestPyPI, which can be re-uploaded under a fresh version
+#      and is where a broken README render or a bad classifier should be found.
+#   2. Publishing to PyPI proper is a manual run of this workflow on that tag. A
+#      version number on PyPI can never be reused, so that step asks first. It
+#      tests and builds nothing: it uploads the files step 1 tested, and refuses
+#      if there is no passed step 1 for the tag's commit or the files differ.
+#
+# Once a version is on TestPyPI, any further change needs a new version number: TestPyPI keeps
+# the first files it got, so step 2 would refuse a moved tag's package.
 #
 # Both use Trusted Publishing: PyPI accepts a short-lived OIDC token minted by
 # this workflow instead of a stored API token. Nothing to rotate, nothing to
 # leak. It requires a publisher configured on the PyPI side naming this
 # repository, this filename, and the environment below.
+#
+# Every action here is pinned to a commit, because a tag or branch can be moved and these jobs
+# build and publish the package. uv, the build backend and twine are pinned the same way, with
+# their hashes (tools/release). Only `build` can decide what ships: it hands the SHA-256 of each
+# file to `testpypi`, which refuses anything else. Not fixed: the runner's own Python and pip,
+# and the image the publish action runs, which its authors name by commit and not by digest.
 
 on:
   push:
@@ -29,26 +40,27 @@ permissions:
   contents: read
 
 jobs:
+  ci:
+    if: inputs.target != 'pypi'
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: ci
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.sums.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
         with:
-          enable-cache: true
-
-      - name: Install
-        run: uv sync --locked --all-extras
-
-      # The artifacts are what ships, so they are checked, not assumed.
-      - name: Test
-        run: uv run pytest -q
+          # Off on purpose: the test jobs can write to that cache, and this job builds what ships.
+          enable-cache: false
+          version: "0.12.1"
+          checksum: 90b2f223fb69d19db49e117da601f64978593417988530aa733d456141b4bcbb
 
       - name: Build
-        run: uv build
-
-      - name: Check the artifacts
-        run: uvx twine check dist/*
+        run: uv build --build-constraints tools/release/build.txt --require-hashes
 
       # The tag and the packaged version must agree, or the release is named
       # one thing and installs as another.
@@ -60,44 +72,114 @@ jobs:
           echo "tag=$tag built=$built"
           [ "$tag" = "$built" ] || { echo "::error::tag $tag != version $built"; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      - name: Record what was built
+        id: sums
+        run: |
+          cd dist
+          { echo "sha256<<END"; sha256sum -- *; echo "END"; } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: dist
           path: dist/
 
-  testpypi:
+  # The artifacts are what ships, so they are checked, not assumed. This runs apart from the
+  # build because twine brings some twenty packages with it, and none of them needs to be near
+  # the files before they are recorded.
+  check:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.target == 'testpypi'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - name: Check the artifacts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/twine"
+          "$RUNNER_TEMP/twine/bin/pip" install --require-hashes --only-binary :all: -r tools/release/twine.txt
+          "$RUNNER_TEMP/twine/bin/twine" check --strict dist/*
+
+  testpypi:
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: testpypi
       url: https://test.pypi.org/p/sqlalign
     permissions:
       id-token: write        # required to mint the OIDC token
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - name: These are the files that were built
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: |
+          have=$(cd dist && sha256sum -- *)
+          [[ -n $BUILT && $have == "$BUILT" ]] || { echo "::error::built: $BUILT; here: $have"; exit 1; }
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
           # A tag re-run should not fail the release over a version that is
           # already on TestPyPI.
           skip-existing: true
 
-  pypi:
-    needs: build
+  # The package step 1 tested, found by the tag AND its commit: a tag moved since then has no
+  # passed run and stops here, before anyone is asked to approve.
+  tested-package:
     if: inputs.target == 'pypi'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read          # to read the tag's own run and its files
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - name: Find the tag's own release run
+        id: tested
+        run: |
+          [[ $GITHUB_REF == refs/tags/v* ]] || { echo "::error::run this on a v* tag"; exit 1; }
+          run=$(gh run list --workflow release.yml --event push --branch "$GITHUB_REF_NAME" \
+                  --commit "$GITHUB_SHA" --status success --limit 1 \
+                  --json databaseId --jq '.[].databaseId')
+          [[ -n $run ]] || { echo "::error::no passed run for $GITHUB_REF_NAME at $GITHUB_SHA"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: dist
+          path: dist/
+          run-id: ${{ steps.tested.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: It is the package that was tested
+        run: python3 tools/check_release.py dist "$GITHUB_REF_NAME"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: tested-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: pypi
       url: https://pypi.org/p/sqlalign
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3

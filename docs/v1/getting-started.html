@@ -683,7 +683,7 @@ the no-maintenance route:</p>
 <pre><code class="language-yaml"># .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pua2/sqlalign
-    rev: v1.8.0
+    rev: v1.8.1
     hooks:
       - id: sqlalign          # rewrites and restages
       # - id: sqlalign-check  # or: only report, change nothing
@@ -702,12 +702,12 @@ are listed: with sqlfluff's own hooks the order is <code>sqlfluff-fix</code>, <c
 <code>sqlfluff-lint</code> (see <a href="sqlfluff.html">sqlalign with sqlfluff and dbt</a>).</p>
 <p>For CI there is a published action, which defaults to <code>--check</code> because an
 action that silently reformats a checkout is not what a gate is for:</p>
-<pre><code class="language-yaml">- uses: pua2/sqlalign@v1.8.0
+<pre><code class="language-yaml">- uses: pua2/sqlalign@v1.8.1
   # with:
   #   args: --diff          # show the change, not just the file names
   #   paths: models/
 </code></pre>
-<p>The action installs the release its tag names, so <code>@v1.8.0</code> installs sqlalign 1.8.0;
+<p>The action installs the release its tag names, so <code>@v1.8.1</code> installs sqlalign 1.8.1;
 set <code>version:</code> to pin the formatter apart from the action, and a branch or a moving tag
 installs the latest. <code>--lint</code> in <code>args</code> installs <code>sqlalign[lint]</code>. <code>paths</code> is split on
 spaces on one line; put one path per line when a path has a space in it.</p>

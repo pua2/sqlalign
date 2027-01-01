@@ -4,9 +4,9 @@ import dataclasses
 import importlib.util
 import pathlib
 import re
-import time
 
 import pytest
+from conftest import cpu_under
 
 from sqlalign.formatter import format_sql
 from sqlalign.style import PRESETS, preset_style
@@ -120,9 +120,8 @@ def test_a_go_moved_between_words_is_found():
 
 
 def test_a_long_line_of_blanks_after_go_is_read_at_once():
-    started = time.monotonic()
-    assert differential._batch_separators("GO" + " " * 300_000 + "x\n") == []
-    assert time.monotonic() - started < 2
+    with cpu_under(2):
+        assert differential._batch_separators("GO" + " " * 300_000 + "x\n") == []
 
 
 def test_go_is_only_a_separator_in_tsql():

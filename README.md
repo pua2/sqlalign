@@ -253,9 +253,9 @@ sqlalign --width 120 query.sql
 
 ```yaml
 # .pre-commit-config.yaml                    # GitHub Actions
-repos:                                       - uses: pua2/sqlalign@v1.8.0
+repos:                                       - uses: pua2/sqlalign@v1.8.1
   - repo: https://github.com/pua2/sqlalign   #   defaults to --check: a gate,
-    rev: v1.8.0                              #   not a formatter
+    rev: v1.8.1                              #   not a formatter
     hooks:
       - id: sqlalign          # or sqlalign-check to report only
 ```

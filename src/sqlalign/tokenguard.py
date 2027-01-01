@@ -64,7 +64,7 @@ from sqlalign.casing import (
 from sqlalign.keywords import KEYWORDS
 from sqlalign.literalcase import LITERAL_KINDS, NAME_BEFORE
 from sqlalign.plpgsql import is_engine_node, strip_struct
-from sqlalign.scan import DOLLAR_TAG, SKIP_RE, split_prefix
+from sqlalign.scan import DOLLAR_TAG, SKIP_RE, opens_body, split_prefix
 from sqlalign.sourcecase import (
     _own_calls,
     misparsed_table_names,
@@ -2141,8 +2141,10 @@ def fold_body_names(stmt: str, laid: str, dialect: str, case: str,
         written, out = _tokens(stmt, dialect), _tokens(laid, dialect)
     except TokenError:
         return laid
-    bodies = [t for t in written if DOLLAR_TAG.match(t.raw)]   # Snowflake's is a string
-    laid_bodies = [t for t in out if DOLLAR_TAG.match(t.raw)]
+    bodies, laid_bodies = (                                    # Snowflake's is a string
+        [t for k, t in enumerate(found) if DOLLAR_TAG.match(t.raw)
+         and opens_body([b.raw.upper() for b in found[max(0, k - 3):k]])]
+        for found in (written, out))
     if len(bodies) != len(laid_bodies):
         return laid
     for x, y in reversed(list(zip(bodies, laid_bodies, strict=True))):

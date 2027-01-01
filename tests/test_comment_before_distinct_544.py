@@ -1,8 +1,8 @@
 """A comment between `SELECT` and `DISTINCT` is a comment after the keyword (#544), a T-SQL
 column named like a kind of object can be dropped, and a row of comments is read in no time."""
-import time
 
 import pytest
+from conftest import cpu_under
 
 from sqlalign import splitter
 from sqlalign.formatter import format_sql
@@ -66,6 +66,5 @@ def test_a_drop_of_an_object_still_starts_a_statement(drop):
                                  "with " + "-" * 80 + "\n(nolock);",
                                  "select * from ( " + "-" * 80 + "\nx join y on a = b) z;"])
 def test_a_row_of_comments_is_read_in_no_time(sql):
-    start = time.perf_counter()
-    format_sql(sql, "tsql")
-    assert time.perf_counter() - start < 5
+    with cpu_under(5):
+        format_sql(sql, "tsql")
