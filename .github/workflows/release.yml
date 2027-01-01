@@ -19,7 +19,9 @@ name: Release
 # repository, this filename, and the environment below.
 #
 # Every action here is pinned to a commit, because a tag or branch can be moved and these jobs
-# build and publish the package. These are the commits that published 1.8.0.
+# build and publish the package. uv, the build backend and twine are pinned the same way, with
+# their hashes (tools/release). Only `build` can decide what ships: it hands the SHA-256 of each
+# file to `testpypi`, which refuses anything else.
 
 on:
   push:
@@ -45,19 +47,19 @@ jobs:
     needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.sums.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
         with:
           # Off on purpose: the test jobs can write to that cache, and this job builds what ships.
           enable-cache: false
+          version: "0.12.1"
+          checksum: 90b2f223fb69d19db49e117da601f64978593417988530aa733d456141b4bcbb
 
       - name: Build
-        run: uv build
-
-      # The artifacts are what ships, so they are checked, not assumed.
-      - name: Check the artifacts
-        run: uvx twine check dist/*
+        run: uv build --build-constraints tools/release/build.txt --require-hashes
 
       # The tag and the packaged version must agree, or the release is named
       # one thing and installs as another.
@@ -69,13 +71,38 @@ jobs:
           echo "tag=$tag built=$built"
           [ "$tag" = "$built" ] || { echo "::error::tag $tag != version $built"; exit 1; }
 
+      - name: Record what was built
+        id: sums
+        run: |
+          cd dist
+          { echo "sha256<<END"; sha256sum -- *; echo "END"; } >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: dist
           path: dist/
 
-  testpypi:
+  # The artifacts are what ships, so they are checked, not assumed. This runs apart from the
+  # build because twine brings some twenty packages with it, and none of them needs to be near
+  # the files before they are recorded.
+  check:
     needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - name: Check the artifacts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/twine"
+          "$RUNNER_TEMP/twine/bin/pip" install --require-hashes --only-binary :all: -r tools/release/twine.txt
+          "$RUNNER_TEMP/twine/bin/twine" check --strict dist/*
+
+  testpypi:
+    needs: [build, check]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -88,6 +115,12 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: These are the files that were built
+        env:
+          BUILT: ${{ needs.build.outputs.sha256 }}
+        run: |
+          have=$(cd dist && sha256sum -- *)
+          [[ -n $BUILT && $have == "$BUILT" ]] || { echo "::error::built: $BUILT; here: $have"; exit 1; }
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
