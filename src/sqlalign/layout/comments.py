@@ -87,7 +87,9 @@ either is refused whatever produced it.
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from functools import cached_property, lru_cache
 
 import sqlglot
 from sqlglot import exp
@@ -158,7 +160,7 @@ def process(node: exp.Expression, source: str, dialect: str) -> None:
         return      # a command kept as written: its comments are in the text kept
 
     rules = scan_rules(dialect)
-    scanned = scan_comments(source, rules)
+    scanned = _Scanned(scan_comments(source, rules), source)
     if not scanned:
         return
     # Cross-check against sqlglot's tokenizer: the scanned inner texts and the
@@ -291,10 +293,11 @@ def leading_prefix(text: str, start: int, end: int) -> list[tuple[int, str]] | N
     if j < len(text) and text[j] != "\n":
         return None
     line = text.rfind("\n", 0, start) + 1
-    words = [(line + m.start(), m.group())
-             for m in _WORD_OR_PUNCT.finditer(text[line:start])]
-    if any(w.casefold() not in _LEADING_WORDS for _, w in words):
-        return None
+    words = []
+    for m in _WORD_OR_PUNCT.finditer(text, line, start):
+        if m.group().casefold() not in _LEADING_WORDS:
+            return None
+        words.append((m.start(), m.group()))
     return words
 
 
@@ -325,7 +328,7 @@ def placements(text: str, rules: ScanRules) -> list[tuple]:
     token before it. Separators and `;` are not subjects, because layouts move
     them. None when there is no such token.
     """
-    comments = scan_comments(text, rules)
+    comments = _Scanned(scan_comments(text, rules), text)
     if not comments:
         return []
     starts = {c.start: c.end for c in comments}
@@ -356,7 +359,7 @@ def placements(text: str, rules: ScanRules) -> list[tuple]:
 
     out = []
     for k, c in enumerate(comments):
-        prefix = leading_prefix(text, *_run_of(comments, k, text))
+        prefix = leading_prefix(text, *comments.runs[k])
         after_kw = False
         if prefix is not None:
             head = next((off for off, w in prefix if w.casefold() not in _ROW_SEPARATORS), None)
@@ -443,20 +446,38 @@ def _clause_it_ends(text, c, tokens, keys, before: int | None) -> tuple[str, int
     return keys[before - 1]
 
 
-def _run_of(comments: list[Comment], k: int, text: str) -> tuple[int, int]:
-    """`(start, end)` of the run of comments on one line that `comments[k]` belongs to:
-    each separated from the next by blanks alone. A run is read as one: `, /* a */ -- b`
-    after a code line says what a single comment there would, and its parts must not be
-    sorted into different places. A template tag's placeholder stands alone."""
-    def apart(a: Comment, b: Comment) -> bool:
-        return (text[a.end:b.start].strip(" \t\r") != "" or "\n" in text[a.end:b.start]
-                or _is_template_mask(a.verbatim) or _is_template_mask(b.verbatim))
-    lo = hi = k
-    while lo and not apart(comments[lo - 1], comments[lo]):
-        lo -= 1
-    while hi + 1 < len(comments) and not apart(comments[hi], comments[hi + 1]):
-        hi += 1
-    return comments[lo].start, comments[hi].end
+class _Scanned(list):
+    """The comments of `text` in source order, with what is asked of each of them worked out
+    once: a statement may hold a thousand in a row, and each is read against the others."""
+
+    def __init__(self, comments: Iterable[Comment], text: str):
+        super().__init__(comments)
+        self.text = text
+
+    @cached_property
+    def runs(self) -> list[tuple[int, int]]:
+        """For each comment, `(start, end)` of the run of comments on one line it belongs to:
+        each separated from the next by blanks alone. A run is read as one: `, /* a */ -- b`
+        after a code line says what a single comment there would, and its parts must not be
+        sorted into different places. A template tag's placeholder stands alone."""
+        out: list[tuple[int, int]] = []
+        first = 0
+        masks = [_is_template_mask(c.verbatim) for c in self]
+        for k, c in enumerate(self):
+            if (k + 1 == len(self) or masks[k] or masks[k + 1]
+                    or self.text[c.end:self[k + 1].start].strip(" \t\r")):
+                out += [(self[first].start, c.end)] * (k + 1 - first)
+                first = k + 1
+        return out
+
+    @cached_property
+    def last_together(self) -> list[int]:
+        """For each comment, the last one after it with only whitespace and comments between."""
+        out = list(range(len(self)))
+        for k in range(len(self) - 2, -1, -1):
+            if not self.text[self[k].end:self[k + 1].start].strip():
+                out[k] = out[k + 1]
+        return out
 
 
 def _opens_query(text, c, tokens, ends, comments) -> bool:
@@ -642,8 +663,9 @@ def _attach(span: Span, source: str, rules: ScanRules, dialect: str) -> None:
     `source`, so a span cut mid-line cannot make a comment look like it does."""
     select, lo = span.node, span.lo
     full, source = source, source[span.lo:span.hi]
-    scanned = [c for c in scan_comments(source, rules)
-               if not any(a <= lo + c.start and lo + c.end <= b for a, b in span.skip)]
+    scanned = _Scanned((c for c in scan_comments(source, rules)
+                        if not any(a <= lo + c.start and lo + c.end <= b for a, b in span.skip)),
+                       source)
     if not scanned:
         return
     groups = _comment_groups(select, source, rules)
@@ -671,7 +693,7 @@ def _attach_one(c, span, source, scanned, groups, lead, trail, above, below, ope
     select, lo = span.node, span.lo
     slots, targets, label = _group_of(c, groups)
     k = bisect_left(scanned, c.start, key=_start)
-    run = _run_of(scanned, k, source)
+    run = scanned.runs[k]
     prefix = leading_prefix(full, lo + run[0], lo + run[1])
     if slots is None:
         # Before the SELECT keyword (the first line of a CTE body): it
@@ -787,7 +809,8 @@ _REGION_WORDS = frozenset({
     "sortkey"})
 
 
-def _depth0_words(source: str, rules: ScanRules) -> list[tuple[int, str]]:
+@lru_cache(maxsize=16)      # each comment between two clauses asks for the same text
+def _depth0_words(source: str, rules: ScanRules) -> tuple[tuple[int, str], ...]:
     """`(offset, lower-case word)` for every word at paren depth 0 in `source`,
     outside strings and comments."""
     out, depth, i = [], 0, 0
@@ -806,7 +829,7 @@ def _depth0_words(source: str, rules: ScanRules) -> list[tuple[int, str]]:
             i = j
             continue
         i = _advance(source, i, rules)
-    return out
+    return tuple(out)
 
 
 def _between_clauses(c, span, source, scanned, groups, prefix, rules, dialect, above) -> None:
@@ -993,7 +1016,9 @@ def _case_home(item, source, slot, c, scanned, rules, full, lo):
 _CASE_WORDS = frozenset({"case", "when", "then", "else", "end"})
 
 
-def _case_words(source, slot, rules) -> list[tuple[int, str]]:
+@lru_cache(maxsize=16)      # each comment of a CASE asks for the same slot
+def _case_words(source: str, slot: tuple[int, int],
+                rules: ScanRules) -> tuple[tuple[int, str], ...]:
     """`(offset, word)` for each CASE keyword at paren depth 0 within `slot`."""
     out = []
     i, end, depth = slot[0], slot[1], 0
@@ -1013,7 +1038,7 @@ def _case_words(source, slot, rules) -> list[tuple[int, str]]:
             i = j
             continue
         i = _advance(source, i, rules)
-    return out
+    return tuple(out)
 
 
 def _derived_query(table):
@@ -1224,7 +1249,9 @@ def _set_operator_end(source, at, end, rules) -> int:
     return i
 
 
-def _depth0_word(source, i, end, words, rules):
+@lru_cache(maxsize=64)      # each comment before an UPDATE's SET asks for that SET
+def _depth0_word(source: str, i: int, end: int, words: tuple[str, ...] | frozenset[str],
+                 rules: ScanRules) -> int | None:
     """Offset of the first of `words` (whole word, any case) at paren depth 0
     in `source[i:end]`, outside strings and comments; None if there is none."""
     depth = 0
@@ -1644,7 +1671,7 @@ def _slot_of(c: Comment, slots: list[tuple[int, int]]) -> int | None:
     return None
 
 
-def _only_trivia(source: str, lo: int, hi: int, comments: list[Comment],
+def _only_trivia(source: str, lo: int, hi: int, comments: _Scanned,
                  also: str = "") -> bool:
     """True iff `source[lo:hi]` is only whitespace and (other) comment spans,
     and any of the characters in `also`."""
@@ -1654,6 +1681,7 @@ def _only_trivia(source: str, lo: int, hi: int, comments: list[Comment],
         while k < len(comments) and comments[k].end <= i:
             k += 1
         if k < len(comments) and comments[k].start <= i:
+            k = comments.last_together[k]
             i = comments[k].end
             continue
         if not source[i].isspace() and source[i] not in also:
@@ -1666,6 +1694,7 @@ def _start(comment: Comment) -> int:
     return comment.start
 
 
+@lru_cache(maxsize=64)      # each comment of a statement asks from the same place
 def _skip_ws_comments(source: str, i: int, rules: ScanRules) -> int:
     n = len(source)
     while i < n:

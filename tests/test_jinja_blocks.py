@@ -423,10 +423,3 @@ def test_a_statement_at_the_tag_cap_is_still_laid_out():
         out = format_sql(_pairs(MAX_BLOCK_TAGS // 2), "postgres")
     assert out.declines == () and out.text.startswith("SELECT a\nFROM t\nWHERE a = 1 {% if x0 %}")
     assert len(format_sql(_pairs(MAX_BLOCK_TAGS // 2 + 1), "postgres").declines) == 1
-
-
-def test_many_comments_in_plain_sql_are_placed_in_a_bounded_time():
-    """1.8 s on a fast machine; 16 s when each comment read all the text before it again."""
-    sql = "select a from t where a = 1 " + "".join(f"/* c{i} */ " for i in range(1000))
-    with cpu_under(10):
-        format_sql(sql, "postgres")

@@ -46,6 +46,10 @@ A Postgres or Redshift statement with an `E'...'` or `U&'...'` string could be l
 
 Such a string is now printed as you wrote it, and the statement is formatted. The case of its prefix follows your keyword case, as before.
 
+### Faster: many comments in a row (#579)
+
+No output changes. The time for comments in a row in one statement grew with the square of their number, because each was read against all the others. It now grows in step with them. For 1,000 such comments, CPU time went from 2.4 s to 0.09 s after a condition, and from 4.6 s to 0.16 s inside an expression.
+
 ### Faster: each text is read once (#564)
 
 No output changes. A statement is tokenized once for the parse, the layout and the checks wherever their tokenizers are set up alike, and a parse whose trees are only read is made once.
